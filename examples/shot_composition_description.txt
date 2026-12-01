@@ -1,0 +1,19 @@
+[SHOT COMPOSITION DESCRIPTION]
+
+SHOT shot_02 | 00:00.000–00:00.250
+At 00:00.000:
+- "Technical room wall" ["far_wall"] is visible in the centre of the frame.
+- "Console" ["console"] is visible in the centre of the frame.
+- "Niza" ["niza"] is visible in the centre of the frame; picture "<Picture 1>".
+- "Open passage" ["passage"] is an in-frame spatial landmark in the centre of the frame; description "Open passage to the technical room.".
+- "Console" ["console"] is in front of "Niza" ["niza"] in camera depth.
+- "Console" ["console"] is right of "Niza" ["niza"] in the frame.
+- "Technical room wall" ["far_wall"] is behind "Niza" ["niza"] in camera depth.
+- "Technical room wall" ["far_wall"] is right of "Niza" ["niza"] in the frame.
+- "Open passage" ["passage"] is behind "Niza" ["niza"] in camera depth.
+- "Open passage" ["passage"] is right of "Niza" ["niza"] in the frame.
+- "Technical room wall" ["far_wall"] is visible through the projected area of "Open passage" ["passage"].
+At 00:00.208:
+- "Console" ["console"] moves to the right of the frame.
+
+[/SHOT COMPOSITION DESCRIPTION]

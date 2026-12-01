@@ -1,0 +1,140 @@
+A person in a room.
+
+[RENDERED EDIT JSON]
+
+{
+  "schema": "spatialdirector.rendered_edit/1",
+  "duration_s": 0.041666666666666664,
+  "fps": 24,
+  "frame_count": 1,
+  "shots": [
+    {
+      "shot_id": "shot_01",
+      "start_s": 0.0,
+      "end_s": 0.041666666666666664,
+      "frame_start": 0,
+      "frame_end_exclusive": 1,
+      "mode": "metric",
+      "status": "rendered",
+      "keyframes": [
+        {
+          "time_s": 0.0,
+          "position_m": [
+            0.0,
+            1.4,
+            0.0
+          ],
+          "look_at_m": [
+            0.0,
+            1.2,
+            3.0
+          ],
+          "fov_y_deg": 60.0
+        }
+      ]
+    }
+  ],
+  "proxy_map": [
+    {
+      "char_id": "person",
+      "name": "Person",
+      "picture_label": null,
+      "color_name": "pink",
+      "rgb": [
+        0.88,
+        0.55,
+        0.72
+      ]
+    }
+  ]
+}
+
+[/RENDERED EDIT JSON]
+
+[SCENE JSON]
+
+{
+  "schema": "sceneforge.resolved_spatial_scene/1",
+  "coordinate_system": {},
+  "frame_check": {},
+  "geometry": {
+    "walls": [],
+    "openings": [],
+    "objects": [
+      {
+        "id": "desk",
+        "name": "Desk",
+        "primitive_type": "box",
+        "position": {
+          "x": -0.5,
+          "y": 0,
+          "z": 2
+        },
+        "size": {
+          "x": 0.5,
+          "y": 0.8,
+          "z": 0.5
+        },
+        "orientation_deg": 0
+      },
+      {
+        "id": "unknown",
+        "name": "Equipment"
+      }
+    ]
+  },
+  "characters": [
+    {
+      "char_id": "person",
+      "object_id": "obj_person",
+      "name": "Person",
+      "picture": "",
+      "height_m": 1.68,
+      "eye_height_m": 1.5799999999999998,
+      "posture": "standing",
+      "position": {
+        "x": 0.5,
+        "y": 0,
+        "z": 3
+      },
+      "base_y": 0,
+      "size": {
+        "x": 0.5,
+        "y": 1.68,
+        "z": 0.4
+      },
+      "orientation_deg": 0,
+      "present_in_take": true,
+      "moves_during_take": false
+    }
+  ],
+  "movement_in_take": [],
+  "limitations": [],
+  "unknown_anchor_object_ids": []
+}
+
+[/SCENE JSON]
+
+[SCENE PROJECTION JSON]
+
+{"schema":"spatialdirector.scene_projection/2","fps":24,"method":{"depth":"camera-forward centre depth; foreground < 2.5 m, background > 6 m","region":"projected bounding-box centre in frame thirds","visibility":"sampled oriented box surfaces and box-ray blockers; openings do not block; not exact visibility","uncertainty":"unprojected geometry may also obstruct; relationships use static Blocking Map","changes":"every frame is evaluated; categorical changes are immediate; bbox changes at >= 0.1 frame fraction and depth at >= 0.5 m since last reported value; values rounded to 0.001; unchanged fields retain their previous values; time_s is take time"},"unresolved_objects":[{"id":"unknown","name":"Equipment","kind":"object","projection":"unknown","visibility":"unknown","reason":"missing_id_or_invalid_position_or_size"}],"shots":[{"shot_id":"shot_01","start_s":0.0,"end_s":0.041666666666666664,"status":"rendered","objects":[{"id":"desk","name":"Desk","kind":"object","initial":{"frame_index":0,"time_s":0.0,"projection":"in_frame","visibility":{"state":"visible_sampled","occluders":[]},"bbox":[0.552,0.67,0.705,1.103],"region":"centre","depth_m":2.062,"depth_band":"foreground","relative_to_characters":[{"id":"person","name":"Person","depth_relation":"in_front_of"}]},"changes":[]},{"id":"person","name":"Person","kind":"character","initial":{"frame_index":0,"time_s":0.0,"projection":"in_frame","visibility":{"state":"visible_sampled","occluders":[]},"bbox":[0.368,0.355,0.463,0.863],"region":"centre","depth_m":3.031,"depth_band":"midground","relative_to_characters":[]},"changes":[]}]}]}
+
+[/SCENE PROJECTION JSON]
+
+[SPATIAL_TEXT]
+
+SPATIAL COMPOSITION (computed from SCENE_JSON at 24 fps)
+aspect: 16:9 | take duration 0.04 s | frames: 1 at 24 fps | shots: 1
+screen coordinates are frame fractions from the top-left corner; ranges cover every frame of the shot and may leave 0-1 past a frame edge
+character visibility accounts for full occlusion by scene primitives; static boxes are reported by frame coverage
+object-character relations use horizontal centre offsets and the character orientation; camera and frame states are measured separately
+
+SHOT shot_01 | mode metric | 0.00-0.04 s | 1 frames at 24 fps | fov_y 60 deg
+camera: (0.00, 1.40, 0.00) -> (0.00, 1.40, 0.00)
+aim: (0.00, 1.20, 3.00) -> (0.00, 1.20, 3.00)
+- Person: centre, midground, screen x 0.37-0.46 y 0.35-0.86, visible in 1/1 frames
+- Desk: centre, foreground, screen x 0.55-0.70 y 0.67-1.10, in frame in 1/1 frames; behind Person (character-local forward -1.00 m, right -1.00 m; horizontal distance 1.41 m)
+
+UNPROJECTED SPATIAL DATA (original map; coordinates or size unavailable):
+- object: {"id": "unknown", "name": "Equipment"}
+[/SPATIAL_TEXT]

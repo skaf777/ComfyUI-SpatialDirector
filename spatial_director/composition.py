@@ -1,0 +1,255 @@
+"""The computed composition of each shot, written for the prompt compiler."""
+
+import json
+import math
+
+from .camera import FPS
+from .projection import (BAND_ORDER, DEPTH_BANDS, NEAR_CLIP, REGION_ORDER, SAMPLE_COLUMNS, SAMPLE_ROWS,
+                         summarize_shot, _entity, _items, _dict, CameraPose)
+from .scene_projection import _visibility
+
+
+def _number(value):
+    return f"{value:.2f}"
+
+
+def _metres(value):
+    return ", ".join(f"{item:.2f}" for item in value)
+
+
+def _point(value):
+    return "(" + _metres(value) + ")"
+
+
+def _sequence(values, order):
+    if not values:
+        return "n/a"
+    indexes = sorted(order.index(value) for value in values)
+    if len(indexes) == 1:
+        return order[indexes[0]]
+    if indexes == list(range(indexes[0], indexes[-1] + 1)):
+        return f"{order[indexes[0]]} to {order[indexes[-1]]}"
+    return ", ".join(order[index] for index in indexes)
+
+
+def _screen(box):
+    return (f"screen x {_number(box[0])}-{_number(box[2])} "
+            f"y {_number(box[1])}-{_number(box[3])}")
+
+
+def _names(values):
+    return ", ".join(values) if values else "unknown"
+
+
+def _entity_text(entity):
+    if entity.is_character and entity.picture:
+        return f"{entity.name} {entity.picture}"
+    return entity.label
+
+
+def _absent(summary):
+    clauses = []
+    if summary["occluded"]:
+        clauses.append(f"fully occluded by {_names(summary['occluders'])} "
+                       f"in {summary['occluded']}/{summary['frames']} frames")
+    if summary["outside"]:
+        clauses.append(f"outside the frame in {summary['outside']}/{summary['frames']} frames")
+    if summary["near_clip"]:
+        clauses.append(f"inside the near clip in {summary['near_clip']}/{summary['frames']} frames")
+    if summary["behind"]:
+        clauses.append(f"behind the camera in {summary['behind']}/{summary['frames']} frames")
+    return "; ".join(clauses) or "not projected"
+
+
+def _character_line(summary):
+    entity = summary["entity"]
+    label = _entity_text(entity)
+    if not entity.present:
+        return f"- {label}: not present in the take"
+    total = summary["frames"]
+    if not summary["visible"]:
+        return f"- {label}: not visible: {_absent(summary)}"
+    line = (f"- {label}: {_sequence(summary['regions'], REGION_ORDER)}, "
+            f"{_sequence(summary['bands'], BAND_ORDER)}, {_screen(summary['bbox'])}, "
+            f"visible in {summary['visible']}/{total} frames")
+    if summary["occluded"]:
+        line += (f"; fully occluded in {summary['occluded']}/{total} frames "
+                 f"by {_names(summary['occluders'])}")
+    elif summary["blocked"]:
+        line += (f"; partly occluded in {summary['blocked']}/{total} frames "
+                 f"(up to {summary['max_blocked']:.0%} of the sampled body)")
+    return line
+
+
+def _static_line(summary):
+    return (f"- {summary['entity'].label}: {_sequence(summary['regions'], REGION_ORDER)}, "
+            f"{_sequence(summary['bands'], BAND_ORDER)}, {_screen(summary['bbox'])}, "
+            f"in frame in {summary['visible']}/{summary['frames']} frames")
+
+
+def _relations(entity, characters):
+    relations = []
+    for character in characters:
+        if not character.present:
+            continue
+        dx = entity.center[0] - character.center[0]
+        dz = entity.center[2] - character.center[2]
+        forward = dx * character.forward[0] + dz * character.forward[2]
+        right = dx * character.right[0] + dz * character.right[2]
+        position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
+        relations.append(f"{position} {_entity_text(character)} (character-local forward {forward:.2f} m, "
+                         f"right {right:.2f} m; horizontal distance {math.hypot(dx, dz):.2f} m)")
+    return relations
+
+
+def _shot_lines(analysis, aspect):
+    shot = analysis["shot"]
+    frames = analysis["frames"]
+    header = (f"SHOT {shot.shot_id} | mode {shot.mode} | "
+              f"{shot.start_s:.2f}-{shot.end_s:.2f} s")
+    if not analysis["evaluated"]:
+        return [header + " | not evaluated: mode not supported"]
+    if not frames:
+        return [header + " | no frames inside the take"]
+    header += f" | {len(frames)} frames at {FPS} fps"
+    low, high = shot.fov_range
+    fov = f"{low:g} deg" if abs(low - high) < 1e-9 else f"{low:g}-{high:g} deg"
+    first, last = frames[0], frames[-1]
+    lines = [header + f" | fov_y {fov}",
+             "camera: " + _point(first["position"]) + " -> " + _point(last["position"]),
+             "aim: " + _point(first["target"]) + " -> " + _point(last["target"])]
+    if shot.mode == "metric":
+        placement = analysis.get("placement", {})
+        lines.append("metric camera placement: " + placement.get("status", "not_checked") +
+                     ("; " + placement["note"] if placement.get("note") else ""))
+    summaries = summarize_shot(analysis)
+    characters = [summary for summary in summaries if summary["entity"].is_character]
+    statics = [summary for summary in summaries if not summary["entity"].is_character]
+    if not summaries:
+        lines.append("- no geometry in SCENE_JSON")
+        return lines
+    lines.extend(_character_line(summary) for summary in characters)
+    character_entities = [summary["entity"] for summary in characters]
+    for summary in statics:
+        entity = summary["entity"]
+        label = (f"{entity.label} ({entity.kind}, non-obstacle)"
+                 if entity.kind in ("opening", "placeholder") else entity.label)
+        if summary["visible"]:
+            line = _static_line(summary).replace(f"- {entity.label}:", f"- {label}:", 1)
+            if summary["outside"] or summary["behind"] or summary["near_clip"]:
+                line += "; " + _absent(summary)
+        else:
+            line = f"- not in frame: {label}: {_absent(summary)}"
+        if entity.kind == "placeholder":
+            line += f"; id {entity.key}; description: {entity.description or 'unknown'}"
+            visibility_counts = {}
+            blockers = set()
+            depths = []
+            for frame in frames:
+                record = frame["entities"][entity.key]
+                if record["state"] not in ("visible", "occluded"):
+                    continue
+                pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+                result = _visibility(pose, entity, analysis["entities"], aspect)
+                state = result["state"]
+                visibility_counts[state] = visibility_counts.get(state, 0) + 1
+                blockers.update(item["name"] + " (" + item["id"] + ")" for item in result["occluders"])
+                depths.append(record["depth"])
+            if visibility_counts:
+                line += "; sampled visibility of reference bounds: " + ", ".join(
+                    f"{state} {count}/{len(frames)} frames" for state, count in sorted(visibility_counts.items()))
+                if blockers:
+                    line += "; occluders: " + ", ".join(sorted(blockers))
+                line += f"; camera depth {min(depths):.2f}-{max(depths):.2f} m"
+        relations = _relations(entity, character_entities)
+        if relations:
+            line += "; " + "; ".join(relations)
+        lines.append(line)
+    return lines
+
+
+def spatial_text(analysis):
+    shots = analysis["shots"]
+    lines = [
+        "SPATIAL COMPOSITION (computed from SCENE_JSON at 24 fps)",
+        f"aspect: {analysis['aspect_text']} | take duration {analysis['duration_s']:.2f} s | "
+        f"frames: {analysis['frame_count']} at {FPS} fps | shots: {len(shots)}",
+        "screen coordinates are frame fractions from the top-left corner; ranges cover every frame of the shot "
+        "and may leave 0-1 past a frame edge",
+        "character visibility accounts for full occlusion by scene primitives; static boxes are reported by "
+        "frame coverage",
+        "object-character relations use horizontal centre offsets and the character orientation; "
+        "camera and frame states are measured separately",
+    ]
+    cuts = [shot["shot"].start_s for shot in shots[1:]]
+    if cuts:
+        lines.append("cuts at " + ", ".join(f"{value:.2f} s" for value in cuts))
+    for index, shot in enumerate(shots):
+        lines.append("")
+        if index:
+            lines.append(f"CUT at {shot['shot'].start_s:.2f} s")
+            lines.append("")
+        lines.extend(_shot_lines(shot, analysis["aspect"]))
+    scene = analysis["scene"]
+    geometry = _dict(scene.get("geometry"))
+    unresolved = []
+    for kind, key in (("wall", "walls"), ("opening", "openings"), ("placeholder", "placeholders"), ("object", "objects")):
+        for item in _items(geometry.get(key)):
+            if _entity(item, kind, []) is None:
+                unresolved.append((kind, item))
+    for item in _items(scene.get("characters")):
+        if _entity(item, "character", []) is None:
+            unresolved.append(("character", item))
+    if unresolved:
+        lines.extend(["", "UNPROJECTED SPATIAL DATA (original map; coordinates or size unavailable):"])
+        lines.extend(f"- {kind}: {json.dumps(item, ensure_ascii=False)}" for kind, item in unresolved)
+    return "\n".join(lines)
+
+
+def diagnostics(analysis, storyboard_chars, prompt_chars, camera_chars):
+    shots = analysis["shots"]
+    entities = analysis["entities"]
+    kinds = {kind: sum(1 for entity in entities if entity.kind == kind)
+             for kind in ("object", "wall", "opening", "placeholder", "character")}
+    frames = analysis["frame_count"]
+    assigned = sum(len(shot["frames"]) for shot in shots)
+    schema = analysis["scene_schema"]
+    camera_schema = analysis["camera_schema"]
+    camera_duration = analysis["camera_duration_s"]
+    lines = [
+        "SPATIALDIRECTOR RENDER DIAGNOSTICS",
+        f"storyboard_result: {storyboard_chars} chars | prompt {prompt_chars} chars | "
+        f"camera json {camera_chars} chars",
+        "scene_schema: " + (str(schema) if schema else "missing"),
+        f"duration_s: {analysis['duration_s']:g}",
+        "camera_schema: " + (str(camera_schema) if camera_schema else "missing"),
+        "camera_duration_s: " + ("n/a" if camera_duration is None else f"{camera_duration:g}"),
+        f"aspect: {analysis['aspect_text']} ({analysis['aspect']:.4f}) | fps: {analysis['fps']}",
+        f"frames: {frames} at {analysis['fps']} fps | assigned to shots: {assigned}",
+        f"geometry: objects {kinds['object']}, walls {kinds['wall']}, openings {kinds['opening']}, "
+        f"characters {kinds['character']}, placeholders {kinds['placeholder']}",
+        f"engine: near clip {NEAR_CLIP:g} m | depth bands: foreground < {DEPTH_BANDS[0]:g} m, "
+        f"midground {DEPTH_BANDS[0]:g}-{DEPTH_BANDS[1]:g} m, background > {DEPTH_BANDS[1]:g} m | "
+        f"regions: thirds of the frame width | occlusion samples "
+        f"{len(SAMPLE_ROWS) * len(SAMPLE_COLUMNS)} per character",
+        "",
+        f"SHOTS ({len(shots)})",
+    ]
+    for shot in shots:
+        info = shot["shot"]
+        state = "evaluated" if shot["evaluated"] else "not evaluated"
+        line = (f"- {info.shot_id}: mode {info.mode}, {info.start_s:g}-{info.end_s:g} s, "
+                f"{len(shot['frames'])} frames, keyframes {len(info.keyframes)}, {state}")
+        if info.subject:
+            line += f", subject {info.subject['char_id']} {info.subject['view']}"
+            if info.subject["side"]:
+                line += f" from the {info.subject['side']}"
+        lines.append(line)
+    lines.append("")
+    notes = analysis["notes"]
+    lines.append(f"NOTES ({len(notes)})")
+    if notes:
+        lines.extend(f"- {note}" for note in notes)
+    else:
+        lines.append("none")
+    return "\n".join(lines)

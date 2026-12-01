@@ -1,0 +1,92 @@
+import unittest
+from unittest.mock import patch
+from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
+from spatial_director.render import _background
+from spatial_director.rendered_composition import _meshes, _frame_state, rendered_shot_composition
+from spatial_director.compiler import compiler_input
+
+
+class RenderedComposition(unittest.TestCase):
+    def analyze_fixed(self, doc, keys, duration=.125):
+        cam = camera_doc([shot('shot_02', 0, duration, keys)], duration)
+        with patch('spatial_director.projection._prepare_metric',
+                   side_effect=lambda shot, *args: (shot.keyframes, 'ok', None)):
+            return analyze(doc, cam, duration)[0]
+
+    def state(self, analysis):
+        entities = analysis['entities']
+        physical, full, pieces = _meshes(entities)
+        return _frame_state(analysis['frames'][0], entities, physical, full, pieces,
+                            _background(640, 360), 640/360)
+
+    def test_occlusion_duplicate_names_outside_and_tiny_visible(self):
+        objects = [box('front','Panel', (0,0,2), (1,2,.1)),
+                   box('hidden','Panel', (0,0,4), (.5,1,.1)),
+                   box('partial','Partial', (.65,0,4), (1,1,.1)),
+                   box('outside','Outside', (30,0,3), (1,1,1)),
+                   box('tiny','Tiny', (-1,1,3), (.015,.015,.015))]
+        a = self.analyze_fixed(scene(objects=objects), [keyframe(0,(0,1,0),(0,1,4),60)])
+        states = self.state(a)
+        self.assertEqual(states['front']['status'], 'visible')
+        self.assertEqual(states['hidden']['status'], 'fully_occluded')
+        self.assertEqual(states['hidden']['occluders'], ['front'])
+        self.assertEqual(states['partial']['status'], 'partly_occluded')
+        self.assertGreater(states['partial']['visible_pixels'], 0)
+        self.assertEqual(states['outside']['status'], 'outside')
+        self.assertGreater(states['tiny']['visible_pixels'], 0)
+        text = rendered_shot_composition(a)
+        self.assertIn('"Panel" [id="front"', text)
+        self.assertIn('"Panel" [id="hidden"', text)
+        self.assertNotIn('np.float', text)
+        self.assertIn('fully_occluded', text)
+        self.assertIn('partly_occluded', text)
+
+    def test_open_passage_and_distant_wall(self):
+        marker = box('passage','Passage',(0,1,2),(2,2,.2),primitive_type='placeholder')
+        marker['description'] = 'Open passage to the far room.'
+        doc = scene(walls=[box('far','Far wall',(0,0,6),(4,3,.2))])
+        doc['geometry']['placeholders'] = [marker]
+        a = self.analyze_fixed(doc,[keyframe(0,(0,1,0),(0,1,5),60)])
+        text = rendered_shot_composition(a)
+        self.assertIn('description="Open passage to the far room."', text)
+        self.assertIn('"Far wall" [id="far"', text)
+        self.assertIn('"passage" -> "far"', text)
+        self.assertIn('reference-visibility=', text)
+        self.assertEqual(self.state(a)['far']['status'], 'visible')
+
+    def test_camera_movement_reports_entry(self):
+        doc = scene(objects=[box('x','Object',(0,0,3),(.4,1,.4))])
+        a = self.analyze_fixed(doc,[keyframe(0,(5,1,0),(5,1,3),60),
+                                    keyframe(.25,(0,1,0),(0,1,3),60)],.25)
+        text = rendered_shot_composition(a)
+        self.assertIn('COMPOSITION CHANGES:', text)
+        self.assertIn('frame=', text)
+        self.assertIn('"Object" [id="x", kind=object]; visible', text)
+        compiled = compiler_input('prompt', a, 'spatial')
+        self.assertIn('[RENDERED SHOT COMPOSITION]', compiled)
+        self.assertIn('[/RENDERED SHOT COMPOSITION]', compiled)
+        self.assertTrue(compiled.endswith('[/SPATIAL_TEXT]'))
+
+    def test_character_picture_and_camera_correction_are_used(self):
+        doc=scene(characters=[character('p','Person',(0,0,3),picture='<Picture 1>')])
+        a=self.analyze_fixed(doc,[keyframe(0,(0,1,0),(0,1,3),60)])
+        text=rendered_shot_composition(a)
+        self.assertIn('picture="<Picture 1>"',text)
+        self.assertIn('visible-height=',text)
+        self.assertIn('world-facing=',text)
+
+    def test_corrected_camera_is_source_for_id_buffer(self):
+        doc = scene(objects=[box('chamber','Chamber',(0,0,0),(1,3,1))],
+                    characters=[character('p','Person',(0,0,4))])
+        cam = camera_doc([shot('s',0,.125,[keyframe(0,(0,1.3,0),(0,1.3,4),60)])],.125)
+        analysis, _ = analyze(doc,cam,.125)
+        frame = analysis['frames'][0]
+        self.assertEqual(analysis['placement']['s']['status'],'corrected')
+        text = rendered_shot_composition(analysis)
+        self.assertIn('placement=corrected',text)
+        self.assertIn('position='+str(list(frame['position']))+'m',text)
+        self.assertIn('"Person" [id="p", kind=character]; visible',text)
+
+
+if __name__ == '__main__':
+    unittest.main()

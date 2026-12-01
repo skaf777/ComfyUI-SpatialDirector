@@ -1,0 +1,39 @@
+"""One-slot memo for the SpatialDirector Render result.
+
+The node is deterministic in the three inputs it receives, but ComfyUI's execution cache also keys on the
+ancestry: an LLM node that reports a change on every queue invalidates the render even when it returns the
+same text. This keeps the last result in process so an unchanged prompt, scene and duration return the
+previous frames instead of rendering the take again. One entry only: a new input set replaces it.
+"""
+
+import hashlib
+import threading
+
+VERSION = 1
+
+
+class ResultCache:
+    __slots__ = ("_lock", "_key", "_result")
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._key = None
+        self._result = None
+
+    @staticmethod
+    def key(storyboard_result, scene_json, duration):
+        digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
+        for text in (storyboard_result, scene_json):
+            digest.update((text or "").encode("utf-8", "surrogatepass"))
+            digest.update(b"\0")
+        digest.update(repr(float(duration or 0.0)).encode("ascii"))
+        return digest.hexdigest()
+
+    def get(self, key):
+        with self._lock:
+            return self._result if self._key == key else None
+
+    def put(self, key, result):
+        with self._lock:
+            self._key = key
+            self._result = result

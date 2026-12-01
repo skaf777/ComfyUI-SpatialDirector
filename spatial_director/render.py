@@ -1,0 +1,413 @@
+"""Software graybox renderer for the previs frames.
+
+The mesh is built once from the entities of SCENE_JSON: scene primitives as boxes, cylinders or ellipsoids,
+characters as static mannequins of boxes. Every frame is a z-buffered raster of that mesh through the camera
+pose of its global frame slot, over an analytic floor plane. No textures, no lighting animation, no video file.
+"""
+
+import math
+from collections import OrderedDict
+import zlib
+
+import numpy as np
+import torch
+
+from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts)
+from .parallel import ordered_map
+
+WIDTH = 640
+HEIGHT = 360
+AMBIENT = 0.48
+LIGHT = np.array([-0.42, 0.82, 0.39], dtype=np.float32)
+LIGHT = LIGHT / np.linalg.norm(LIGHT)
+WALL_COLOR = (0.78, 0.80, 0.82)
+OPENING_COLOR = (0.34, 0.35, 0.38)
+FLOOR_COLOR = np.array([0.30, 0.32, 0.35], dtype=np.float32)
+SKY_TOP = np.array([0.17, 0.18, 0.21], dtype=np.float32)
+SKY_BOTTOM = np.array([0.09, 0.09, 0.11], dtype=np.float32)
+CHARACTER_PALETTE = (
+    ("red", (0.86, 0.36, 0.32)),
+    ("blue", (0.30, 0.55, 0.86)),
+    ("green", (0.38, 0.76, 0.46)),
+    ("gold", (0.90, 0.74, 0.28)),
+    ("violet", (0.66, 0.45, 0.82)),
+    ("teal", (0.34, 0.76, 0.78)),
+    ("pink", (0.88, 0.55, 0.72)),
+    ("orange", (0.92, 0.52, 0.20)),
+)
+
+# Box corners in the local frame, then faces as quads wound outwards.
+BOX_CORNERS = ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
+               (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))
+BOX_QUADS = ((4, 5, 6, 7), (1, 0, 3, 2), (5, 1, 2, 6), (0, 4, 7, 3), (3, 7, 6, 2), (0, 1, 5, 4))
+
+
+class Mesh:
+    __slots__ = ("vertices", "triangles", "normals", "centers", "colors", "parts")
+
+    def __init__(self, vertices, triangles, colors, parts):
+        self.parts = np.asarray(parts, dtype=np.int32)
+        self.vertices = np.asarray(vertices, dtype=np.float32)
+        self.triangles = np.asarray(triangles, dtype=np.int32)
+        if len(self.triangles) == 0:
+            self.normals = np.zeros((0, 3), dtype=np.float32)
+            self.centers = np.zeros((0, 3), dtype=np.float32)
+            self.colors = np.zeros((0, 3), dtype=np.float32)
+            return
+        corners = self.vertices[self.triangles]
+        normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        lengths = np.linalg.norm(normals, axis=1)
+        lengths[lengths == 0] = 1.0
+        self.normals = normals / lengths[:, None]
+        self.centers = corners.mean(axis=1)
+        shade = AMBIENT + (1.0 - AMBIENT) * np.clip(self.normals @ LIGHT, 0.0, None)
+        self.colors = np.asarray(colors, dtype=np.float32) * shade[:, None]
+
+
+# --- mesh building ---------------------------------------------------------------------------------------------------
+
+def _append_quad(out, a, b, c, d, color):
+    vertices, triangles, colors = out
+    start = len(vertices)
+    vertices.extend((a, b, c, d))
+    triangles.extend(((start, start + 1, start + 2), (start, start + 2, start + 3)))
+    colors.extend((color, color))
+
+
+def _append_box(out, center, right, forward, size, color):
+    half_x, half_y, half_z = size[0] / 2, size[1] / 2, size[2] / 2
+    corners = []
+    for sign_x, sign_y, sign_z in BOX_CORNERS:
+        corners.append((center[0] + right[0] * sign_x * half_x + forward[0] * sign_z * half_z,
+                        center[1] + sign_y * half_y,
+                        center[2] + right[2] * sign_x * half_x + forward[2] * sign_z * half_z))
+    for quad in BOX_QUADS:
+        _append_quad(out, corners[quad[0]], corners[quad[1]], corners[quad[2]], corners[quad[3]], color)
+
+
+def _append_cylinder(out, center, right, forward, half_x, half_y, half_z, color, segments=16):
+    vertices, triangles, colors = out
+    rings = []
+    for level in (-1, 1):
+        ring = []
+        for step in range(segments):
+            angle = 2 * math.pi * step / segments
+            ring.append((center[0] + right[0] * math.cos(angle) * half_x
+                         + forward[0] * math.sin(angle) * half_z,
+                         center[1] + level * half_y,
+                         center[2] + right[2] * math.cos(angle) * half_x
+                         + forward[2] * math.sin(angle) * half_z))
+        rings.append(ring)
+    bottom, top = rings
+    for step in range(segments):
+        nxt = (step + 1) % segments
+        _append_quad(out, bottom[step], top[step], top[nxt], bottom[nxt], color)
+    for level, ring in ((-1, bottom), (1, top)):
+        middle = (center[0], center[1] + level * half_y, center[2])
+        start = len(vertices)
+        vertices.append(middle)
+        vertices.extend(ring)
+        for step in range(segments):
+            nxt = (step + 1) % segments
+            if level < 0:
+                triangles.append((start, start + 1 + step, start + 1 + nxt))
+            else:
+                triangles.append((start, start + 1 + nxt, start + 1 + step))
+            colors.append(color)
+
+
+def _append_sphere(out, center, half, color, segments=16, rings=8):
+    vertices, triangles, colors = out
+    grid = []
+    for ring in range(rings + 1):
+        lat = -math.pi / 2 + math.pi * ring / rings
+        row = []
+        for step in range(segments):
+            lon = 2 * math.pi * step / segments
+            row.append((center[0] + math.cos(lat) * math.cos(lon) * half[0],
+                        center[1] + math.sin(lat) * half[1],
+                        center[2] + math.cos(lat) * math.sin(lon) * half[2]))
+        grid.append(row)
+    base = len(vertices)
+    for row in grid:
+        vertices.extend(row)
+    for ring in range(rings):
+        for step in range(segments):
+            nxt = (step + 1) % segments
+            first = base + ring * segments + step
+            second = base + ring * segments + nxt
+            third = base + (ring + 1) * segments + nxt
+            fourth = base + (ring + 1) * segments + step
+            triangles.append((first, fourth, third))
+            triangles.append((first, third, second))
+            colors.extend((color, color))
+
+
+def character_colors(entities):
+    """Stable (name, rgb) per character: crc32 of its id, moved on when two ids land on the same colour."""
+    colors = {}
+    used = set()
+    for entity in sorted((item for item in entities if item.is_character), key=lambda item: item.key):
+        start = zlib.crc32(entity.key.encode("utf-8")) % len(CHARACTER_PALETTE)
+        for offset in range(len(CHARACTER_PALETTE)):
+            index = (start + offset) % len(CHARACTER_PALETTE)
+            if index not in used:
+                used.add(index)
+                colors[entity.key] = CHARACTER_PALETTE[index]
+                break
+    return colors
+
+
+def character_palette(entities):
+    return {key: rgb for key, (name, rgb) in character_colors(entities).items()}
+
+
+def _tint(color, factor):
+    return tuple(channel * factor for channel in color)
+
+
+def _mannequin(out, entity, color):
+    base = (entity.center[0], entity.center[1] - entity.half[1], entity.center[2])
+    right, forward = entity.right, entity.forward
+    width, height, depth = entity.half[0] * 2, entity.half[1] * 2, entity.half[2] * 2
+    dark = _tint(color, 0.35)
+    legs = _tint(color, 0.82)
+
+    def part(local_x, local_y, local_z, size, part_color):
+        center = (base[0] + right[0] * local_x + forward[0] * local_z,
+                  base[1] + local_y,
+                  base[2] + right[2] * local_x + forward[2] * local_z)
+        _append_box(out, center, right, forward, size, part_color)
+
+    for side in (-1, 1):
+        part(side * 0.22 * width, 0.23 * height, 0.0, (0.14 * width, 0.46 * height, 0.36 * depth), legs)
+    part(0.0, 0.63 * height, 0.0, (0.60 * width, 0.34 * height, 0.52 * depth), color)
+    part(0.0, 0.455 * height, 0.0, (0.62 * width, 0.035 * height, 0.54 * depth), dark)
+    for side in (-1, 1):
+        part(side * 0.395 * width, 0.62 * height, 0.0, (0.13 * width, 0.36 * height, 0.30 * depth), color)
+    part(0.0, 0.82 * height, 0.0, (0.10 * width, 0.04 * height, 0.20 * depth), color)
+    part(0.0, (HEAD_BASE + HEAD_HEIGHT / 2) * height, 0.0,
+         (HEAD_WIDTH * width, HEAD_HEIGHT * height, HEAD_DEPTH * depth), color)
+    part(0.0, 0.63 * height, 0.27 * depth, (0.24 * width, 0.10 * height, 0.02 * depth), dark)
+    for kind, local_x, local_y, local_z, size in face_parts(entity):
+        part(local_x, local_y, local_z, size,
+             _tint(color, 0.82) if kind == "nose" else (0.05, 0.05, 0.06))
+
+
+def _entity_color(entity, index):
+    if entity.kind == "wall":
+        return WALL_COLOR
+    if entity.kind == "opening":
+        return OPENING_COLOR
+    shade = 0.55 + 0.07 * (index % 4)
+    return (shade, shade * 0.985, shade * 0.95)
+
+
+def build_mesh(entities, with_ranges=False):
+    out = ([], [], [])
+    palette = character_palette(entities)
+    parts = []
+    part_id = 0
+    ranges = []
+    for index, entity in enumerate(entities):
+        if entity.kind in ("opening", "placeholder"):
+            continue
+        first = len(out[1])
+        if entity.is_character:
+            color = np.asarray(palette.get(entity.key, CHARACTER_PALETTE[-1][1]), dtype=np.float32)
+            gray = float(np.dot(color, (0.2126, 0.7152, 0.0722)))
+            color = tuple(np.clip(gray + (color - gray) * 1.3, 0.0, 1.0))
+            start = len(out[1])
+            _mannequin(out, entity, color)
+            count = len(out[1]) - start
+            parts.extend(part_id + i // 12 for i in range(count))
+            part_id += (count + 11) // 12
+            ranges.append((entity, first, len(out[1])))
+            continue
+        start = len(out[1])
+        color = _entity_color(entity, index)
+        size = (entity.half[0] * 2, entity.half[1] * 2, entity.half[2] * 2)
+        if entity.primitive == "cylinder":
+            _append_cylinder(out, entity.center, entity.right, entity.forward,
+                             entity.half[0], entity.half[1], entity.half[2], color)
+        elif entity.primitive == "sphere":
+            _append_sphere(out, entity.center, entity.half, color)
+        else:
+            _append_box(out, entity.center, entity.right, entity.forward, size, color)
+        parts.extend([part_id] * (len(out[1]) - start))
+        part_id += 1
+        ranges.append((entity, first, len(out[1])))
+    mesh = Mesh(out[0], out[1], out[2], parts)
+    return (mesh, ranges) if with_ranges else mesh
+
+
+# --- raster ----------------------------------------------------------------------------------------------------------
+
+def _background(width, height):
+    rows = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None, None]
+    return (SKY_TOP * (1.0 - rows) + SKY_BOTTOM * rows) * np.ones((1, width, 1), dtype=np.float32)
+
+
+def _floor_layer(pose, width, height, background):
+    ndc_x = ((np.arange(width, dtype=np.float32) + 0.5) / width * 2.0 - 1.0)[None, :]
+    ndc_y = (1.0 - (np.arange(height, dtype=np.float32) + 0.5) / height * 2.0)[:, None]
+    tan_half = pose.tan_half
+    scale_x = tan_half * (width / height)
+    right = np.asarray(pose.right, dtype=np.float32)
+    up = np.asarray(pose.up, dtype=np.float32)
+    forward = np.asarray(pose.forward, dtype=np.float32)
+    direction_y = right[1] * ndc_x * scale_x + up[1] * ndc_y * tan_half + forward[1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        distance = -pose.position[1] / direction_y
+    hit = np.isfinite(distance) & (distance > NEAR_CLIP)
+    distance = np.where(hit, distance, 0.0).astype(np.float32)
+    image = background.copy()
+    np.copyto(image, FLOOR_COLOR, where=hit[..., None])
+    depth = np.zeros((height, width), dtype=np.float32)
+    np.divide(1.0, distance, out=depth, where=hit)
+    return image, depth
+
+
+def _clip_near(triangle):
+    polygon = []
+    for index in range(3):
+        current = triangle[index]
+        following = triangle[(index + 1) % 3]
+        current_in = current[2] > NEAR_CLIP
+        following_in = following[2] > NEAR_CLIP
+        if current_in:
+            polygon.append(current)
+        if current_in != following_in:
+            ratio = (NEAR_CLIP - current[2]) / (following[2] - current[2])
+            polygon.append(current + (following - current) * ratio)
+    if len(polygon) < 3:
+        return []
+    if len(polygon) == 3:
+        return [np.stack(polygon)]
+    return [np.stack((polygon[0], polygon[i], polygon[i + 1])) for i in range(1, len(polygon) - 1)]
+
+
+def _draw(image, depth, surface, normals, triangle, color, part, normal, tan_half, width, height):
+    x_ndc = triangle[:, 0] / (triangle[:, 2] * tan_half * (width / height))
+    y_ndc = triangle[:, 1] / (triangle[:, 2] * tan_half)
+    screen_x = (x_ndc + 1.0) * 0.5 * width - 0.5
+    screen_y = (1.0 - y_ndc) * 0.5 * height - 0.5
+    inverse_z = 1.0 / triangle[:, 2]
+    x0 = max(0, int(math.floor(screen_x.min())))
+    x1 = min(width - 1, int(math.ceil(screen_x.max())))
+    y0 = max(0, int(math.floor(screen_y.min())))
+    y1 = min(height - 1, int(math.ceil(screen_y.max())))
+    if x0 > x1 or y0 > y1:
+        return
+    area = ((screen_x[1] - screen_x[0]) * (screen_y[2] - screen_y[0])
+            - (screen_x[2] - screen_x[0]) * (screen_y[1] - screen_y[0]))
+    if abs(area) < 1e-9:
+        return
+    pixels_x = np.arange(x0, x1 + 1, dtype=np.float32)[None, :]
+    pixels_y = np.arange(y0, y1 + 1, dtype=np.float32)[:, None]
+    b0 = ((screen_x[1] - pixels_x) * (screen_y[2] - pixels_y)
+          - (screen_x[2] - pixels_x) * (screen_y[1] - pixels_y)) / area
+    b1 = ((screen_x[2] - pixels_x) * (screen_y[0] - pixels_y)
+          - (screen_x[0] - pixels_x) * (screen_y[2] - pixels_y)) / area
+    b2 = 1.0 - b0 - b1
+    inside = (b0 >= -1e-6) & (b1 >= -1e-6) & (b2 >= -1e-6)
+    if not inside.any():
+        return
+    values = b0 * inverse_z[0] + b1 * inverse_z[1] + b2 * inverse_z[2]
+    target_depth = depth[y0:y1 + 1, x0:x1 + 1]
+    update = inside & (values > target_depth)
+    if not update.any():
+        return
+    target_depth[update] = values[update]
+    image[y0:y1 + 1, x0:x1 + 1][update] = color
+    surface[y0:y1 + 1, x0:x1 + 1][update] = part + 1
+    normals[y0:y1 + 1, x0:x1 + 1][update] = normal
+
+
+def _rasterize(image, depth, surface, normals, pose, mesh, width, height):
+    if len(mesh.triangles) == 0:
+        return
+    offset = mesh.vertices - np.asarray(pose.position, dtype=np.float32)
+    camera = np.stack((offset @ np.asarray(pose.right, dtype=np.float32),
+                       offset @ np.asarray(pose.up, dtype=np.float32),
+                       offset @ np.asarray(pose.forward, dtype=np.float32)), axis=1)
+    facing = np.einsum("ij,ij->i", mesh.normals,
+                       np.asarray(pose.position, dtype=np.float32) - mesh.centers)
+    triangles = camera[mesh.triangles]
+    z_values = triangles[:, :, 2]
+    visible = (facing > 0) & (z_values.max(axis=1) > NEAR_CLIP)
+    for index in np.nonzero(visible)[0]:
+        triangle = triangles[index]
+        if triangle[:, 2].min() <= NEAR_CLIP:
+            for polygon in _clip_near(triangle):
+                _draw(image, depth, surface, normals, polygon, mesh.colors[index], mesh.parts[index], mesh.normals[index], pose.tan_half, width, height)
+        else:
+            _draw(image, depth, surface, normals, triangle, mesh.colors[index], mesh.parts[index], mesh.normals[index], pose.tan_half, width, height)
+
+
+def _outline(image, depth, surface, normals):
+    edge = np.zeros(surface.shape, dtype=bool)
+    for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1, :], np.s_[1:, :])):
+        different = surface[a] != surface[b]
+        crease = (surface[a] == surface[b]) & (surface[a] != 0) & (
+            np.sum(normals[a] * normals[b], axis=-1) < 0.90)
+        boundary = different | crease
+        edge[a] |= boundary & (surface[a] != 0) & (depth[a] >= depth[b])
+        edge[b] |= boundary & (surface[b] != 0) & (depth[b] > depth[a])
+    image[edge] = (0.045, 0.05, 0.06)
+
+
+def _fog(image, depth):
+    near = 6.0
+    far = 42.0
+    with np.errstate(divide="ignore"):
+        distance = np.where(depth > 0, 1.0 / np.maximum(depth, 1e-6), far)
+    amount = np.clip((distance - near) / (far - near), 0.0, 0.35)[..., None]
+    fog_color = SKY_BOTTOM
+    image *= 1.0 - amount
+    image += fog_color * amount
+
+
+def render_frame(frame, mesh, width, height, background):
+    if frame["position"] is None:
+        return background.copy()
+    pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+    image, depth = _floor_layer(pose, width, height, background)
+    surface = np.zeros((height, width), dtype=np.int32)
+    normals = np.zeros((height, width, 3), dtype=np.float32)
+    _rasterize(image, depth, surface, normals, pose, mesh, width, height)
+    _fog(image, depth)
+    _outline(image, depth, surface, normals)
+    return np.clip(image, 0.0, 1.0)
+
+
+def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None):
+    """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1."""
+    frames = analysis["frames"]
+    mesh = context.mesh if context is not None else build_mesh(analysis["entities"])
+    background = _background(width, height)
+    batch = np.empty((len(frames), height, width, 3), dtype=np.float32)
+    previous = OrderedDict()
+    unique = []
+    copies = []
+    for index, frame in enumerate(frames):
+        key = (frame["position"], frame["target"], frame["fov_y_deg"])
+        if key in previous:
+            copies.append((index, previous[key]))
+            previous.move_to_end(key)
+        else:
+            unique.append((index, frame))
+            previous[key] = index
+            if len(previous) > 256:
+                previous.popitem(last=False)
+
+    def draw(item):
+        index, frame = item
+        return index, render_frame(frame, mesh, width, height, background)
+
+    workers = context.workers if context is not None else 2
+    for index, image in ordered_map(draw, unique, min(workers, len(unique))):
+        batch[index] = image
+    for index, source in copies:
+        batch[index] = batch[source]
+    return torch.from_numpy(batch)

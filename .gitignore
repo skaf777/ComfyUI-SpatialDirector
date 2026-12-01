@@ -1,0 +1,38 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Runtime logs and traces written next to the node
+cache_debug.log
+*.log
+logs/
+
+# Editor and OS files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+secrets.json
+credentials.json
+*.token
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej

@@ -1,0 +1,29 @@
+[RENDERED SHOT COMPOSITION]
+
+Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; pixel counts compare the complete scene against each object rendered alone. Depth order uses camera-space centres, with equal depths ordered by ID, not semantic room labels. Landmark visibility is sampled and does not represent a physical surface. Values and changes are sampled at rendered frame times.
+
+SHOT shot_02 | 00:00.000–00:00.250 (end exclusive; exact seconds 0.0–0.25)
+CAMERA:
+- mode=metric; rendered frames 0–5; rendered interval 00:00.000–00:00.250 (end exclusive; exact frame ticks 0/24–6/24 s); placement=ok
+- 00:00.000 position=[0.0, 1.5, -1.0]m look_at=[0.0, 1.2, 4.0]m fov_y=60.00deg
+- 00:00.250 position=[0.5, 1.5, -1.0]m look_at=[0.5, 1.2, 4.0]m fov_y=60.00deg
+- Between keyframes, position, aim and FOV interpolate linearly; held outside keyframes.
+CHARACTERS:
+- "Niza" [id="niza", kind=character]; picture="<Picture 1>"; visible; screen=centre visible-bbox=[0.425, 0.422, 0.473, 0.719]; camera-depth=4.83m (midground); world-facing=0.0deg; view-angle=174.1deg (0=front, 180=back); visible-height=0.297 frame; pixels=1988/1988 visible
+FOREGROUND:
+- none
+MIDGROUND:
+- "Console" [id="console", kind=object]; visible; screen=centre visible-bbox=[0.552, 0.614, 0.683, 0.85]; camera-depth=3.46m (midground); pixels=6932/6932 visible
+BACKGROUND:
+- "Technical room wall" [id="far_wall", kind=wall]; partly_occluded; screen=centre visible-bbox=[0.375, 0.281, 0.625, 0.611]; camera-depth=7.99m (background); pixels=17300/18824 visible; occluded-by IDs="niza"
+SPATIAL LANDMARKS:
+- "Open passage" [id="passage", kind=placeholder]; description="Open passage to the technical room."; in_frame; screen=centre projected-bbox=[0.4, 0.314, 0.6, 0.666]; camera-depth=6.01m (background); reference-visibility=partly_occluded_sampled (box-ray sampling); occluded-by IDs="console"
+NOT VISIBLE:
+- none
+DEPTH ORDER (nearest to farthest, centre depth): "console" -> "niza" -> "passage" -> "far_wall"
+COMPOSITION CHANGES:
+- 00:00.167 frame=4: "Niza" [id="niza", kind=character]; picture="<Picture 1>"; visible; screen=centre visible-bbox=[0.459, 0.422, 0.506, 0.719]; camera-depth=4.83m (midground); world-facing=0.0deg; view-angle=178.0deg (0=front, 180=back); visible-height=0.297 frame; pixels=1815/1815 visible
+- 00:00.208 frame=5: "Technical room wall" [id="far_wall", kind=wall]; partly_occluded; screen=centre visible-bbox=[0.402, 0.281, 0.652, 0.611]; camera-depth=7.99m (background); pixels=17387/18820 visible; occluded-by IDs="niza"
+- 00:00.208 frame=5: "Console" [id="console", kind=object]; visible; screen=right visible-bbox=[0.606, 0.614, 0.747, 0.85]; camera-depth=3.46m (midground); pixels=7338/7338 visible
+
+[/RENDERED SHOT COMPOSITION]

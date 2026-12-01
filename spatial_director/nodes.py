@@ -1,0 +1,174 @@
+"""The SpatialDirector nodes.
+
+Packet reads a TAKE_PACKET copied from SceneForge. Render reads the storyboarder's camera block, projects the
+metric scene at 24 fps, writes the composition and renders the same geometry as a 640x360 graybox previs
+IMAGE batch, and hands the actually computed staging and cameras to Debug Map. No video file is written.
+"""
+
+import json
+
+from comfy_api.latest import ComfyExtension, io, ui
+
+from .camera import read_camera
+from .compiler import compiler_input
+from .composition import diagnostics, spatial_text
+from .debug_log import begin_render
+from .debug_map import debug_json, read_debug_data
+from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_duration, parse_packet,
+                     resolved_scene_json, spatial_brief, storyboard_input)
+from .previs_cache import ResultCache
+from .projection import analyze_scene, read_scene
+from .render import HEIGHT as PREVIS_HEIGHT, WIDTH as PREVIS_WIDTH, render_frames
+from .render_context import RenderContext
+
+CATEGORY = "SpatialDirector"
+PREVIS_RESULT = ResultCache()
+
+
+class SpatialDirectorPacket(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SpatialDirectorPacket",
+            display_name="SpatialDirector Packet",
+            category=CATEGORY,
+            description="Splits a TAKE_PACKET copied from SceneForge into the artistic prompt, the metric staging "
+                        "resolved in SceneForge and a compact spatial brief, and joins the prompt and the brief for "
+                        "the storyboarder. Characters are not animated and no camera is resolved.",
+            inputs=[
+                io.String.Input("take_packet", multiline=True, default="",
+                                tooltip="The whole text copied with COPY TAKE PACKET in SceneForge: scene lock, "
+                                        "take prompt and take packet JSON."),
+            ],
+            outputs=[
+                io.String.Output(display_name="PROMPT"),
+                io.String.Output(display_name="SCENE_JSON"),
+                io.String.Output(display_name="SPATIAL_BRIEF"),
+                io.Float.Output(display_name="DURATION"),
+                io.String.Output(display_name="DIAGNOSTICS"),
+                io.String.Output(display_name="STORYBOARD_INPUT",
+                                 tooltip="PROMPT followed by SPATIAL BRIEF inside [SPATIAL BRIEF] tags; connect it "
+                                         "to LLMPromptStudio's user_prompt."),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, take_packet) -> io.NodeOutput:
+        packet, scene, sections = parse_packet(take_packet)
+        report = packet_diagnostics(packet, scene, sections)
+        prompt = artistic_prompt(**sections)
+        brief = spatial_brief(packet, scene)
+        return io.NodeOutput(
+            prompt,
+            resolved_scene_json(scene),
+            brief,
+            packet_duration(packet),
+            report,
+            storyboard_input(prompt, brief),
+            ui=ui.PreviewText(report),
+        )
+
+
+class SpatialDirectorRender(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SpatialDirectorRender",
+            display_name="SpatialDirector Render",
+            category=CATEGORY,
+            description="Reads the storyboarder's [CAMERA JSON] in metric or subject_relative mode, projects the "
+                        "metric scene from SCENE_JSON at 24 fps and writes the computed composition of each shot, "
+                        "then renders the same geometry as a 640x360 graybox previs at 24 fps. Characters stay "
+                        "static and no video file is written. DEBUG_DATA carries the same staging and cameras to "
+                        "SpatialDirector Debug Map.",
+            inputs=[
+                io.String.Input("storyboard_result", display_name="STORYBOARD_RESULT", multiline=True, default="",
+                                tooltip="The storyboarder's full answer: the artistic prompt plus the "
+                                        "[CAMERA JSON] block."),
+                io.String.Input("scene_json", display_name="SCENE_JSON", default="",
+                                tooltip="SCENE_JSON from SpatialDirector Packet."),
+                io.Float.Input("duration", display_name="DURATION", default=0.0, min=0.0, step=0.1,
+                               tooltip="Take duration in seconds, from SpatialDirector Packet."),
+                io.Boolean.Input("debug_log", display_name="DEBUG LOG", optional=True, default=False,
+                                 label_on="ON", label_off="OFF",
+                                 tooltip="OFF by default. ON writes cache_debug.log next to this custom node: "
+                                         "an sha256 of each input, which input changed, the result cache key, "
+                                         "HIT or MISS, an sha256 of every output and the timings. It never "
+                                         "changes the frames, the other outputs or the cache key."),
+            ],
+            outputs=[
+                io.String.Output(display_name="PROMPT"),
+                io.String.Output(display_name="CAMERA_JSON"),
+                io.String.Output(display_name="SPATIAL_TEXT"),
+                io.String.Output(display_name="DIAGNOSTICS"),
+                io.Image.Output(display_name="PREVIS_FRAMES",
+                                tooltip="Graybox previs: 640x360, 24 fps, one frame per take frame, IMAGE batch."),
+                io.String.Output(display_name="COMPILER_INPUT",
+                                 tooltip="PROMPT, the rendered edit JSON and SPATIAL_TEXT in tagged blocks for the "
+                                         "final prompt compiler."),
+                io.String.Output(display_name="DEBUG_DATA",
+                                 tooltip="The staging, the character colours and every shot's camera as they were "
+                                         "computed, for SpatialDirector Debug Map. It is diagnostic only and does "
+                                         "not change the take."),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration)
+        cached = PREVIS_RESULT.get(cache_key)
+        if cached is not None:
+            trace.cache_hit(cache_key, cached)
+            return cached
+        trace.cache_miss(cache_key)
+        camera, prompt = read_camera(storyboard_result)
+        analysis = analyze_scene(read_scene(scene_json), camera, duration)
+        if analysis["frame_count"] == 0:
+            raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
+                             "to render.")
+        if abs(analysis["aspect"] - PREVIS_WIDTH / PREVIS_HEIGHT) > 1e-6:
+            analysis["notes"].append(f"PREVIS_FRAMES is rendered in 16:9; the camera aspect_ratio is "
+                                     f"{analysis['aspect_text']}, so the frame edges differ from SPATIAL_TEXT.")
+        text = spatial_text(analysis)
+        camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
+        report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
+        context = RenderContext(analysis)
+        frames = render_frames(analysis, context=context)
+        output = io.NodeOutput(prompt, camera_json, text, report, frames, compiler_input(prompt, analysis, text, context=context),
+                               debug_json(analysis, scene_json), ui=ui.PreviewText(report))
+        PREVIS_RESULT.put(cache_key, output)
+        trace.computed(output)
+        return output
+
+
+class SpatialDirectorDebugMap(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SpatialDirectorDebugMap",
+            display_name="SpatialDirector Debug Map",
+            category=CATEGORY,
+            description="Draws the metric staging from above, the character colours of the previs and every "
+                        "shot's camera on one interactive map. It reads DEBUG_DATA from SpatialDirector Render, "
+                        "recomputes nothing and leaves the take untouched.",
+            is_output_node=True,
+            inputs=[
+                io.String.Input("debug_data", display_name="DEBUG_DATA", default="",
+                                tooltip="DEBUG_DATA from SpatialDirector Render."),
+            ],
+            outputs=[],
+        )
+
+    @classmethod
+    def execute(cls, debug_data) -> io.NodeOutput:
+        return io.NodeOutput(ui={"spatial_debug": [read_debug_data(debug_data)]})
+
+
+class SpatialDirectorExtension(ComfyExtension):
+    async def get_node_list(self) -> list[type[io.ComfyNode]]:
+        return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorDebugMap]
+
+
+async def comfy_entrypoint() -> SpatialDirectorExtension:
+    return SpatialDirectorExtension()
