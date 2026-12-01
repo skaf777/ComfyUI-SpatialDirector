@@ -1,8 +1,10 @@
-"""Narrative shot composition from the previs ID/depth raster and projected landmarks."""
+"""Narrative shot composition from the previs ID/depth raster, projected landmarks and camera-relative
+orientation."""
 from collections import OrderedDict
 
 import numpy as np
 
+from .orientation import orientation_lines
 from .projection import CameraPose, _to_camera, project_entity
 from .render import (WIDTH, HEIGHT, Mesh, _append_box, _floor_layer, _rasterize)
 from .rendered_composition import _quoted, _region, _screen_bounds, _time
@@ -153,6 +155,8 @@ def _shot_composition_description_steps(analysis):
                 lines.append('At ' + _time(frame['time_s']) + ':')
                 lines.extend('- ' + event for event in events)
             previous_values, previous_through, previous_relations = values, through, relations
+        lines.append('')
+        lines.extend(orientation_lines(view, entities))
         lines.append('')
     return '\n'.join(lines).rstrip()
 
