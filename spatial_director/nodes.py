@@ -103,6 +103,9 @@ class SpatialDirectorRender(io.ComfyNode):
                                          "and depth, ignoring occlusion. ON adds the existing occlusion "
                                          "status, visible-pixel counts and occluders. Characters keep their "
                                          "strict visibility in both modes."),
+                io.Boolean.Input("contrast_previs", display_name="CONTRAST PREVIS", optional=True, default=False,
+                                 label_on="ON", label_off="OFF",
+                                 tooltip="High-contrast spatial visualization for video reference conditioning."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -122,15 +125,15 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
             return cached
         trace.cache_miss(cache_key)
-        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False)
+        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs)
         base = PREVIS_BASE.get(base_key)
         if base is None:
             camera, prompt = read_camera(storyboard_result)
@@ -141,7 +144,7 @@ class SpatialDirectorRender(io.ComfyNode):
             camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
             report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
             context = RenderContext(analysis)
-            frames = render_frames(analysis, context=context)
+            frames = render_frames(analysis, context=context, contrast_previs=contrast_previs)
             base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
                     "frames": frames, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)

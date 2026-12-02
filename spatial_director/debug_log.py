@@ -117,12 +117,13 @@ class RenderTrace:
         self.started = time.perf_counter()
         self.key = ""
 
-    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False):
+    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False):
         fingerprints = (
             ("storyboard_result", _text_fingerprint(storyboard_result)),
             ("scene_json", _text_fingerprint(scene_json)),
             ("duration", _duration_fingerprint(duration)),
             ("report_object_occlusion", _text_fingerprint(repr(bool(report_object_occlusion)))),
+            ("contrast_previs", _text_fingerprint(repr(bool(contrast_previs)))),
         )
         if "fingerprint_inputs" in vars(node_class):
             changed_hook = "  IS_CHANGED      the node overrides fingerprint_inputs; its calls are not traced here"
@@ -234,13 +235,13 @@ class _NoTrace:
 _OFF = _NoTrace()
 
 
-def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False):
+def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False):
     """Open a trace for one execute call; with DEBUG LOG off the trace does nothing at all."""
     if not enabled:
         return _OFF
     trace = RenderTrace()
     try:
-        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion)
+        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
     except Exception:
         pass
     return trace

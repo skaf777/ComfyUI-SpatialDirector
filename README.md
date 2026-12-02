@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.5.0. Versions follow Semantic Versioning.
+Version 1.6.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -124,6 +124,19 @@ sampling. Screen projections and visibility reports use the same optical mapping
 pre-calibration FOV and placement; `RENDERED EDIT JSON` records the calibration separately. The final projection is
 always 16:9, matching the fixed previs dimensions, even when the camera document specifies a different aspect;
 the specified aspect remains in use for camera placement.
+
+## Contrast previs
+
+`SpatialDirector Render` has a `CONTRAST PREVIS` switch, OFF by default.
+
+ON renders the same geometry with a high-contrast environment palette: walls, furniture and equipment use
+lighter, direction-shaded colours, and the floor carries a world-anchored 0.5 m grid whose lines fade out where
+a pixel footprint can no longer resolve them. Characters keep their existing palette, so the proxy colours in
+`RENDERED EDIT JSON` still identify them.
+
+Only `PREVIS_FRAMES` changes. Geometry, depth, the ID buffer, the composition reports, `DEBUG_DATA` and camera
+placement are computed from the same analysis in both modes. The switch is part of the previs cache key, so
+toggling it renders the frames again instead of reusing the previous images.
 
 ## Over-the-shoulder camera
 

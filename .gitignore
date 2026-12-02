@@ -36,3 +36,6 @@ credentials.json
 *.bak
 *.orig
 *.rej
+
+# Generated comparison renders
+artifacts/

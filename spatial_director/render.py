@@ -25,6 +25,7 @@ LIGHT = LIGHT / np.linalg.norm(LIGHT)
 WALL_COLOR = (0.78, 0.80, 0.82)
 OPENING_COLOR = (0.34, 0.35, 0.38)
 FLOOR_COLOR = np.array([0.30, 0.32, 0.35], dtype=np.float32)
+CONTRAST_AMBIENT = 0.35
 SKY_TOP = np.array([0.17, 0.18, 0.21], dtype=np.float32)
 SKY_BOTTOM = np.array([0.09, 0.09, 0.11], dtype=np.float32)
 CHARACTER_PALETTE = (
@@ -280,6 +281,48 @@ def transform_character_mesh(mesh, ranges, entities):
     return result
 
 
+def _contrast_mesh(mesh, ranges):
+    """Recolour the environment without modifying the shared analysis mesh."""
+    result = Mesh.__new__(Mesh)
+    for name in ("vertices", "triangles", "normals", "centers", "parts"):
+        setattr(result, name, getattr(mesh, name))
+    result.colors = mesh.colors.copy()
+    top = np.array((0.82, 0.84, 0.76), dtype=np.float32)
+    side = np.array((0.55, 0.60, 0.62), dtype=np.float32)
+    end_color = np.array((0.35, 0.43, 0.47), dtype=np.float32)
+    bottom = np.array((0.24, 0.28, 0.30), dtype=np.float32)
+    for entity, start, end in ranges:
+        if entity.is_character:
+            continue
+        normals = mesh.normals[start:end]
+        if entity.kind == "wall":
+            x = np.abs(normals[:, 0]) >= np.abs(normals[:, 2])
+            colors = np.where(x[:, None],
+                              np.where((normals[:, 0] >= 0)[:, None], (0.74, 0.68, 0.52), (0.69, 0.60, 0.48)),
+                              np.where((normals[:, 2] >= 0)[:, None], (0.53, 0.65, 0.72), (0.45, 0.57, 0.65)))
+            colors = np.where((normals[:, 1] > 0.7)[:, None], top, colors)
+            colors = np.where((normals[:, 1] < -0.7)[:, None], bottom, colors)
+        else:
+            nx = np.abs(normals @ np.asarray(entity.right, dtype=np.float32))
+            nz = np.abs(normals @ np.asarray(entity.forward, dtype=np.float32))
+            # A normal along the longer axis points at an end face.
+            along = nx if entity.half[0] >= entity.half[2] else nz
+            across = nz if entity.half[0] >= entity.half[2] else nx
+            if entity.primitive in ("sphere", "cylinder"):
+                horizontal = along + across
+                weight = np.divide(along, horizontal, out=np.zeros_like(along), where=horizontal > 1e-6)
+                lateral = side * (1 - weight[:, None]) + end_color * weight[:, None]
+                vertical = np.abs(normals[:, 1:2])
+                colors = lateral * (1 - vertical) + np.where(normals[:, 1:2] >= 0, top, bottom) * vertical
+            else:
+                colors = np.where((along >= across)[:, None], end_color, side)
+                colors = np.where((normals[:, 1] > 0.7)[:, None], top, colors)
+                colors = np.where((normals[:, 1] < -0.7)[:, None], bottom, colors)
+        shade = CONTRAST_AMBIENT + (1.0 - CONTRAST_AMBIENT) * np.clip(normals @ LIGHT, 0.0, None)
+        result.colors[start:end] = colors * shade[:, None]
+    return result
+
+
 # --- raster ----------------------------------------------------------------------------------------------------------
 
 def _background(width, height):
@@ -287,7 +330,7 @@ def _background(width, height):
     return (SKY_TOP * (1.0 - rows) + SKY_BOTTOM * rows) * np.ones((1, width, 1), dtype=np.float32)
 
 
-def _floor_layer(pose, width, height, background):
+def _floor_layer(pose, width, height, background, contrast_previs=False):
     ndc_x = ((np.arange(width, dtype=np.float32) + 0.5) / width * 2.0 - 1.0)[None, :]
     ndc_y = (1.0 - (np.arange(height, dtype=np.float32) + 0.5) / height * 2.0)[:, None]
     tan_half = pose.tan_half
@@ -302,6 +345,23 @@ def _floor_layer(pose, width, height, background):
     distance = np.where(hit, distance, 0.0).astype(np.float32)
     image = background.copy()
     np.copyto(image, FLOOR_COLOR, where=hit[..., None])
+    if contrast_previs:
+        direction_x = right[0] * ndc_x * scale_x + up[0] * ndc_y * tan_half + forward[0]
+        direction_z = right[2] * ndc_x * scale_x + up[2] * ndc_y * tan_half + forward[2]
+        world_x = pose.position[0] + distance * direction_x
+        world_z = pose.position[2] + distance * direction_z
+        # Approximate pixel footprint in metres; filter and fade unresolved grid lines.
+        dx_y, dx_x = np.gradient(world_x)
+        dz_y, dz_x = np.gradient(world_z)
+        footprint = np.maximum(np.maximum(np.abs(dx_x), np.abs(dx_y)),
+                               np.maximum(np.abs(dz_x), np.abs(dz_y)))
+        footprint = np.maximum(footprint, 1e-5)
+        nearest_x = np.abs(world_x - np.rint(world_x * 2.0) * 0.5)
+        nearest_z = np.abs(world_z - np.rint(world_z * 2.0) * 0.5)
+        coverage = np.clip((0.0075 + footprint * 0.5 - np.minimum(nearest_x, nearest_z)) / footprint, 0, 1)
+        coverage *= np.clip((0.25 - footprint) / 0.15, 0, 1)
+        floor_rgb = np.array((0.34, 0.36, 0.39), dtype=np.float32) + coverage[..., None] * np.array((0.23, 0.24, 0.24), dtype=np.float32)
+        np.copyto(image, floor_rgb, where=hit[..., None])
     depth = np.zeros((height, width), dtype=np.float32)
     np.divide(1.0, distance, out=depth, where=hit)
     return image, depth
@@ -398,7 +458,7 @@ def _warp_indices(width, height, distortion):
     return inner_width, inner_height, source_y, source_x
 
 
-def _render_buffers(pose, mesh, width, height, background, floor=True):
+def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_previs=False):
     inner_width, inner_height, source_y, source_x = _warp_indices(width, height, pose.distortion)
     inner_pose = copy(pose)
     inner_pose.tan_half *= inner_height / height
@@ -406,7 +466,7 @@ def _render_buffers(pose, mesh, width, height, background, floor=True):
     columns = np.minimum((np.arange(inner_width) * width / inner_width).astype(np.intp), width - 1)
     inner_background = background[rows[:, None], columns[None, :]].copy()
     if floor:
-        image, depth = _floor_layer(inner_pose, inner_width, inner_height, inner_background)
+        image, depth = _floor_layer(inner_pose, inner_width, inner_height, inner_background, contrast_previs)
     else:
         image = inner_background
         depth = np.zeros((inner_height, inner_width), dtype=np.float32)
@@ -441,23 +501,25 @@ def _fog(image, depth):
     image += fog_color * amount
 
 
-def render_frame(frame, mesh, width, height, background):
+def render_frame(frame, mesh, width, height, background, contrast_previs=False):
     if frame["position"] is None:
         return background.copy()
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
-    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background)
+    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
     _fog(image, depth)
     _outline(image, depth, surface, normals)
     return np.clip(image, 0.0, 1.0)
 
 
-def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None):
+def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False):
     """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1."""
     frames = analysis["frames"]
     if context is not None:
         mesh, ranges = context.mesh, context.ranges
     else:
         mesh, ranges = build_mesh(analysis["entities"], with_ranges=True)
+    if contrast_previs:
+        mesh = _contrast_mesh(mesh, ranges)
     background = _background(width, height)
     batch = np.empty((len(frames), height, width, 3), dtype=np.float32)
     previous = OrderedDict()
@@ -476,7 +538,10 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None):
 
     def draw(item):
         index, frame = item
-        return index, render_frame(frame, transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh, width, height, background)
+        frame_mesh = transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh
+        if contrast_previs:
+            return index, render_frame(frame, frame_mesh, width, height, background, contrast_previs=True)
+        return index, render_frame(frame, frame_mesh, width, height, background)
 
     workers = context.workers if context is not None else 2
     for index, image in ordered_map(draw, unique, min(workers, len(unique))):
