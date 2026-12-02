@@ -13,12 +13,12 @@ CAMERA_OPEN = "[CAMERA JSON]"
 CAMERA_CLOSE = "[/CAMERA JSON]"
 DEFAULT_ASPECT = 16 / 9
 FPS = 24
-SUPPORTED_MODES = ("metric", "subject_relative")
+SUPPORTED_MODES = ("metric", "subject_relative", "ots")
 SUBJECT_VIEWS = ("frontal", "three_quarter", "profile", "back")
 SUBJECT_SIDES = ("left", "right")
 
 DOCUMENT_FIELDS = {"schema", "duration_s", "aspect_ratio", "shots"}
-SHOT_FIELDS = {"shot_id", "start_s", "end_s", "mode", "subject", "keyframes"}
+SHOT_FIELDS = {"shot_id", "start_s", "end_s", "mode", "subject", "keyframes", "foreground_id", "target_id", "side", "framing", "movement"}
 KEYFRAME_FIELDS = {"time_s", "position_m", "look_at_m", "fov_y_deg"}
 SUBJECT_FIELDS = {"char_id", "view", "side"}
 SUBJECT_KEYFRAME_FIELDS = {"time_s", "distance_m", "vertical_angle_deg", "fov_y_deg"}
@@ -228,6 +228,20 @@ def _read_shot(raw, index, notes):
         mode = "metric"
     elif mode not in SUPPORTED_MODES:
         notes.append(f"{shot_id}: mode '{mode}' is not supported; the shot is not evaluated.")
+    if mode == "ots":
+        for field in ("foreground_id", "target_id"):
+            if not isinstance(raw.get(field), str) or not raw[field].strip():
+                raise CameraError(f"SpatialDirector Render: {shot_id} needs {field} of a character in SCENE_JSON.")
+        if raw["foreground_id"].strip() == raw["target_id"].strip():
+            raise CameraError(f"SpatialDirector Render: {shot_id} needs two distinct characters.")
+        for field, choices, default in (("side", ("auto", "left", "right"), "auto"),
+                                        ("framing", ("medium", "medium_closeup", "closeup"), "medium_closeup"),
+                                        ("movement", ("static", "slow_zoom_in", "slow_push_in"), "static")):
+            if raw.get(field, default) not in choices:
+                raise CameraError(f"SpatialDirector Render: {shot_id} {field} must be one of {', '.join(choices)}.")
+        if "keyframes" in raw:
+            raise CameraError(f"SpatialDirector Render: {shot_id} ots does not accept keyframes.")
+        return CameraShot(str(shot_id), start, end, mode, [], None, raw)
     raw_keys = raw.get("keyframes")
     if not isinstance(raw_keys, list) or not raw_keys:
         raise CameraError(f"SpatialDirector Render: {shot_id} has no keyframes.")

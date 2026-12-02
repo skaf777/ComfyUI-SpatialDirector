@@ -10,6 +10,7 @@ const FONT = "11px ui-sans-serif, system-ui, sans-serif";
 const SMALL_FONT = "10px ui-sans-serif, system-ui, sans-serif";
 
 const STATUS = {
+    fallback: { color: "#d9a52c", text: "OTS fallback portrait" },
     ok: { color: "#48b06a", text: "no correction needed" },
     corrected: { color: "#d9a52c", text: "corrected by smart placement" },
     no_placement: { color: "#d9534a", text: "no valid camera found" },
@@ -481,6 +482,9 @@ class DebugMap {
             const subject = payload.entities.find(entity => entity.key === shot.subject.char_id);
             const name = subject ? subject.name : shot.subject.char_id;
             parts.push(subject?.picture ? `${name} ${subject.picture}` : name);
+        }
+        if (shot.ots) {
+            parts.push(`OTS ${shot.ots.foreground_id} → ${shot.ots.target_id} · shoulder ${shot.ots.side ?? "none"} · ${shot.ots.actual_composition} · ${shot.ots.movement}`);
         }
         const [, x, y, z] = slot;
         parts.push(`X ${metres(x)}  Y ${metres(y)}  Z ${metres(z)}`);

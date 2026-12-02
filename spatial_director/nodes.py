@@ -76,7 +76,7 @@ class SpatialDirectorRender(io.ComfyNode):
             node_id="SpatialDirectorRender",
             display_name="SpatialDirector Render",
             category=CATEGORY,
-            description="Reads the storyboarder's [CAMERA JSON] in metric or subject_relative mode, projects the "
+            description="Reads the storyboarder's [CAMERA JSON] in metric, subject_relative or ots mode, projects the "
                         "metric scene from SCENE_JSON at 24 fps and writes the computed composition of each shot, "
                         "then renders the same geometry as a 640x360 graybox previs at 24 fps. Characters stay "
                         "static and no video file is written. DEBUG_DATA carries the same staging and cameras to "

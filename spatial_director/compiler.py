@@ -36,6 +36,10 @@ def rendered_edit(analysis):
             "status": _status(view),
             "keyframes": [],
         }
+        if shot.mode == "ots":
+            placement = view.get("placement", {})
+            entry["camera_placement"] = {key: placement.get(key) for key in
+                                         ("status", "actual_composition", "foreground_id", "target_id", "side", "movement", "note")}
         if shot.mode == "metric":
             placement = view.get("placement", {})
             entry["camera_placement"] = {"status": placement.get("status", "not_checked"),

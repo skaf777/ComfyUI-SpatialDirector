@@ -90,6 +90,8 @@ def _shot_entry(index, view, placement):
         "actual_keyframes": _keyframes(shot.keyframes) if evaluated else [],
         "corrected": status == STATUS_CORRECTED,
         "placement_note": record.get("note"),
+        "ots": ({key: record.get(key) for key in ("foreground_id", "target_id", "side", "actual_composition", "movement")}
+                if shot.mode == "ots" else None),
     }
 
 

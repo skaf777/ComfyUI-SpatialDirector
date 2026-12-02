@@ -837,6 +837,14 @@ def prepare_camera(camera, scene, duration_s):
     placement = {}
     shots = []
     for shot in camera.shots:
+        if shot.mode == "ots":
+            from .ots_camera import solve_ots
+            keyframes, record = solve_ots(shot, characters, entities, camera.aspect, duration_s)
+            placement[shot.shot_id] = record
+            notes.append(record["note"])
+            shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
+                                    None, shot.document))
+            continue
         if shot.mode == "metric":
             keyframes, status, note = _prepare_metric(shot, entities, camera.aspect, duration_s)
             placement[shot.shot_id] = {"status": status, "note": note, "authored": shot.keyframes}

@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.2.0. Versions follow Semantic Versioning.
+Version 1.3.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -33,6 +33,37 @@ Restart ComfyUI.
 
 `SpatialDirector Render` reads the `[CAMERA JSON]` block of the storyboard result plus `SCENE_JSON` and
 `DURATION` from the packet node. Characters stay static and no video file is written.
+
+## Over-the-shoulder camera
+
+An `ots` shot is specified without keyframes. IDs refer to two distinct, present characters in `SCENE_JSON`:
+
+```json
+{
+  "schema": "spatialdirector.camera/1",
+  "duration_s": 10,
+  "aspect_ratio": "16:9",
+  "shots": [{
+    "shot_id": "shot_01", "start_s": 0, "end_s": 10,
+    "mode": "ots", "foreground_id": "tair", "target_id": "chara",
+    "side": "auto", "framing": "medium_closeup", "movement": "static"
+  }]
+}
+```
+
+`foreground_id` identifies the person whose shoulder is in the foreground; `target_id` identifies the face
+being filmed. `side` is `auto` (default), `left` or `right`, relative to the foreground character. `framing`
+is `medium`, `medium_closeup` (default) or `closeup`. `movement` is `static` (default), `slow_zoom_in` or
+`slow_push_in`. Shot times are absolute seconds. IDs and `mode` are required; the ordinary document and shot
+timing rules apply. OTS does not accept authored `keyframes`.
+
+The bounded search uses mannequin head, shoulder and face geometry and conservative box collision and
+occlusion checks. It produces world-space keyframes without moving the scene. The selected movement may be
+reduced or held static if the sampled trajectory fails the composition checks. When no OTS candidate passes,
+the camera searches for a frontal or three-quarter portrait of the target; if even that is unavailable, Render
+reports an error. This is a sampled geometric search, so a fallback does not prove that no continuous solution
+exists. The rendered edit in `COMPILER_INPUT` and Debug Map report the actual composition, side, movement and
+world-space keyframes, including a fallback.
 
 ## CAMERA-RELATIVE ORIENTATION
 

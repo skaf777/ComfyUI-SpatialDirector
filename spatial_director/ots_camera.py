@@ -1,0 +1,149 @@
+"""Deterministic shoulder-camera search using the scene's mannequin geometry."""
+
+import math
+
+from .camera import CameraError, Keyframe, SubjectKeyframe
+from .projection import (CameraPose, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, _add, _camera_clear,
+                         _face_point, _face_visible, _length, _metric_positions_clear, _ray_box,
+                         _scale, _search_correction, _shot_times, _sub, _trajectory_valid,
+                         _view_angle, face_landmarks, head_layout, interpolate, project_point,
+                         subject_camera_keyframe, _Track)
+from .camera import CameraShot
+
+
+def anchors(entity):
+    layout = head_layout(entity)
+    width, height, depth = layout['width'], layout['height'], layout['depth']
+    eye = _face_point(entity, 0, layout['eye_y'], HEAD_DEPTH * depth / 2)
+    back = _face_point(entity, 0, layout['head_base'] + HEAD_HEIGHT * height / 2, -HEAD_DEPTH * depth / 2)
+    shoulders = {side: _face_point(entity, sign * .25 * width, layout['base_y'] + .78 * height, 0)
+                 for side, sign in (("left", 1), ("right", -1))}
+    return {"eyes": eye, "back_of_head": back, "shoulders": shoulders}
+
+
+def _fov(distance, target, framing):
+    # Approximate vertical coverage of head, head and shoulders, or upper body.
+    height = 2 * target.half[1] * {"medium": .78, "medium_closeup": .48, "closeup": .30}[framing]
+    return max(8., min(100., math.degrees(2 * math.atan(height / (2 * distance)))))
+
+
+def _valid(position, look, fov, foreground, target, entities, aspect):
+    if not _camera_clear(position, entities):
+        return None
+    landmarks = face_landmarks(target)
+    if _view_angle(position, target.center, target.forward) > 75 or not _face_visible(position, landmarks, entities, target.key):
+        return None
+    pose = CameraPose(position, look, fov)
+    points = [project_point(pose, landmarks[name], aspect) for name in ('left_eye', 'right_eye', 'mouth')]
+    if any(p is None or not (.16 <= p[0] <= .84 and .10 <= p[1] <= .90) for p in points):
+        return None
+    f = head_layout(foreground)
+    # Sample the visible head and shoulder volumes, not the full proxy bounding box.
+    samples = []
+    for x in (-HEAD_WIDTH / 2, 0, HEAD_WIDTH / 2):
+        for y in (.86, .91, .96):
+            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
+                                       -HEAD_DEPTH * f['depth'] / 2))
+    for x in (-.30, -.15, 0, .15, .30):
+        for y in (.70, .76, .80):
+            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
+                                       -.26 * f['depth']))
+    def unobstructed(point):
+        direction = _sub(point, position)
+        for entity in entities:
+            if entity.key in (foreground.key, target.key) or entity.kind in ('opening', 'placeholder'):
+                continue
+            hit = _ray_box(position, direction, entity)
+            if hit is not None and hit < 1 - 1e-4:
+                return False
+        return True
+    projected = [project_point(pose, point, aspect) if unobstructed(point) else None for point in samples]
+    face_depth = sum(p[2] for p in points) / len(points)
+    visible = [p for p in projected if p and p[2] < face_depth and 0 <= p[0] <= 1 and 0 <= p[1] <= 1]
+    head = [p for p in projected[:9] if p and p[2] < face_depth and 0 <= p[0] <= 1 and 0 <= p[1] <= 1]
+    shoulder = [p for p in projected[9:] if p and p[2] < face_depth and 0 <= p[0] <= 1 and 0 <= p[1] <= 1]
+    if not head or not shoulder or len(visible) < 3:
+        return None
+    if not any(p[0] < .33 or p[0] > .67 for p in visible):
+        return None
+    center = sum(p[0] for p in points) / len(points)
+    face_y = sum(p[1] for p in points) / len(points)
+    return abs(center - .5) + .6 * abs(face_y - .42) + .015 * abs(len(visible) - 8)
+
+
+def _fallback(shot, target, entities, aspect, duration):
+    times = _shot_times(shot, duration) or [shot.start_s, shot.end_s]
+    for view, side in (("frontal", None), ("three_quarter", "left"), ("three_quarter", "right")):
+        subject = {"char_id": target.key, "view": view, "side": side}
+        distance = max(1.2, 2 * target.half[1] * 1.4)
+        fov = _fov(distance, target, shot.document.get('framing', 'medium_closeup'))
+        relative = SubjectKeyframe(shot.start_s, distance, 0., fov, {})
+        position, look = subject_camera_keyframe(target, subject, relative)
+        keys = [Keyframe(shot.start_s, position, look, fov)]
+        if _trajectory_valid(keys, target, entities, subject, times, True):
+            return keys, view
+        found = _search_correction(shot_proxy(shot, subject), target, entities, keys, times, True)
+        if found:
+            return found[0], view
+    raise CameraError(f"SpatialDirector Render: {shot.shot_id}: OTS and a visible frontal/three-quarter fallback are impossible; adjust the scene.")
+
+
+def shot_proxy(shot, subject):
+    return CameraShot(shot.shot_id, shot.start_s, shot.end_s, 'subject_relative', [], subject)
+
+
+def solve_ots(shot, characters, entities, aspect, duration):
+    raw = shot.document
+    fg_id, target_id = raw['foreground_id'].strip(), raw['target_id'].strip()
+    fg, target = characters.get(fg_id), characters.get(target_id)
+    if fg is None or target is None or not fg.present or not target.present:
+        raise CameraError(f"SpatialDirector Render: {shot.shot_id}: OTS characters '{fg_id}' and '{target_id}' must be present in SCENE_JSON with position and size.")
+    sides = ('left', 'right') if raw.get('side', 'auto') == 'auto' else (raw['side'],)
+    framing, movement = raw.get('framing', 'medium_closeup'), raw.get('movement', 'static')
+    f = head_layout(fg)
+    snap = anchors(fg)
+    target_points = face_landmarks(target)
+    look = tuple((target_points['left_eye'][i] + target_points['right_eye'][i] + target_points['mouth'][i]) / 3 for i in range(3))
+    best = None
+    eye_look = look
+    for aim_drop in (0., .05, .10, .16, .22):
+        look = (eye_look[0], eye_look[1] - aim_drop * 2 * target.half[1], eye_look[2])
+        for side in sides:
+            sign = 1 if side == 'left' else -1
+            for back in (.25, .4, .6, .85, 1.15, 1.5, 2.0):
+                for lateral in (.18, .27, .36, .46, .58, .72, .9, 1.1, 1.3, 1.5, 1.8, 2.1):
+                    for height in (-.12, 0., .12):
+                        shoulder = snap['shoulders'][side]
+                        offset = _add(_scale(fg.right, sign * f['width'] * (lateral - .25)),
+                                      _scale(fg.forward, -back * f['height']))
+                        position = _add(shoulder, offset)
+                        position = (position[0], snap['eyes'][1] + height * f['height'], position[2])
+                        distance = _length(_sub(look, position))
+                        fov = _fov(distance, target, framing)
+                        score = _valid(position, look, fov, fg, target, entities, aspect)
+                        if score is not None and (best is None or score < best[0]):
+                            best = (score, side, position, fov, look)
+    actual_movement = 'static'
+    if best is None:
+        keys, view = _fallback(shot, target, entities, aspect, duration)
+        status, side, composition = 'fallback', None, view + '_portrait'
+        note = f"{shot.shot_id}: OTS unavailable; using {view} portrait of {target_id}."
+    else:
+        _, side, position, fov, look = best
+        keys = [Keyframe(shot.start_s, position, look, fov)]
+        status, composition = 'ok', 'ots'
+        if movement != 'static':
+            for amount in (1., .5, .25, .125):
+                end_pos = position if movement == 'slow_zoom_in' else _add(position, _scale(_sub(look, position), .08 * amount))
+                end_fov = fov * (1 - .08 * amount) if movement == 'slow_zoom_in' else fov
+                candidate = [keys[0], Keyframe(shot.end_s, end_pos, look, end_fov)]
+                times = sorted(set((_shot_times(shot, duration) or []) + [shot.start_s, shot.end_s]))
+                if (_metric_positions_clear(candidate, times, entities) and
+                    all(_valid(*interpolate(_Track(candidate), t), fg, target, entities, aspect) is not None for t in times)):
+                    keys, actual_movement = candidate, movement
+                    break
+        note = f"{shot.shot_id}: OTS {side} shoulder, {actual_movement}; camera at ({position[0]:.3f}, {position[1]:.3f}, {position[2]:.3f}) m."
+    return keys, {"status": status, "note": note, "authored": [], "foreground_id": fg_id,
+                  "target_id": target_id, "side": side, "actual_composition": composition,
+                  "movement": actual_movement}
+
