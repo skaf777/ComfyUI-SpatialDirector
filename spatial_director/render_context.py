@@ -7,8 +7,8 @@ import numpy as np
 
 from .parallel import ordered_map
 from .projection import CameraPose
-from .render import HEIGHT, WIDTH, Mesh, _background, build_mesh
-from .rendered_composition import _frame_state, _rendered_shot_composition_steps
+from .render import HEIGHT, WIDTH, Mesh, _background, build_mesh, transform_character_mesh
+from .rendered_composition import IsolatedMaskCache, _frame_state, _rendered_shot_composition_steps
 from .shot_description import _buffers, _landmark_mesh, _shot_state, _shot_composition_description_steps
 
 
@@ -17,6 +17,7 @@ class RenderContext:
         self.analysis = analysis
         self.workers = workers
         self.mesh, ranges = build_mesh(analysis['entities'], with_ranges=True)
+        self.ranges = ranges
         self.physical = [entity for entity, _, _ in ranges]
         self.background = _background(WIDTH, HEIGHT)
         self.full = self._view(0, len(self.mesh.triangles))
@@ -31,6 +32,8 @@ class RenderContext:
                           if entity.kind in ('placeholder', 'opening')]
         self._key = None
         self._buffers = None
+        self.isolated_cache = IsolatedMaskCache()
+        self.report_object_occlusion = True
 
     def _view(self, start, end):
         view = Mesh.__new__(Mesh)
@@ -39,21 +42,48 @@ class RenderContext:
             setattr(view, name, getattr(self.mesh, name)[start:end])
         return view
 
+    def geometry(self, frame):
+        if 'scene_entities' not in frame:
+            return self.analysis['entities'], self.physical, self.full, self.pieces
+        entities = frame['scene_entities']
+        mesh = transform_character_mesh(self.mesh, self.ranges, entities)
+        by_id = {entity.key: entity for entity in entities}
+        ranges = [(by_id[entity.key], start, end) for entity, start, end in self.ranges]
+        physical = [entity for entity, _, _ in ranges]
+        full = Mesh.__new__(Mesh)
+        for name in ('vertices', 'triangles', 'normals', 'centers', 'colors'):
+            setattr(full, name, getattr(mesh, name))
+        full.parts = np.empty(len(mesh.triangles), dtype=np.int32)
+        pieces = []
+        for index, (_, start, end) in enumerate(ranges):
+            full.parts[start:end] = index
+            piece = Mesh.__new__(Mesh)
+            piece.vertices = mesh.vertices
+            for name in ('triangles', 'normals', 'centers', 'colors'):
+                setattr(piece, name, getattr(mesh, name)[start:end])
+            piece.parts = np.full(end - start, index, dtype=np.int32)
+            pieces.append(piece)
+        return entities, physical, full, pieces
+
     def buffers(self, frame):
-        key = (frame['position'], frame['target'], frame['fov_y_deg'])
+        key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
         if key != self._key:
-            pose = CameraPose(*key)
-            self._buffers = _buffers(pose, self.full, self.background)
+            pose = CameraPose(*key[:3])
+            _, _, full, _ = self.geometry(frame)
+            self._buffers = _buffers(pose, full, self.background)
             self._key = key
         return self._buffers
 
     def composition_state(self, frame):
-        return _frame_state(frame, self.analysis['entities'], self.physical, self.full, self.pieces,
-                            self.background, WIDTH / HEIGHT, self.buffers(frame))
+        entities, physical, full, pieces = self.geometry(frame)
+        return _frame_state(frame, entities, physical, full, pieces,
+                            self.background, WIDTH / HEIGHT, self.buffers(frame),
+                            self.isolated_cache, self.report_object_occlusion)
 
     def shot_state(self, frame):
-        return _shot_state(frame, self.analysis['entities'], self.physical, self.full, self.landmarks,
-                           self.background, self.buffers(frame))
+        entities, physical, full, _ = self.geometry(frame)
+        return _shot_state(frame, entities, physical, full, self.landmarks,
+                           self.background, self.buffers(frame), self.report_object_occlusion)
 
 
 def run_description(steps, calculate):
@@ -72,7 +102,7 @@ def _requested_frames(analysis):
             continue
         seen = OrderedDict()
         for frame in frames:
-            key = (frame['position'], frame['target'], frame['fov_y_deg'])
+            key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             if key in seen:
                 seen.move_to_end(key)
                 continue
@@ -82,9 +112,10 @@ def _requested_frames(analysis):
             yield frame
 
 
-def descriptions(analysis, context):
-    generators = [_rendered_shot_composition_steps(analysis),
-                  _shot_composition_description_steps(analysis)]
+def descriptions(analysis, context, report_object_occlusion=True):
+    context.report_object_occlusion = report_object_occlusion
+    generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion),
+                  _shot_composition_description_steps(analysis, report_object_occlusion)]
     pending = [None, None]
     results = [None, None]
     active = [True, True]
@@ -98,16 +129,19 @@ def descriptions(analysis, context):
     def calculate(group):
         frame = group[0]
         pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
-        buffers = _buffers(pose, context.full, context.background)
-        composition = _frame_state(frame, analysis['entities'], context.physical, context.full,
-                                   context.pieces, context.background, WIDTH / HEIGHT, buffers)
-        shot = _shot_state(frame, analysis['entities'], context.physical, context.full,
-                           context.landmarks, context.background, buffers)
+        entities, physical, full, pieces = context.geometry(frame)
+        buffers = _buffers(pose, full, context.background)
+        composition = _frame_state(frame, entities, physical, full,
+                                   pieces, context.background, WIDTH / HEIGHT, buffers,
+                                   context.isolated_cache, context.report_object_occlusion)
+        shot = _shot_state(frame, entities, physical, full,
+                           context.landmarks, context.background, buffers,
+                           context.report_object_occlusion)
         return group, (composition, shot)
 
     frames = _requested_frames(analysis) if all(active) else ()
     groups = (list(group) for _, group in groupby(
-        frames, key=lambda frame: (frame['position'], frame['target'], frame['fov_y_deg'])))
+        frames, key=lambda frame: (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))))
     for group, states in ordered_map(calculate, groups, context.workers):
         for frame in group:
             for i in range(2):
@@ -122,4 +156,5 @@ def descriptions(analysis, context):
         raise RuntimeError('SpatialDirector description states are incomplete')
     context._buffers = None
     context._key = None
+    context.isolated_cache.clear()
     return tuple(results)

@@ -6,7 +6,7 @@ import numpy as np
 
 from .orientation import orientation_lines
 from .projection import CameraPose, _to_camera, project_entity
-from .render import (WIDTH, HEIGHT, Mesh, _append_box, _floor_layer, _rasterize)
+from .render import (WIDTH, HEIGHT, Mesh, _append_box, _render_buffers)
 from .rendered_composition import _quoted, _region, _screen_bounds, _time
 
 
@@ -21,14 +21,7 @@ def _landmark_mesh(entity):
 
 
 def _buffers(pose, mesh, background, floor=True):
-    if floor:
-        image, depth = _floor_layer(pose, WIDTH, HEIGHT, background)
-    else:
-        image = background.copy()
-        depth = np.zeros((HEIGHT, WIDTH), dtype=np.float32)
-    ids = np.zeros((HEIGHT, WIDTH), dtype=np.int32)
-    normals = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
-    _rasterize(image, depth, ids, normals, pose, mesh, WIDTH, HEIGHT)
+    _, depth, ids, _ = _render_buffers(pose, mesh, WIDTH, HEIGHT, background, floor=floor)
     return ids, depth
 
 
@@ -45,18 +38,32 @@ def _details(entity):
     return details
 
 
-def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=None):
+def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=None,
+                report_object_occlusion=True):
     pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
     ids, depth = _buffers(pose, mesh, background) if buffers is None else buffers
     values = {}
     for index, entity in enumerate(physical):
-        mask = ids == index + 1
-        if not mask.any():
+        if entity.is_character:
+            mask = ids == index + 1
+            if not mask.any():
+                continue
+            bounds = _screen_bounds(mask)
+            values[entity.key] = {'region': _region(bounds),
+                                  'x': (bounds[0] + bounds[2]) / 2,
+                                  'depth': _to_camera(pose, entity.center)[2]}
             continue
-        bounds = _screen_bounds(mask)
-        values[entity.key] = {'region': _region(bounds),
-                              'x': (bounds[0] + bounds[2]) / 2,
-                              'depth': _to_camera(pose, entity.center)[2]}
+        projection = project_entity(pose, entity, WIDTH / HEIGHT)
+        if projection['state'] != 'visible':
+            continue
+        bounds = projection['bbox']
+        info = {'region': projection['region'],
+                'x': (bounds[0] + bounds[2]) / 2,
+                'depth': projection['depth']}
+        if report_object_occlusion:
+            mask = ids == index + 1
+            info['visibility'] = 'visible' if mask.any() else 'fully_occluded'
+        values[entity.key] = info
     through = set()
     for entity, shape in landmarks:
         projection = project_entity(pose, entity, WIDTH / HEIGHT)
@@ -65,7 +72,9 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
         bbox = projection['bbox']
         values[entity.key] = {'region': projection['region'],
                               'x': (bbox[0] + bbox[2]) / 2,
-                              'depth': _to_camera(pose, entity.center)[2]}
+                              'depth': projection['depth']}
+        if not report_object_occlusion:
+            continue
         area, far_depth = _buffers(pose, shape, background, floor=False)
         behind = (area != 0) & (ids != 0) & (depth < far_depth - 1e-6)
         for label in np.unique(ids[behind]):
@@ -88,7 +97,7 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
     return values, through, relations
 
 
-def _shot_composition_description_steps(analysis):
+def _shot_composition_description_steps(analysis, report_object_occlusion=True):
     entities = analysis['entities']
     if len({e.key for e in entities}) != len(entities):
         return 'Composition unavailable: object IDs are not unique.'
@@ -103,7 +112,7 @@ def _shot_composition_description_steps(analysis):
         cache = OrderedDict()
         timeline = []
         for frame in frames:
-            pose = (frame['position'], frame['target'], frame['fov_y_deg'])
+            pose = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             if pose not in cache:
                 cache[pose] = yield frame
                 if len(cache) > 256:
@@ -115,7 +124,15 @@ def _shot_composition_description_steps(analysis):
         lines.append('At ' + _time(frames[0]['time_s']) + ':')
         for key in values:
             entity = by_id[key]
-            suffix = 'is an in-frame spatial landmark' if entity.kind in ('opening', 'placeholder') else 'is visible'
+            if entity.kind in ('opening', 'placeholder'):
+                suffix = 'is an in-frame spatial landmark'
+            elif entity.is_character:
+                suffix = 'is visible'
+            elif report_object_occlusion:
+                suffix = ('is visible' if values[key].get('visibility') != 'fully_occluded'
+                          else 'is in the camera field of view but fully occluded')
+            else:
+                suffix = 'is in the camera field of view'
             lines.append('- ' + _label(entity) + ' ' + suffix + ' in the ' + values[key]['region'] +
                          ' of the frame' + _details(entity) + '.')
         for left, relation, right in sorted(relations):
@@ -130,12 +147,20 @@ def _shot_composition_description_steps(analysis):
             events = []
             for key in sorted(previous_values.keys() - values.keys()):
                 entity = by_id[key]
-                events.append(_label(entity) + (' leaves the frame.' if entity.kind in ('opening', 'placeholder')
-                                                else ' is no longer visible.'))
+                if entity.kind in ('opening', 'placeholder'):
+                    events.append(_label(entity) + ' leaves the frame.')
+                elif entity.is_character:
+                    events.append(_label(entity) + ' is no longer visible.')
+                else:
+                    events.append(_label(entity) + ' leaves the frame.')
             for key in sorted(values.keys() - previous_values.keys()):
                 entity = by_id[key]
-                events.append(_label(entity) + (' enters the frame' if entity.kind in ('opening', 'placeholder')
-                                                else ' becomes visible') + ' in the ' + values[key]['region'] + _details(entity) + '.')
+                if entity.kind in ('opening', 'placeholder'):
+                    events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
+                elif entity.is_character:
+                    events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] + _details(entity) + '.')
+                else:
+                    events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
             for key in sorted(values.keys() & previous_values.keys()):
                 if values[key]['region'] != previous_values[key]['region']:
                     events.append(_label(by_id[key]) + ' moves to the ' + values[key]['region'] + ' of the frame.')
@@ -156,12 +181,14 @@ def _shot_composition_description_steps(analysis):
                 lines.extend('- ' + event for event in events)
             previous_values, previous_through, previous_relations = values, through, relations
         lines.append('')
-        lines.extend(orientation_lines(view, entities, timeline))
+        lines.extend(orientation_lines(view, entities, timeline, report_object_occlusion))
         lines.append('')
     return '\n'.join(lines).rstrip()
 
 
-def shot_composition_description(analysis, context=None):
+def shot_composition_description(analysis, context=None, report_object_occlusion=True):
     from .render_context import RenderContext, run_description
     context = context or RenderContext(analysis)
-    return run_description(_shot_composition_description_steps(analysis), context.shot_state)
+    context.report_object_occlusion = report_object_occlusion
+    return run_description(_shot_composition_description_steps(analysis, report_object_occlusion),
+                           context.shot_state)

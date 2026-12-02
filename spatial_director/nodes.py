@@ -18,11 +18,12 @@ from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_
                      resolved_scene_json, spatial_brief, storyboard_input)
 from .previs_cache import ResultCache
 from .projection import analyze_scene, read_scene
-from .render import HEIGHT as PREVIS_HEIGHT, WIDTH as PREVIS_WIDTH, render_frames
+from .render import render_frames
 from .render_context import RenderContext
 
 CATEGORY = "SpatialDirector"
 PREVIS_RESULT = ResultCache()
+PREVIS_BASE = ResultCache()
 
 
 class SpatialDirectorPacket(io.ComfyNode):
@@ -76,11 +77,11 @@ class SpatialDirectorRender(io.ComfyNode):
             node_id="SpatialDirectorRender",
             display_name="SpatialDirector Render",
             category=CATEGORY,
-            description="Reads the storyboarder's [CAMERA JSON] in metric, subject_relative or ots mode, projects the "
-                        "metric scene from SCENE_JSON at 24 fps and writes the computed composition of each shot, "
-                        "then renders the same geometry as a 640x360 graybox previs at 24 fps. Characters stay "
-                        "static and no video file is written. DEBUG_DATA carries the same staging and cameras to "
-                        "SpatialDirector Debug Map.",
+            description="Reads the storyboarder's [CAMERA JSON] in metric, subject_relative or ots mode, applies the "
+                        "take-relative character turns and moves, projects the metric scene from SCENE_JSON at 24 fps "
+                        "and writes the computed composition of each shot, then renders the same geometry as a "
+                        "640x360 graybox previs at 24 fps. Movement uses safe A* routes and plausible walking speed. "
+                        "DEBUG_DATA carries the same staging, trajectories and cameras to SpatialDirector Debug Map.",
             inputs=[
                 io.String.Input("storyboard_result", display_name="STORYBOARD_RESULT", multiline=True, default="",
                                 tooltip="The storyboarder's full answer: the artistic prompt plus the "
@@ -95,6 +96,13 @@ class SpatialDirectorRender(io.ComfyNode):
                                          "an sha256 of each input, which input changed, the result cache key, "
                                          "HIT or MISS, an sha256 of every output and the timings. It never "
                                          "changes the frames, the other outputs or the cache key."),
+                io.Boolean.Input("report_object_occlusion", display_name="OBJECT OCCLUSION",
+                                 optional=True, default=False, label_on="ON", label_off="OFF",
+                                 tooltip="OFF by default. OFF reports every interior object whose projected "
+                                         "bounds are inside the camera field of view, with its screen bounds "
+                                         "and depth, ignoring occlusion. ON adds the existing occlusion "
+                                         "status, visible-pixel counts and occluders. Characters keep their "
+                                         "strict visibility in both modes."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -114,29 +122,35 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
             return cached
         trace.cache_miss(cache_key)
-        camera, prompt = read_camera(storyboard_result)
-        analysis = analyze_scene(read_scene(scene_json), camera, duration)
-        if analysis["frame_count"] == 0:
-            raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
-                             "to render.")
-        if abs(analysis["aspect"] - PREVIS_WIDTH / PREVIS_HEIGHT) > 1e-6:
-            analysis["notes"].append(f"PREVIS_FRAMES is rendered in 16:9; the camera aspect_ratio is "
-                                     f"{analysis['aspect_text']}, so the frame edges differ from SPATIAL_TEXT.")
-        text = spatial_text(analysis)
-        camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
-        report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
-        context = RenderContext(analysis)
-        frames = render_frames(analysis, context=context)
-        output = io.NodeOutput(prompt, camera_json, text, report, frames, compiler_input(prompt, analysis, text, context=context),
-                               debug_json(analysis, scene_json), ui=ui.PreviewText(report))
+        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False)
+        base = PREVIS_BASE.get(base_key)
+        if base is None:
+            camera, prompt = read_camera(storyboard_result)
+            analysis = analyze_scene(read_scene(scene_json), camera, duration)
+            if analysis["frame_count"] == 0:
+                raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
+                                 "to render.")
+            camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
+            report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
+            context = RenderContext(analysis)
+            frames = render_frames(analysis, context=context)
+            base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
+                    "frames": frames, "debug_data": debug_json(analysis, scene_json)}
+            PREVIS_BASE.put(base_key, base)
+        analysis = base["analysis"]
+        text = spatial_text(analysis, report_object_occlusion)
+        output = io.NodeOutput(base["prompt"], base["camera_json"], text, base["report"], base["frames"],
+                               compiler_input(base["prompt"], analysis, text,
+                                              report_object_occlusion=report_object_occlusion),
+                               base["debug_data"], ui=ui.PreviewText(base["report"]))
         PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
         return output

@@ -17,7 +17,7 @@ SUPPORTED_MODES = ("metric", "subject_relative", "ots")
 SUBJECT_VIEWS = ("frontal", "three_quarter", "profile", "back")
 SUBJECT_SIDES = ("left", "right")
 
-DOCUMENT_FIELDS = {"schema", "duration_s", "aspect_ratio", "shots"}
+DOCUMENT_FIELDS = {"schema", "duration_s", "aspect_ratio", "shots", "character_actions"}
 SHOT_FIELDS = {"shot_id", "start_s", "end_s", "mode", "subject", "keyframes", "foreground_id", "target_id", "side", "framing", "movement"}
 KEYFRAME_FIELDS = {"time_s", "position_m", "look_at_m", "fov_y_deg"}
 SUBJECT_FIELDS = {"char_id", "view", "side"}
@@ -139,7 +139,7 @@ def _aspect(value, notes):
             width = height = 0.0
         if width > 0 and height > 0:
             if abs(width / height - DEFAULT_ASPECT) > 1e-6:
-                notes.append(f"camera aspect_ratio is {text}, not 16:9; it is used as given.")
+                notes.append(f"camera aspect_ratio is {text}, not 16:9; camera placement uses it, while final projection uses 16:9.")
             return width / height, text
     notes.append(f"camera aspect_ratio {text!r} is not a W:H ratio; 16:9 is used.")
     return DEFAULT_ASPECT, "16:9"

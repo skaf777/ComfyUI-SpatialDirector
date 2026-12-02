@@ -7,6 +7,7 @@ here; the interface only draws these values.
 """
 
 import json
+import math
 
 from .camera import SUPPORTED_MODES
 from .render import character_colors
@@ -107,12 +108,31 @@ def _frame_slots(analysis, shot_index):
     return slots
 
 
+def _character_states(analysis):
+    """Per-frame actual character positions and orientations, plus one trajectory per character."""
+    states = []
+    trajectories = {}
+    for frame in analysis["frames"]:
+        entries = {}
+        for entity in frame.get("scene_entities", ()):
+            if not entity.is_character or not entity.present:
+                continue
+            angle = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360.0
+            entries[entity.key] = {"position_m": _point(entity.center),
+                                   "orientation_deg": round(angle, 4)}
+            trajectories.setdefault(entity.key, []).append(
+                [round(frame["time_s"], 4), round(entity.center[0], 4), round(entity.center[2], 4)])
+        states.append(entries)
+    return states, trajectories
+
+
 def debug_payload(analysis, scene_json):
     """The DEBUG_DATA document of one Render result."""
     entities = analysis["entities"]
     colors = character_colors(entities)
     shots = [_shot_entry(index, view, analysis["placement"])
              for index, view in enumerate(analysis["shots"], 1)]
+    states, trajectories = _character_states(analysis)
     return {
         "schema": DEBUG_SCHEMA,
         "scene_schema": analysis["scene_schema"],
@@ -126,6 +146,11 @@ def debug_payload(analysis, scene_json):
         "entities": [_entity_entry(entity, colors.get(entity.key)) for entity in entities],
         "shots": shots,
         "frames": _frame_slots(analysis, {entry["shot_id"]: entry["index"] for entry in shots}),
+        "character_orientations": [{key: value["orientation_deg"] for key, value in frame.items()}
+                                   for frame in states] if analysis.get("character_motion") else [],
+        "character_states": states if analysis.get("character_motion") else [],
+        "character_trajectories": trajectories if analysis.get("character_motion") else {},
+        "character_motion": analysis.get("character_motion", []),
     }
 
 

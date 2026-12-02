@@ -5,7 +5,7 @@ import math
 import numpy as np
 
 from .projection import CameraPose, _to_camera, _view_angle, project_entity
-from .render import (WIDTH, HEIGHT, Mesh, _background, _floor_layer, _rasterize, build_mesh)
+from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh)
 from .scene_projection import _visibility, _registered
 from .projection import _entity
 
@@ -30,11 +30,37 @@ def _meshes(entities):
 
 
 def _id_buffer(pose, mesh, background):
-    image, depth = _floor_layer(pose, WIDTH, HEIGHT, background)
-    ids = np.zeros((HEIGHT, WIDTH), dtype=np.int32)
-    normals = np.zeros((HEIGHT, WIDTH, 3), dtype=np.float32)
-    _rasterize(image, depth, ids, normals, pose, mesh, WIDTH, HEIGHT)
-    return ids
+    return _render_buffers(pose, mesh, WIDTH, HEIGHT, background)[2]
+
+
+class IsolatedMaskCache:
+    """One camera pose worth of isolated ID masks for static scene entities.
+
+    The isolated mask of a non-character entity depends only on the camera pose and that
+    entity's own geometry. When a static camera watches moving characters, every frame has
+    the same pose but a different full ID buffer; caching the static masks removes the
+    repeated per-entity rasters without touching the per-frame full buffer or the masks of
+    moving characters. The cache is replaced whenever the pose changes, so a moving camera
+    keeps the previous cost and memory stays bounded to a single pose.
+    """
+
+    __slots__ = ("pose", "masks")
+
+    def __init__(self):
+        self.pose = None
+        self.masks = {}
+
+    def get(self, pose_key, key, compute):
+        if pose_key != self.pose:
+            self.pose = pose_key
+            self.masks = {}
+        if key not in self.masks:
+            self.masks[key] = compute()
+        return self.masks[key]
+
+    def clear(self):
+        self.pose = None
+        self.masks = {}
 
 
 def _screen_bounds(mask):
@@ -52,18 +78,36 @@ def _band(depth):
     return 'foreground' if depth < 2.5 else 'background' if depth > 6 else 'midground'
 
 
-def _frame_state(frame, entities, physical, full, pieces, background, aspect, buffers=None):
+def _frame_state(frame, entities, physical, full, pieces, background, aspect, buffers=None,
+                 isolated_cache=None, report_object_occlusion=True):
     pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
+    pose_key = (frame['position'], frame['target'], frame['fov_y_deg'])
     ids = _id_buffer(pose, full, background) if buffers is None else buffers[0]
     state = {}
     for index, entity in enumerate(physical):
         projection = project_entity(pose, entity, aspect)
+        if not report_object_occlusion and not entity.is_character:
+            if projection['state'] != 'visible':
+                state[entity.key] = {'status': projection['state']}
+                continue
+            state[entity.key] = {'status': 'in_frame',
+                                 'bounds': [round(x, 3) for x in projection['bbox']],
+                                 'bounds_type': 'projected',
+                                 'region': projection['region'],
+                                 'depth_m': round(projection['depth'], 3),
+                                 'band': projection['band']}
+            continue
         rendered = ids == index + 1
         count = int(rendered.sum())
         if projection['state'] != 'visible' and not count:
             state[entity.key] = {'status': projection['state']}
             continue
-        isolated = _id_buffer(pose, pieces[index], background) == index + 1
+        if isolated_cache is not None and not entity.is_character:
+            isolated = isolated_cache.get(
+                pose_key, (index, entity.key),
+                lambda: _id_buffer(pose, pieces[index], background) == index + 1)
+        else:
+            isolated = _id_buffer(pose, pieces[index], background) == index + 1
         total = int(isolated.sum())
         if not total:
             state[entity.key] = {'status': 'projected_but_unresolved_at_render_resolution'}
@@ -93,11 +137,12 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
             continue
         bounds = [round(x, 3) for x in projection['bbox']]
         depth = projection['depth']
-        visibility = _visibility(pose, entity, entities, aspect)
         state[entity.key] = {'status': 'in_frame', 'bounds': bounds, 'region': projection['region'],
-                             'depth_m': depth, 'band': _band(depth),
-                             'reference_visibility': visibility['state'],
-                             'occluders': [o['id'] for o in visibility['occluders']]}
+                             'depth_m': depth, 'band': _band(depth)}
+        if report_object_occlusion:
+            visibility = _visibility(pose, entity, entities, aspect)
+            state[entity.key]['reference_visibility'] = visibility['state']
+            state[entity.key]['occluders'] = [o['id'] for o in visibility['occluders']]
     return state
 
 
@@ -148,13 +193,30 @@ def _format_state(entity, state):
     return label
 
 
-def _rendered_shot_composition_steps(analysis):
+def _state_in_view(entity, state, report_object_occlusion):
+    if entity.is_character or entity.kind in ('placeholder', 'opening'):
+        return True
+    if report_object_occlusion:
+        return state.get('status') in ('visible', 'partly_occluded', 'fully_occluded') and 'bounds' in state
+    return state.get('status') == 'in_frame' and 'bounds' in state
+
+
+def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
     entities = analysis['entities']
-    lines = ['Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; '
-             'pixel counts compare the complete scene against each object rendered alone. '
-             'Depth order uses camera-space centres, with equal depths ordered by ID, not semantic room labels. '
-             'Landmark visibility is sampled and does not represent a physical surface. '
-             'Values and changes are sampled at rendered frame times.']
+    if report_object_occlusion:
+        method = ('Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; '
+                  'pixel counts compare the complete scene against each object rendered alone. '
+                  'Depth order uses camera-space centres, with equal depths ordered by ID, not semantic room labels. '
+                  'Landmark visibility is sampled and does not represent a physical surface. '
+                  'Values and changes are sampled at rendered frame times.')
+    else:
+        method = ('Method: object occlusion is not evaluated. Every interior object whose projected bounds '
+                  'intersect the camera frame is reported with its projected screen bounds, screen region and '
+                  'camera depth, regardless of occlusion by objects or characters. Character visibility still '
+                  'uses the 640x360 previs mesh, back-face culling and depth buffer. Depth order uses '
+                  'camera-space centres, with equal depths ordered by ID, not semantic room labels. '
+                  'Values and changes are sampled at rendered frame times.')
+    lines = [method]
     ids = [e.key for e in entities]
     if len(set(ids)) != len(ids):
         return '\n'.join(lines + ['Unavailable: duplicate object IDs in Blocking Map.'])
@@ -184,7 +246,7 @@ def _rendered_shot_composition_steps(analysis):
         cache = OrderedDict()
         timeline = []
         for frame in frames:
-            key = (frame['position'], frame['target'], frame['fov_y_deg'])
+            key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             if key not in cache:
                 cache[key] = yield frame
                 if len(cache) > 256:
@@ -193,39 +255,59 @@ def _rendered_shot_composition_steps(analysis):
                 cache.move_to_end(key)
             timeline.append(cache[key])
         initial = timeline[0]
+        by_key = {entity.key: entity for entity in entities}
         groups = {'CHARACTERS': [], 'FOREGROUND': [], 'MIDGROUND': [], 'BACKGROUND': [],
                   'SPATIAL LANDMARKS': [], 'NOT VISIBLE': []}
         for entity in entities:
             state = initial[entity.key]
             if entity.kind in ('placeholder', 'opening'):
                 group = 'SPATIAL LANDMARKS' if state['status'] == 'in_frame' else 'NOT VISIBLE'
-            elif state['status'] not in ('visible', 'partly_occluded'):
-                group = 'NOT VISIBLE'
             elif entity.is_character:
-                group = 'CHARACTERS'
+                group = 'CHARACTERS' if state['status'] in ('visible', 'partly_occluded') else 'NOT VISIBLE'
             else:
+                if not _state_in_view(entity, state, report_object_occlusion):
+                    continue
                 group = state['band'].upper()
             groups[group].append('- ' + _format_state(entity, state))
         for group, items in groups.items():
             lines.append(group + ':')
             lines.extend(items or ['- none'])
-        ordered = sorted(((value['depth_m'], key) for key, value in initial.items() if 'depth_m' in value))
+        ordered = sorted(((value['depth_m'], key) for key, value in initial.items()
+                          if _state_in_view(by_key[key], value, report_object_occlusion)
+                          and 'depth_m' in value))
         lines.append('DEPTH ORDER (nearest to farthest, centre depth): ' +
                      (' -> '.join(_quoted(key) for _, key in ordered) if ordered else 'unknown'))
         lines.append('COMPOSITION CHANGES:')
         changes = []
         previous = {key: _signature(value) for key, value in initial.items()}
-        by_key = {entity.key: entity for entity in entities}
+        previous_view = {entity.key: _state_in_view(entity, initial[entity.key], report_object_occlusion)
+                         for entity in entities}
         last_order = tuple(key for _, key in ordered)
         for frame, states in zip(frames[1:], timeline[1:]):
-            for key, value in states.items():
+            for entity in entities:
+                key = entity.key
+                value = states[key]
                 signature = _signature(value)
-                if signature != previous[key]:
+                in_view = _state_in_view(entity, value, report_object_occlusion)
+                if entity.is_character or entity.kind in ('placeholder', 'opening'):
+                    if signature != previous[key]:
+                        changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
+                                       + _format_state(entity, value))
+                elif in_view and not previous_view[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                   + _format_state(by_key[key], value))
-                    previous[key] = signature
-            order = tuple(key for _, key in sorted((value['depth_m'], key)
-                                                   for key, value in states.items() if 'depth_m' in value))
+                                   + _format_state(entity, value))
+                elif not in_view and previous_view[key]:
+                    changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
+                                   + _quoted(entity.name) + f' [id={_quoted(key)}] leaves the camera field of view.')
+                elif in_view and signature != previous[key]:
+                    changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
+                                   + _format_state(entity, value))
+                previous[key] = signature
+                previous_view[key] = in_view
+            order = tuple(key for _, key in sorted(
+                (value['depth_m'], key) for key, value in states.items()
+                if 'depth_m' in value
+                and _state_in_view(by_key[key], value, report_object_occlusion)))
             if order != last_order:
                 changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '+
                                'centre depth order: ' + (' -> '.join(_quoted(key) for key in order) if order else 'unknown'))
@@ -234,7 +316,9 @@ def _rendered_shot_composition_steps(analysis):
     return '\n'.join(lines)
 
 
-def rendered_shot_composition(analysis, context=None):
+def rendered_shot_composition(analysis, context=None, report_object_occlusion=True):
     from .render_context import RenderContext, run_description
     context = context or RenderContext(analysis)
-    return run_description(_rendered_shot_composition_steps(analysis), context.composition_state)
+    context.report_object_occlusion = report_object_occlusion
+    return run_description(_rendered_shot_composition_steps(analysis, report_object_occlusion),
+                           context.composition_state)

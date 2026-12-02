@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
 from spatial_director.compiler import compiler_input
-from spatial_director.orientation import (BODY_DIRECTIONS, SIDES, VIEW_TYPES, object_records,
+from spatial_director.orientation import (BODY_DIRECTIONS, SIDES, VIEW_TYPES, _exit_direction, object_records,
                                           orientation_lines, orientation_records, signed_view_angle)
 from spatial_director.projection import CameraPose, face_landmarks, project_point
 from spatial_director.shot_description import shot_composition_description
@@ -96,21 +96,18 @@ class CameraRelativeOrientation(unittest.TestCase):
                              box('back', 'Behind', (0, .5, 10), (1, 1, 1))],
                     characters=[character('irma', 'Irma', (0, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 7), (0, 1.4, 4), 34)])
-        links = self.entries(analysis)[0]['links']
-        objects = {record['entity'].key: record['entries'][0]['state']
+        frame = analysis['frames'][0]
+        self.assertEqual(frame['entities']['out']['state'], 'outside')
+        self.assertEqual(frame['entities']['back']['state'], 'behind')
+        records = {record['entity'].key: record
                    for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
-        self.assertEqual(objects['out']['visibility'], 'outside')
-        self.assertEqual(objects['out']['exit_direction'], 'lower-right')
-        self.assertEqual(objects['back']['visibility'], 'behind')
-        self.assertIsNotNone(links['out']['screen'])
-        self.assertIsNone(links['back']['screen'])
+        self.assertEqual(records['out']['entries'], [])
+        self.assertEqual(records['back']['entries'], [])
         text = block(shot_composition_description(analysis))
-        self.assertIn('outside the frame toward the lower-right', text)
-        self.assertIn('no screen position, behind the camera', text)
-        behind = next(line for line in text.splitlines() if '"Behind"' in line)
-        self.assertNotIn('to the screen', behind)
-        self.assertNotIn('above', behind)
-        self.assertNotIn('below', behind)
+        self.assertNotIn('"Terminal"', text)
+        self.assertNotIn('"Behind"', text)
+        self.assertNotIn('"Terminal" ["out"]', text)
+        self.assertNotIn('"Behind" ["back"]', text)
 
     def test_character_axes_are_anatomical(self):
         doc = scene(objects=[box('side', 'Side', (0, 0, 2), (.3, 1, .3)),
@@ -194,10 +191,10 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertEqual(text.count('- "Desk" ["desk"]: in frame'), 1)
 
     def test_objects_are_not_related_to_a_character_outside_the_shot(self):
-        # Chara is the nearest present character to the desk, but she is outside the close-up of Irma.
+        # Chara is outside the close-up of Irma, even with the wider projection.
         doc = scene(objects=[box('desk', 'Central research workstation', (1.0, 0, 4.2), (0.3, 0.75, 1.0))],
                     characters=[character('irma', 'Irma', (0, 0, 4)),
-                                character('chara', 'Chara', (1.6, 0, 4.3))])
+                                character('chara', 'Chara', (2.1, 0, 4.3))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.5, 7), (-0.5, 1.5, 4), 40)])
         records = {record['entity'].key: record
                    for record in orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
@@ -231,21 +228,21 @@ class CameraRelativeOrientation(unittest.TestCase):
                              box('out', 'Outside', (5, 0, 6), (1, 1, 1))],
                     characters=[character('irma', 'Irma', (0, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 7), (0, 1.4, 4), 34)])
-        objects = {record['entity'].key: record['entries'][0]['state']
+        records = {record['entity'].key: record
                    for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
-        self.assertEqual(objects['edge']['visibility'], 'visible')
-        self.assertIn('left', objects['edge']['clipped_edges'])
-        self.assertEqual(objects['out']['visibility'], 'outside')
-        self.assertEqual(objects['out']['exit_direction'], 'lower-right')
+        edge = records['edge']['entries'][0]['state']
+        self.assertEqual(edge['visibility'], 'visible')
+        self.assertIn('left', edge['clipped_edges'])
+        self.assertEqual(records['out']['entries'], [])
+        self.assertEqual(analysis['frames'][0]['entities']['out']['state'], 'outside')
+        self.assertEqual(_exit_direction(analysis['frames'][0]['entities']['out']['bbox']), 'lower-right')
         self.assertIsNotNone(self.entries(analysis)[0]['links']['edge']['screen'])
-        self.assertIsNotNone(self.entries(analysis)[0]['links']['out']['screen'])
+        self.assertNotIn('out', self.entries(analysis)[0]['links'])
         text = block(shot_composition_description(analysis))
-        edge = next(line for line in text.splitlines()
-                    if '"Edge panel"' in line and ': in frame' in line)
-        self.assertIn('in frame but cropped by the left and bottom edges', edge)
-        outside = next(line for line in text.splitlines()
-                       if '"Outside"' in line and 'outside the frame' in line)
-        self.assertIn('toward the lower-right', outside)
+        edge_line = next(line for line in text.splitlines()
+                         if '"Edge panel"' in line and ': in frame' in line)
+        self.assertIn('in frame but cropped by the left and bottom edges', edge_line)
+        self.assertNotIn('"Outside"', text)
 
     def test_id_buffer_overrides_projected_character_visibility(self):
         doc = scene(objects=[box('wall', 'Wall', (0, 0, 2), (1, 3, .3))],
@@ -271,12 +268,17 @@ class CameraRelativeOrientation(unittest.TestCase):
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
         states = timeline(analysis)
         self.assertIn('p', states[0][0])
-        self.assertNotIn('hidden', states[0][0])
+        self.assertIn('hidden', states[0][0])
+        self.assertEqual(states[0][0]['hidden']['visibility'], 'fully_occluded')
         self.assertNotIn('back', states[0][0])
+        records = {record['entity'].key: record
+                   for record in object_records(analysis['shots'][0], analysis['entities'], states)}
+        self.assertTrue(records['hidden']['entries'])
+        self.assertEqual(records['back']['entries'], [])
         text = shot_composition_description(analysis)
         self.assertIn('visible characters: 1 ("Person" ["p"])', text)
         self.assertIn('"Hidden" ["hidden"]: not visible', text)
-        self.assertIn('"Behind" ["back"]: not visible', text)
+        self.assertNotIn('"Behind" ["back"]', text)
         self.assertIn('"Hidden" ["hidden"]: ', text)
         self.assertIn('(not visible; projected position)', text)
 

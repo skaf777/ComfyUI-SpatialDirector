@@ -7,7 +7,9 @@ slots each shot owns and the exact mannequin colours of the renderer.
 import json
 
 from .render import character_colors
+from .composition import spatial_text
 from .scene_projection import scene_projection
+from .projection import FOV_TANGENT_SCALE, BARREL_DISTORTION
 from .render_context import RenderContext, descriptions
 
 RENDERED_SCHEMA = "spatialdirector.rendered_edit/1"
@@ -70,20 +72,60 @@ def rendered_edit(analysis):
         "schema": RENDERED_SCHEMA,
         "duration_s": analysis["duration_s"],
         "fps": analysis["fps"],
+        "projection": {"fov_tangent_scale": FOV_TANGENT_SCALE, "barrel_distortion": BARREL_DISTORTION,
+                       "model": "source_ndc = output_ndc * (1 + barrel_distortion * output_radius_squared)",
+                       "keyframe_fov": "vertical FOV before projection calibration"},
         "frame_count": analysis["frame_count"],
         "shots": shots,
         "proxy_map": proxies,
     }
 
 
-def compiler_input(prompt, analysis, spatial, context=None):
+def compiler_scene(analysis):
+    """The SCENE JSON copy for COMPILER_INPUT: objects in view in at least one shot.
+
+    The internal analysis scene stays complete. Only this copy drops objects that never
+    enter the camera field of view in the current take; per-frame membership remains in the
+    scene projection and shot composition sections.
+    """
+    scene = analysis["scene"]
+    geometry = scene.get("geometry")
+    if not isinstance(geometry, dict) or not isinstance(geometry.get("objects"), list):
+        return scene
+    frames = [frame for frame in analysis["frames"] if frame.get("position") is not None]
+    if not frames:
+        return scene
+    in_view = set()
+    for frame in frames:
+        for key, record in frame.get("entities", {}).items():
+            if record.get("state") in ("visible", "occluded") and "bbox" in record:
+                in_view.add(key)
+    objects = [item for item in geometry["objects"]
+               if isinstance(item, dict) and str(item.get("id")) in in_view]
+    result = dict(scene)
+    result["geometry"] = dict(geometry)
+    result["geometry"]["objects"] = objects
+    unknown = scene.get("unknown_anchor_object_ids")
+    if isinstance(unknown, list):
+        kept = {str(item.get("id")) for item in objects}
+        result["unknown_anchor_object_ids"] = [value for value in unknown if str(value) in kept]
+    return result
+
+
+def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True):
+    if spatial is None:
+        spatial = spatial_text(analysis, report_object_occlusion)
     document = json.dumps(rendered_edit(analysis), ensure_ascii=False, indent=2)
-    scene = json.dumps(analysis["scene"], ensure_ascii=False, indent=2)
-    projection = json.dumps(scene_projection(analysis), ensure_ascii=False, separators=(",", ":"))
+    scene = json.dumps(compiler_scene(analysis), ensure_ascii=False, indent=2)
+    projection = json.dumps(scene_projection(analysis, report_object_occlusion),
+                            ensure_ascii=False, separators=(",", ":"))
     context = context or RenderContext(analysis)
-    composition, description = descriptions(analysis, context)
+    composition, description = descriptions(analysis, context, report_object_occlusion)
+    motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, indent=2)
+    motion_section = f"[RENDERED CHARACTER MOTION JSON]\n\n{motion}\n\n[/RENDERED CHARACTER MOTION JSON]\n\n" if analysis.get("character_motion") else ""
     return (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"
             f"[SCENE JSON]\n\n{scene}\n\n[/SCENE JSON]\n\n"
+            f"{motion_section}"
             f"[SCENE PROJECTION JSON]\n\n{projection}\n\n[/SCENE PROJECTION JSON]\n\n"
             f"[RENDERED SHOT COMPOSITION]\n\n{composition}\n\n[/RENDERED SHOT COMPOSITION]\n\n"
             f"[SHOT COMPOSITION DESCRIPTION]\n\n{description}\n\n[/SHOT COMPOSITION DESCRIPTION]\n\n"

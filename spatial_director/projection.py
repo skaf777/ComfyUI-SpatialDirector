@@ -8,9 +8,14 @@ box that reaches past the frame edge.
 
 import json
 import math
+from copy import deepcopy
 
-from .camera import FPS, SUPPORTED_MODES, Camera, CameraError, CameraShot, Keyframe
+from .camera import DEFAULT_ASPECT, FPS, SUPPORTED_MODES, Camera, CameraError, CameraShot, Keyframe, SubjectKeyframe
 from .packet import SCENE_SCHEMA
+
+# Optical calibration applies only to the final projection, not camera placement.
+FOV_TANGENT_SCALE = 1.15
+BARREL_DISTORTION = 0.03
 
 NEAR_CLIP = 0.05
 REGION_SPLIT = (1 / 3, 2 / 3)
@@ -83,9 +88,9 @@ def _length(vector):
 # --- camera ----------------------------------------------------------------------------------------------------------
 
 class CameraPose:
-    __slots__ = ("position", "target", "fov_y_deg", "forward", "right", "up", "tan_half")
+    __slots__ = ("position", "target", "fov_y_deg", "forward", "right", "up", "tan_half", "distortion")
 
-    def __init__(self, position, target, fov_y_deg):
+    def __init__(self, position, target, fov_y_deg, calibrated=True):
         self.position = position
         self.target = target
         self.fov_y_deg = fov_y_deg
@@ -102,7 +107,8 @@ class CameraPose:
             raise ProjectionError("camera looks straight up or down, so the frame has no defined rotation")
         self.right = _scale(right, 1 / right_length)
         self.up = _cross(self.right, self.forward)
-        self.tan_half = math.tan(math.radians(fov_y_deg) / 2)
+        self.tan_half = math.tan(math.radians(fov_y_deg) / 2) * (FOV_TANGENT_SCALE if calibrated else 1.0)
+        self.distortion = BARREL_DISTORTION if calibrated else 0.0
 
 
 def _to_camera(pose, point):
@@ -112,8 +118,16 @@ def _to_camera(pose, point):
 
 def _screen(pose, view, aspect):
     """Frame fractions of a camera-space point, origin top-left."""
-    return (0.5 + view[0] / (2 * view[2] * pose.tan_half * aspect),
-            0.5 - view[1] / (2 * view[2] * pose.tan_half))
+    x = view[0] / (view[2] * pose.tan_half * aspect)
+    y = view[1] / (view[2] * pose.tan_half)
+    radius = math.hypot(x, y)
+    if pose.distortion > 0 and radius > EPSILON:
+        k = pose.distortion
+        # Inverse of r_source = r_output * (1 + k * r_output**2).
+        mapped = 2 / math.sqrt(3 * k) * math.sinh(math.asinh(1.5 * math.sqrt(3 * k) * radius) / 3)
+        x *= mapped / radius
+        y *= mapped / radius
+    return (0.5 + x / 2, 0.5 - y / 2)
 
 
 def project_point(pose, point, aspect):
@@ -319,14 +333,6 @@ def _corners(entity):
     ]
 
 
-def _clip_to_near(near_view, far_view, pose, aspect):
-    ratio = (NEAR_CLIP - near_view[2]) / (far_view[2] - near_view[2])
-    view = (near_view[0] + (far_view[0] - near_view[0]) * ratio,
-            near_view[1] + (far_view[1] - near_view[1]) * ratio,
-            NEAR_CLIP)
-    return _screen(pose, view, aspect)
-
-
 def _box_screen(pose, entity, aspect):
     """(bbox, nearest depth) of a box on screen, clipped at the near plane, or None if wholly behind."""
     views = [_to_camera(pose, point) for point in _corners(entity)]
@@ -337,12 +343,17 @@ def _box_screen(pose, entity, aspect):
         if first_view[2] <= NEAR_CLIP and second_view[2] <= NEAR_CLIP:
             continue
         if first_view[2] <= NEAR_CLIP:
-            points.append(_clip_to_near(first_view, second_view, pose, aspect))
+            ratio = (NEAR_CLIP - first_view[2]) / (second_view[2] - first_view[2])
+            first_view = tuple(first_view[i] + (second_view[i] - first_view[i]) * ratio for i in range(3))
         elif second_view[2] <= NEAR_CLIP:
-            points.append(_clip_to_near(second_view, first_view, pose, aspect))
-        else:
-            points.append(_screen(pose, first_view, aspect))
-            points.append(_screen(pose, second_view, aspect))
+            ratio = (NEAR_CLIP - second_view[2]) / (first_view[2] - second_view[2])
+            second_view = tuple(second_view[i] + (first_view[i] - second_view[i]) * ratio for i in range(3))
+        # Distortion bends projected edges; include intermediate points in the bounds.
+        steps = 8 if pose.distortion else 1
+        for step in range(steps + 1):
+            ratio = step / steps
+            view = tuple(first_view[i] + (second_view[i] - first_view[i]) * ratio for i in range(3))
+            points.append(_screen(pose, view, aspect))
         depths.append(min(max(first_view[2], NEAR_CLIP), max(second_view[2], NEAR_CLIP)))
     if not points:
         return None
@@ -594,17 +605,24 @@ def _view_allowed(subject, position, eye, facing):
     return low - 1e-6 <= _view_angle(position, eye, facing) <= high + 1e-6
 
 
-def _trajectory_valid(keyframes, entity, entities, subject, times, check_face):
+def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, motion=None):
     eye = keyframes[0].look_at_m
     landmarks = face_landmarks(entity) if check_face else None
     track = _Track(keyframes)
+    if motion and not _metric_positions_clear(keyframes, sorted(set(times + [key.time_s for key in keyframes])),
+                                              motion.collision_entities(), motion):
+        return False
     for time_s in times:
         position, target, _ = interpolate(track, time_s)
-        if not _camera_clear(position, entities):
+        actual_entities = motion.entities_at(time_s) if motion else entities
+        actual = next((e for e in actual_entities if e.key == entity.key), entity)
+        if not _camera_clear(position, motion.collision_entities() if motion else entities):
             return False
-        if not _view_allowed(subject, position, target, entity.forward):
+        if motion and not motion.camera_clear(position, time_s):
             return False
-        if check_face and not _face_visible(position, landmarks, entities, entity.key):
+        if not _view_allowed(subject, position, target, actual.forward):
+            return False
+        if check_face and not _face_visible(position, face_landmarks(actual) if motion else landmarks, actual_entities, entity.key):
             return False
     return True
 
@@ -675,7 +693,7 @@ def _shot_times(shot, duration_s):
     return [index / FPS for index in range(frame_count) if shot.start_s <= index / FPS < shot.end_s]
 
 
-def _search_correction(shot, entity, entities, keyframes, times, check_face):
+def _search_correction(shot, entity, entities, keyframes, times, check_face, motion=None):
     eye = keyframes[0].look_at_m
     base_distance = sum(_length(_sub(key.position_m, eye)) for key in keyframes) / len(keyframes)
     sample = _sample_times(times)
@@ -683,9 +701,9 @@ def _search_correction(shot, entity, entities, keyframes, times, check_face):
         for scale, lateral, height in candidates:
             corrected, clamped = _apply_correction(entity, keyframes, scale,
                                                    lateral * base_distance, height * base_distance)
-            if not _trajectory_valid(corrected, entity, entities, shot.subject, sample, check_face):
+            if not _trajectory_valid(corrected, entity, entities, shot.subject, sample, check_face, motion):
                 continue
-            if not _trajectory_valid(corrected, entity, entities, shot.subject, times, check_face):
+            if not _trajectory_valid(corrected, entity, entities, shot.subject, times, check_face, motion):
                 continue
             return corrected, (lateral * base_distance, height * base_distance), clamped
     return None
@@ -730,7 +748,7 @@ def _metric_track(keyframes, offset):
             for key in keyframes]
 
 
-def _metric_positions_clear(keyframes, times, entities):
+def _metric_positions_clear(keyframes, times, entities, motion=None):
     # The swept line segment is tested, so a thin object between frame times cannot be missed.
     physical = [e for e in entities if e.kind not in ("opening", "placeholder")]
     track = _Track(keyframes)
@@ -744,36 +762,42 @@ def _metric_positions_clear(keyframes, times, entities):
             hit = _ray_box(start, direction, entity)
             if hit is not None and hit <= 1.0:
                 return False
+    if motion is not None and not motion.camera_path_clear(list(zip(times, positions))):
+        return False
     return True
 
 
-def _metric_targets(keyframes, times, characters, aspect):
+def _metric_targets(keyframes, times, characters, aspect, motion=None):
     track = _Track(keyframes)
     targets = []
     for time in times:
         position, target, fov = interpolate(track, time)
-        pose = CameraPose(position, target, fov)
-        targets.append([entity for entity in characters if project_entity(pose, entity, aspect)["visible"]])
+        pose = CameraPose(position, target, fov, calibrated=False)
+        actual = motion.entities_at(time) if motion else characters
+        targets.append([entity for entity in actual if entity.is_character and entity.present and project_entity(pose, entity, aspect)["visible"]])
     return targets
 
 
-def _metric_visibility_ok(keyframes, times, targets, entities, aspect):
+def _metric_visibility_ok(keyframes, times, targets, entities, aspect, motion=None):
     track = _Track(keyframes)
     for time, relevant in zip(times, targets):
         if not relevant:
             continue
         position, target, fov = interpolate(track, time)
-        pose = CameraPose(position, target, fov)
-        for entity in relevant:
+        pose = CameraPose(position, target, fov, calibrated=False)
+        current = motion.entities_at(time) if motion else entities
+        current_by_id = {entity.key: entity for entity in current}
+        for original in relevant:
+            entity = current_by_id[original.key]
             if not project_entity(pose, entity, aspect)["visible"]:
                 return False
-            result = _occlusion(pose, entity, aspect, entities)
+            result = _occlusion(pose, entity, aspect, current)
             if result["fully_occluded"]:
                 return False
     return True
 
 
-def _prepare_metric(shot, entities, aspect, duration_s):
+def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
     times = _shot_times(shot, duration_s)
     authored = shot.keyframes
     if not times:
@@ -782,20 +806,26 @@ def _prepare_metric(shot, entities, aspect, duration_s):
     path_times = sorted(set(times + [shot.start_s, shot.end_s] +
                             [key.time_s for key in authored if shot.start_s < key.time_s < shot.end_s]))
     characters = [entity for entity in entities if entity.is_character and entity.present]
-    targets = _metric_targets(authored, times, characters, aspect)
-    clear = _metric_positions_clear(authored, path_times, entities)
-    visible = _metric_visibility_ok(authored, times, targets, entities, aspect)
+    targets = _metric_targets(authored, times, characters, aspect, motion)
+    collision_entities = motion.collision_entities() if motion else entities
+    clear = _metric_positions_clear(authored, path_times, collision_entities, motion)
+    visible = _metric_visibility_ok(authored, times, targets, entities, aspect, motion)
     if clear and visible:
         return authored, "ok", None
+    # Search on sampled frame times, then verify the chosen shift on every frame.
+    sample_times = _sample_times(times)
+    sample_path_times = _sample_times(path_times)
+    sample_targets = targets if sample_times is times else _metric_targets(authored, sample_times, characters,
+                                                                          aspect, motion)
     best = None
     for direction, distance in _metric_offsets():
         if best is not None and distance > best[0] + METRIC_STEP:
             break
         offset = _scale(direction, distance)
         candidate = _metric_track(authored, offset)
-        if not _metric_positions_clear(candidate, path_times, entities):
+        if not _metric_positions_clear(candidate, sample_path_times, collision_entities, motion):
             continue
-        if not _metric_visibility_ok(candidate, times, targets, entities, aspect):
+        if not _metric_visibility_ok(candidate, sample_times, sample_targets, entities, aspect, motion):
             continue
         # Refine the first valid sampled direction to reduce the shift. The grid bounds
         # the search; refinement does not claim a global continuous optimum.
@@ -803,11 +833,16 @@ def _prepare_metric(shot, entities, aspect, duration_s):
         for _ in range(8):
             middle = (low + high) / 2
             trial = _metric_track(authored, _scale(direction, middle))
-            if (_metric_positions_clear(trial, path_times, entities) and
-                    _metric_visibility_ok(trial, times, targets, entities, aspect)):
+            if (_metric_positions_clear(trial, sample_path_times, collision_entities, motion) and
+                    _metric_visibility_ok(trial, sample_times, sample_targets, entities, aspect, motion)):
                 high = middle
             else:
                 low = middle
+        full = _metric_track(authored, _scale(direction, high))
+        if not _metric_positions_clear(full, path_times, collision_entities, motion):
+            continue
+        if not _metric_visibility_ok(full, times, targets, entities, aspect, motion):
+            continue
         if best is None or high < best[0]:
             best = (high, direction)
     if best is not None:
@@ -823,7 +858,52 @@ def _prepare_metric(shot, entities, aspect, duration_s):
     return authored, "no_placement", note
 
 
-def prepare_camera(camera, scene, duration_s):
+def _subject_keyframe_at(shot, time_s):
+    """Interpolate the authored distance, vertical angle and fov inside a subject shot."""
+    keys = shot.keyframes
+    if time_s <= keys[0].time_s:
+        key = keys[0]
+        return key.distance_m, key.vertical_angle_deg, key.fov_y_deg
+    if time_s >= keys[-1].time_s:
+        key = keys[-1]
+        return key.distance_m, key.vertical_angle_deg, key.fov_y_deg
+    for first, second in zip(keys, keys[1:]):
+        if first.time_s <= time_s <= second.time_s:
+            span = second.time_s - first.time_s
+            ratio = (time_s - first.time_s) / span if span > 0 else 0.0
+            return (first.distance_m + (second.distance_m - first.distance_m) * ratio,
+                    first.vertical_angle_deg + (second.vertical_angle_deg - first.vertical_angle_deg) * ratio,
+                    first.fov_y_deg + (second.fov_y_deg - first.fov_y_deg) * ratio)
+    key = keys[-1]
+    return key.distance_m, key.vertical_angle_deg, key.fov_y_deg
+
+
+def _subject_moves_during_shot(motion, char_id, shot):
+    track = motion.timelines.get(char_id)
+    if track is None:
+        return False
+    return any(segment.end_s > shot.start_s + 1e-9 and segment.start_s < shot.end_s - 1e-9
+               for segment in track.segments)
+
+
+def _subject_follow_keyframes(shot, char_id, motion, duration_s):
+    """World keyframes that keep the authored view locked to a moving or turning subject."""
+    times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s]))
+    if not times:
+        return None
+    keyframes = []
+    for time_s in times:
+        entity = next((item for item in motion.entities_at(time_s) if item.key == char_id), None)
+        if entity is None:
+            return None
+        distance, angle, fov = _subject_keyframe_at(shot, time_s)
+        position, look_at = subject_camera_keyframe(
+            entity, shot.subject, SubjectKeyframe(time_s, distance, angle, fov, {}))
+        keyframes.append(Keyframe(time_s, position, look_at, fov))
+    return keyframes or None
+
+
+def prepare_camera(camera, scene, duration_s, motion=None):
     """Turn subject_relative shots into world keyframes and keep the target face reachable.
 
     Metric shots are checked and translated as a whole when needed. Subject shots that show the whole face
@@ -838,15 +918,38 @@ def prepare_camera(camera, scene, duration_s):
     shots = []
     for shot in camera.shots:
         if shot.mode == "ots":
-            from .ots_camera import solve_ots
-            keyframes, record = solve_ots(shot, characters, entities, camera.aspect, duration_s)
+            from .ots_camera import solve_ots, follow_ots
+            ots_entities = motion.entities_at(shot.start_s) if motion else entities
+            ots_characters = {entity.key: entity for entity in ots_entities if entity.is_character}
+            keyframes, record = solve_ots(shot, ots_characters, ots_entities, camera.aspect, duration_s)
+            if motion:
+                fg_id = shot.document['foreground_id'].strip()
+                target_id = shot.document['target_id'].strip()
+                if (_subject_moves_during_shot(motion, fg_id, shot)
+                        or _subject_moves_during_shot(motion, target_id, shot)):
+                    followed = follow_ots(shot, keyframes, record, motion, duration_s, camera.aspect)
+                    if followed is not None:
+                        keyframes = followed
+                        record["movement"] = "follow"
+                        record["note"] += " The camera follows the moving foreground and target."
+            if motion:
+                times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
+                                   [key.time_s for key in keyframes]))
+                if not _metric_positions_clear(keyframes, times, motion.collision_entities(), motion):
+                    raise CameraError(f'{shot.shot_id}: OTS camera intersects a moving character; '
+                                      'no safe placement found.')
             placement[shot.shot_id] = record
             notes.append(record["note"])
             shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
                                     None, shot.document))
             continue
         if shot.mode == "metric":
-            keyframes, status, note = _prepare_metric(shot, entities, camera.aspect, duration_s)
+            keyframes, status, note = _prepare_metric(shot, entities, camera.aspect, duration_s, motion) if motion else _prepare_metric(shot, entities, camera.aspect, duration_s)
+            if motion and status == 'no_placement' and not _metric_positions_clear(
+                    keyframes, sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
+                                          [key.time_s for key in keyframes])),
+                    motion.collision_entities(), motion):
+                raise CameraError(f'{shot.shot_id}: no camera placement outside moving characters.')
             placement[shot.shot_id] = {"status": status, "note": note, "authored": shot.keyframes}
             if note:
                 notes.append(note)
@@ -863,19 +966,30 @@ def prepare_camera(camera, scene, duration_s):
                               "not in SCENE_JSON with a position and a size.")
         if not entity.present:
             notes.append(f"{shot.shot_id}: subject '{entity.name}' is not present in the take.")
-        pairs = []
+        authored_world = []
         for key in shot.keyframes:
-            position, look_at = subject_camera_keyframe(entity, shot.subject, key)
-            pairs.append((key, Keyframe(key.time_s, position, look_at, key.fov_y_deg)))
-        keyframes = [world for _, world in pairs]
+            actual_entity = next((e for e in motion.entities_at(key.time_s) if e.key == char_id), entity) if motion else entity
+            position, look_at = subject_camera_keyframe(actual_entity, shot.subject, key)
+            authored_world.append(Keyframe(key.time_s, position, look_at, key.fov_y_deg))
+        follow = _subject_follow_keyframes(shot, char_id, motion, duration_s) if motion and \
+            _subject_moves_during_shot(motion, char_id, shot) else None
+        if follow is not None:
+            keyframes = follow
+            notes.append(f"{shot.shot_id}: the camera follows the subject's actual position and orientation.")
+        else:
+            keyframes = authored_world
         times = _shot_times(shot, duration_s)
         status = "not_checked"
         note = None
         if times:
             check_face = shot.subject["view"] in FACE_CHECK_VIEWS
-            if not _trajectory_valid(keyframes, entity, entities, shot.subject, times, check_face):
-                found = _search_correction(shot, entity, entities, keyframes, times, check_face)
+            if not _trajectory_valid(keyframes, entity, entities, shot.subject, times, check_face, motion):
+                found = _search_correction(shot, entity, entities, keyframes, times, check_face, motion) if motion else _search_correction(shot, entity, entities, keyframes, times, check_face)
                 if found is None:
+                    if motion and not _metric_positions_clear(keyframes,
+                            sorted(set(times + [key.time_s for key in keyframes])),
+                            motion.collision_entities(), motion):
+                        raise CameraError(f'{shot.shot_id}: no camera placement outside moving characters.')
                     status = "no_placement"
                     note = (f"{shot.shot_id}: no camera placement keeps the face visible and the camera "
                             "outside geometry; the authored camera is kept unchanged.")
@@ -888,12 +1002,13 @@ def prepare_camera(camera, scene, duration_s):
                     keyframes = corrected
             else:
                 status = "ok"
-        placement[shot.shot_id] = {"status": status, "note": note,
-                                   "authored": [world for _, world in pairs]}
-        for (subject_key, _), world in zip(pairs, keyframes):
-            subject_key.document["position_m"] = list(world.position_m)
-            subject_key.document["look_at_m"] = list(world.look_at_m)
-            subject_key.document["fov_y_deg"] = world.fov_y_deg
+        placement[shot.shot_id] = {"status": status, "note": note, "authored": authored_world,
+                                   "follow": follow is not None}
+        if follow is None:
+            for subject_key, world in zip(shot.keyframes, keyframes):
+                subject_key.document["position_m"] = list(world.position_m)
+                subject_key.document["look_at_m"] = list(world.look_at_m)
+                subject_key.document["fov_y_deg"] = world.fov_y_deg
         shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
                                 shot.subject, shot.document))
     return Camera(camera.document, camera.schema, camera.duration_s, camera.aspect, camera.aspect_text,
@@ -901,8 +1016,17 @@ def prepare_camera(camera, scene, duration_s):
 
 
 def analyze_scene(scene, camera, duration_s):
-    camera = prepare_camera(camera, scene, duration_s)
+    from .character_motion import CharacterMotion
+    initial_entities = scene_entities(scene, [])
+    try:
+        motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
+    except (ValueError, TypeError) as error:
+        raise CameraError(f"SpatialDirector Render: invalid character_actions: {error}") from error
+    active_motion = motion if any(track.segments for track in motion.timelines.values()) else None
+    camera = prepare_camera(camera, scene, duration_s, active_motion)
     notes = list(camera.notes)
+    notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
+                 if result['status'] != 'completed' and result['reason'])
     entities = scene_entities(scene, notes)
     if not entities:
         notes.append("scene: SCENE_JSON holds no box with a position and a size; nothing is projected.")
@@ -913,20 +1037,29 @@ def analyze_scene(scene, camera, duration_s):
         notes.append(f"DURATION {duration_s:g} s is not a whole number of frames at {FPS} fps; "
                      f"{frame_count} frames are used.")
     frames = []
+    last_pose = last_entities = None
     for index in range(frame_count):
         time_s = index / FPS
         shot = shot_at(camera.shots, time_s)
         frame = {"frame_index": index, "time_s": time_s, "shot": shot,
                  "shot_id": shot.shot_id if shot is not None else None,
                  "position": None, "target": None, "fov_y_deg": None, "entities": {}}
+        actual_entities = active_motion.entities_at(time_s) if active_motion else entities
+        if active_motion:
+            frame["scene_entities"] = actual_entities
+            frame["character_signature"] = active_motion.signature_at(time_s)
         if shot is not None and shot.mode in SUPPORTED_MODES:
             position, target, fov = interpolate(shot, time_s)
             try:
                 pose = CameraPose(position, target, fov)
             except ProjectionError as error:
                 raise ProjectionError(f"SpatialDirector Render: {shot.shot_id} at {time_s:.2f} s: {error}.") from error
+            pose_key = (position, target, fov, frame.get("character_signature"))
+            if pose_key != last_pose:
+                last_entities = analyze_frame(pose, actual_entities, DEFAULT_ASPECT)
+                last_pose = pose_key
             frame.update(position=position, target=target, fov_y_deg=fov,
-                         entities=analyze_frame(pose, entities, camera.aspect))
+                         entities=deepcopy(last_entities))
         frames.append(frame)
     shots = []
     for shot in camera.shots:
@@ -942,8 +1075,8 @@ def analyze_scene(scene, camera, duration_s):
         "duration_s": duration_s,
         "fps": FPS,
         "frame_count": frame_count,
-        "aspect": camera.aspect,
-        "aspect_text": camera.aspect_text,
+        "aspect": DEFAULT_ASPECT,
+        "aspect_text": "16:9",
         "camera_schema": camera.schema,
         "camera_duration_s": camera.duration_s,
         "camera_document": camera.document,
@@ -951,6 +1084,7 @@ def analyze_scene(scene, camera, duration_s):
         "frames": frames,
         "shots": shots,
         "entities": entities,
+        "character_motion": motion.results,
         "notes": notes,
     }
 
@@ -997,6 +1131,26 @@ def summarize_shot(analysis):
         for record in records:
             occluders.update(record.get("occluders", ()))
         summary["occluders"] = sorted(occluders)
+        in_view = [record for record in records
+                   if record.get("state") in ("visible", "occluded") and "bbox" in record]
+        summary["in_view"] = len(in_view)
+        if in_view:
+            summary["projected_bbox"] = (min(record["bbox"][0] for record in in_view),
+                                         min(record["bbox"][1] for record in in_view),
+                                         max(record["bbox"][2] for record in in_view),
+                                         max(record["bbox"][3] for record in in_view))
+            summary["projected_regions"] = [name for name in REGION_ORDER
+                                            if name in {record["region"] for record in in_view}]
+            summary["projected_bands"] = [name for name in BAND_ORDER
+                                          if name in {record["band"] for record in in_view}]
+            summary["depth_min"] = min(record["depth"] for record in in_view)
+            summary["depth_max"] = max(record["depth"] for record in in_view)
+        else:
+            summary["projected_bbox"] = None
+            summary["projected_regions"] = []
+            summary["projected_bands"] = []
+            summary["depth_min"] = None
+            summary["depth_max"] = None
         summaries.append(summary)
     return summaries
 

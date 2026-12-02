@@ -19,7 +19,7 @@ from scene_fixtures import (SCENE_SCHEMA, analyze, box, camera_doc, character, k
 from spatial_director.camera import CAMERA_SCHEMA, CameraError, read_camera
 from spatial_director.composition import diagnostics, spatial_text
 from spatial_director.packet import artistic_prompt, parse_packet, resolved_scene_json
-from spatial_director.projection import CameraPose, ProjectionError, analyze_scene, project_point, read_scene
+from spatial_director.projection import BARREL_DISTORTION, FOV_TANGENT_SCALE, CameraPose, ProjectionError, analyze_scene, project_point, read_scene
 
 PACKET_PATH = os.environ.get("SPATIALDIRECTOR_TAKE_PACKET", r"J:\SceneForge\runtime\take-packet-lab03.txt")
 
@@ -40,14 +40,14 @@ class ProjectionMath(unittest.TestCase):
 
     def test_vertical_fov_sets_the_frame_edges(self):
         pose = CameraPose((0, 1, 0), (0, 1, 5), 34)
-        half = 5 * math.tan(math.radians(17))
+        half = 5 * math.tan(math.radians(17)) * FOV_TANGENT_SCALE * (1 + BARREL_DISTORTION)
         self.assertAlmostEqual(project_point(pose, (0, 1 + half, 5), 16 / 9)[1], 0.0)
         self.assertAlmostEqual(project_point(pose, (0, 1 - half, 5), 16 / 9)[1], 1.0)
 
     def test_aspect_ratio_sets_the_side_edges(self):
         aspect = 16 / 9
         pose = CameraPose((0, 1, 0), (0, 1, 5), 34)
-        half = 5 * math.tan(math.radians(17)) * aspect
+        half = 5 * math.tan(math.radians(17)) * FOV_TANGENT_SCALE * (1 + BARREL_DISTORTION) * aspect
         right_edge = tuple(pose.target[axis] + pose.right[axis] * half for axis in range(3))
         left_edge = tuple(pose.target[axis] - pose.right[axis] * half for axis in range(3))
         self.assertAlmostEqual(project_point(pose, right_edge, aspect)[0], 1.0)
@@ -251,10 +251,13 @@ class Composition(unittest.TestCase):
         camera = camera_doc([shot("shot_01", 0, 1, static_camera((0, 1.5, 0), (0, 1.5, 4)))])
         analysis, _ = analyze(scene_doc, camera)
         bbox = summaries(analysis["shots"][0])["panel"]["bbox"]
-        tan = math.tan(math.radians(17))
+        pose = CameraPose((0, 1.5, 0), (0, 1.5, 4), 34)
         near = 4 - 0.005
-        self.assertAlmostEqual(bbox[2] - bbox[0], 0.5 / (2 * near * tan * (16 / 9)), places=3)
-        self.assertAlmostEqual(bbox[3] - bbox[1], 0.5 / (2 * near * tan), places=3)
+        left = project_point(pose, (.25, 1.5, near), 16 / 9)
+        right = project_point(pose, (-.25, 1.5, near), 16 / 9)
+        bottom = project_point(pose, (0, 1.0, near), 16 / 9)
+        self.assertAlmostEqual(bbox[2] - bbox[0], right[0] - left[0], places=3)
+        self.assertAlmostEqual(bbox[3] - bbox[1], bottom[1] - .5, places=3)
 
     def test_wide_shot_makes_the_same_body_small(self):
         scene_doc = scene(characters=[character("niza", "Niza", (0, 0, 0))])
@@ -319,7 +322,7 @@ class Composition(unittest.TestCase):
         analysis, _ = analyze(scene_doc, camera)
         self.assertIn("Irma <Picture 3>: not present in the take", spatial_text(analysis))
 
-    def test_static_objects_are_listed_or_named_as_out_of_frame(self):
+    def test_only_objects_inside_the_camera_field_are_listed(self):
         scene_doc = scene(objects=[
             box("table", "Central research workstation", (0, 0, 4), (3.2, 0.95, 1.5)),
             box("behind", "Service cabinet", (0, 0, -5), (1, 2, 1)),
@@ -328,7 +331,8 @@ class Composition(unittest.TestCase):
         analysis, _ = analyze(scene_doc, camera)
         text = spatial_text(analysis)
         self.assertIn("Central research workstation", text)
-        self.assertIn("not in frame: Service cabinet", text)
+        self.assertNotIn("Service cabinet", text)
+        self.assertEqual(summaries(analysis["shots"][0])["behind"]["behind"], 24)
 
 
 class CameraContract(unittest.TestCase):

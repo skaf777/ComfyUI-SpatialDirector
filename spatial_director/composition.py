@@ -102,7 +102,7 @@ def _relations(entity, characters):
     return relations
 
 
-def _shot_lines(analysis, aspect):
+def _shot_lines(analysis, aspect, report_object_occlusion=True):
     shot = analysis["shot"]
     frames = analysis["frames"]
     header = (f"SHOT {shot.shot_id} | mode {shot.mode} | "
@@ -134,41 +134,56 @@ def _shot_lines(analysis, aspect):
         entity = summary["entity"]
         label = (f"{entity.label} ({entity.kind}, non-obstacle)"
                  if entity.kind in ("opening", "placeholder") else entity.label)
+        if entity.kind not in ("opening", "placeholder") and not summary["visible"]:
+            continue
         if summary["visible"]:
             line = _static_line(summary).replace(f"- {entity.label}:", f"- {label}:", 1)
+            if entity.kind not in ("opening", "placeholder") and summary["depth_min"] is not None:
+                line += (f"; camera depth {summary['depth_min']:.2f}-{summary['depth_max']:.2f} m")
             if summary["outside"] or summary["behind"] or summary["near_clip"]:
                 line += "; " + _absent(summary)
         else:
             line = f"- not in frame: {label}: {_absent(summary)}"
         if entity.kind == "placeholder":
             line += f"; id {entity.key}; description: {entity.description or 'unknown'}"
-            visibility_counts = {}
-            blockers = set()
-            depths = []
-            for frame in frames:
-                record = frame["entities"][entity.key]
-                if record["state"] not in ("visible", "occluded"):
-                    continue
-                pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
-                result = _visibility(pose, entity, analysis["entities"], aspect)
-                state = result["state"]
-                visibility_counts[state] = visibility_counts.get(state, 0) + 1
-                blockers.update(item["name"] + " (" + item["id"] + ")" for item in result["occluders"])
-                depths.append(record["depth"])
-            if visibility_counts:
-                line += "; sampled visibility of reference bounds: " + ", ".join(
-                    f"{state} {count}/{len(frames)} frames" for state, count in sorted(visibility_counts.items()))
-                if blockers:
-                    line += "; occluders: " + ", ".join(sorted(blockers))
-                line += f"; camera depth {min(depths):.2f}-{max(depths):.2f} m"
-        relations = _relations(entity, character_entities)
-        if relations:
-            line += "; " + "; ".join(relations)
+            if report_object_occlusion:
+                visibility_counts = {}
+                blockers = set()
+                depths = []
+                for frame in frames:
+                    record = frame["entities"][entity.key]
+                    if record["state"] not in ("visible", "occluded"):
+                        continue
+                    pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+                    result = _visibility(pose, entity, frame.get("scene_entities", analysis["entities"]), aspect)
+                    state = result["state"]
+                    visibility_counts[state] = visibility_counts.get(state, 0) + 1
+                    blockers.update(item["name"] + " (" + item["id"] + ")" for item in result["occluders"])
+                    depths.append(record["depth"])
+                if visibility_counts:
+                    line += "; sampled visibility of reference bounds: " + ", ".join(
+                        f"{state} {count}/{len(frames)} frames" for state, count in sorted(visibility_counts.items()))
+                    if blockers:
+                        line += "; occluders: " + ", ".join(sorted(blockers))
+                    line += f"; camera depth {min(depths):.2f}-{max(depths):.2f} m"
+        if "scene_entities" in first:
+            first_characters = [e for e in first["scene_entities"] if e.is_character]
+            last_characters = [e for e in last["scene_entities"] if e.is_character]
+            relations = _relations(entity, first_characters)
+            final_relations = _relations(entity, last_characters)
+            if relations:
+                line += "; at " + f"{first['time_s']:.3f}s: " + "; ".join(relations)
+            if final_relations != relations:
+                line += "; at " + f"{last['time_s']:.3f}s: " + "; ".join(final_relations)
+        else:
+            relations = _relations(entity, character_entities)
+            if relations:
+                line += "; " + "; ".join(relations)
         lines.append(line)
     return lines
 
 
-def spatial_text(analysis):
+def spatial_text(analysis, report_object_occlusion=True):
     shots = analysis["shots"]
     lines = [
         "SPATIAL COMPOSITION (computed from SCENE_JSON at 24 fps)",
@@ -178,6 +193,12 @@ def spatial_text(analysis):
         "and may leave 0-1 past a frame edge",
         "character visibility accounts for full occlusion by scene primitives; static boxes are reported by "
         "frame coverage",
+        ("interior objects: every object whose projected bounds intersect the camera frame is reported with its "
+         "projected screen bounds and camera depth; object occlusion is reported."
+         if report_object_occlusion else
+         "interior objects: every object whose projected bounds intersect the camera frame is reported with its "
+         "projected screen bounds and camera depth; object occlusion, visible-pixel counts and occluders are "
+         "suppressed."),
         "object-character relations use horizontal centre offsets and the character orientation; "
         "camera and frame states are measured separately",
     ]
@@ -189,7 +210,7 @@ def spatial_text(analysis):
         if index:
             lines.append(f"CUT at {shot['shot'].start_s:.2f} s")
             lines.append("")
-        lines.extend(_shot_lines(shot, analysis["aspect"]))
+        lines.extend(_shot_lines(shot, analysis["aspect"], report_object_occlusion))
     scene = analysis["scene"]
     geometry = _dict(scene.get("geometry"))
     unresolved = []

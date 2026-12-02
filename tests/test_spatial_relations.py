@@ -19,7 +19,14 @@ class SpatialRelations(unittest.TestCase):
         text = spatial_text(analysis)
         compiled = compiler_input("prompt", analysis, text)
         encoded = compiled.split("[SCENE JSON]", 1)[1].split("[/SCENE JSON]", 1)[0]
-        self.assertEqual(json.loads(encoded), doc)
+        # The internal metric scene keeps every authored entry.
+        self.assertEqual(analysis["scene"], doc)
+        # The compiler copy is filtered to projectable objects; the unresolved entry is
+        # still preserved in SPATIAL_TEXT and the internal scene.
+        compiler_scene = json.loads(encoded)
+        self.assertEqual(compiler_scene["extra"], doc["extra"])
+        self.assertEqual(compiler_scene["geometry"]["objects"], [])
+        self.assertEqual(compiler_scene["geometry"]["openings"], [opening])
         self.assertIn('"description": "near the west wall"', text)
         self.assertIn('opening, non-obstacle', text)
 
@@ -45,19 +52,21 @@ class SpatialRelations(unittest.TestCase):
         analysis, _ = analyze(doc, camera, 1)
         lines = spatial_text(analysis).splitlines()
         person_line = next(line for line in lines if line.startswith("- Behind person:"))
-        camera_line = next(line for line in lines if "not in frame: Behind camera:" in line)
-        outside_line = next(line for line in lines if "not in frame: Outside:" in line)
         self.assertIn("in frame in 24/24", person_line)
         self.assertIn("behind A", person_line)
-        self.assertIn("behind the camera in 24/24", camera_line)
-        self.assertIn("outside the frame in 24/24", outside_line)
+        self.assertFalse(any("Behind camera" in line for line in lines))
+        self.assertFalse(any("Outside" in line for line in lines))
+        frame = analysis["frames"][0]["entities"]
+        self.assertEqual(frame["behind_camera"]["state"], "behind")
+        self.assertEqual(frame["outside"]["state"], "outside")
 
     def test_near_clip_is_not_reported_as_behind_camera(self):
         doc = scene(objects=[box("x", "Near", (0, 0.5, 0.03), (0.01, 0.1, 0.01))])
         camera = camera_doc([shot("s", 0, 1, static_camera((0, 1, 0), (0, 1, 4)))], duration=1)
         analysis, _ = analyze(doc, camera, 1)
+        self.assertEqual(analysis["frames"][0]["entities"]["x"]["state"], "near_clip")
         text = spatial_text(analysis)
-        self.assertIn("inside the near clip in 24/24", text)
+        self.assertNotIn('"Near"', text)
         self.assertNotIn("behind the camera", text)
 
     def test_moving_camera_reports_both_states(self):

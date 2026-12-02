@@ -7,6 +7,8 @@ pose of its global frame slot, over an analytic floor plane. No textures, no lig
 
 import math
 from collections import OrderedDict
+from copy import copy
+from functools import lru_cache
 import zlib
 
 import numpy as np
@@ -241,6 +243,43 @@ def build_mesh(entities, with_ranges=False):
     return (mesh, ranges) if with_ranges else mesh
 
 
+def transform_character_mesh(mesh, ranges, entities):
+    """Copy and rotate only character vertices; static triangles stay unchanged."""
+    actual = {entity.key: entity for entity in entities}
+    result = Mesh.__new__(Mesh)
+    result.vertices = mesh.vertices.copy()
+    result.normals = mesh.normals.copy()
+    result.centers = mesh.centers.copy()
+    result.colors = mesh.colors.copy()
+    result.triangles, result.parts = mesh.triangles, mesh.parts
+    for original, start, end in ranges:
+        if not original.is_character or original.key not in actual:
+            continue
+        entity = actual[original.key]
+        old = math.atan2(original.forward[0], original.forward[2])
+        new = math.atan2(entity.forward[0], entity.forward[2])
+        delta = new - old
+        if abs(delta) < 1e-12 and entity.center == original.center:
+            continue
+        co, si = math.cos(delta), math.sin(delta)
+        vertices = np.unique(mesh.triangles[start:end])
+        coordinates = result.vertices[vertices] - np.asarray(original.center, dtype=np.float32)
+        x, z = coordinates[:, 0].copy(), coordinates[:, 2].copy()
+        coordinates[:, 0], coordinates[:, 2] = co*x + si*z, -si*x + co*z
+        result.vertices[vertices] = coordinates + np.asarray(entity.center, dtype=np.float32)
+        normals = result.normals[start:end]
+        x, z = normals[:, 0].copy(), normals[:, 2].copy()
+        normals[:, 0], normals[:, 2] = co*x + si*z, -si*x + co*z
+        centers = result.centers[start:end] - np.asarray(original.center, dtype=np.float32)
+        x, z = centers[:, 0].copy(), centers[:, 2].copy()
+        centers[:, 0], centers[:, 2] = co*x + si*z, -si*x + co*z
+        result.centers[start:end] = centers + np.asarray(entity.center, dtype=np.float32)
+        old_shade = AMBIENT + (1.0 - AMBIENT) * np.clip(mesh.normals[start:end] @ LIGHT, 0.0, None)
+        new_shade = AMBIENT + (1.0 - AMBIENT) * np.clip(normals @ LIGHT, 0.0, None)
+        result.colors[start:end] *= (new_shade / old_shade)[:, None]
+    return result
+
+
 # --- raster ----------------------------------------------------------------------------------------------------------
 
 def _background(width, height):
@@ -345,6 +384,40 @@ def _rasterize(image, depth, surface, normals, pose, mesh, width, height):
             _draw(image, depth, surface, normals, triangle, mesh.colors[index], mesh.parts[index], mesh.normals[index], pose.tan_half, width, height)
 
 
+@lru_cache(maxsize=16)
+def _warp_indices(width, height, distortion):
+    # The output corners need source rays up to 1 + 2*k times the nominal extent.
+    overscan = 1 + 2 * max(0.0, distortion)
+    inner_width = math.ceil(width * overscan) + 2
+    inner_height = math.ceil(height * overscan) + 2
+    x = ((np.arange(width, dtype=np.float64) + .5) * 2 / width - 1)[None, :]
+    y = ((np.arange(height, dtype=np.float64) + .5) * 2 / height - 1)[:, None]
+    factor = 1 + distortion * (x * x + y * y)
+    source_x = np.rint((inner_width - 1) / 2 + x * factor * width / 2).astype(np.intp)
+    source_y = np.rint((inner_height - 1) / 2 + y * factor * height / 2).astype(np.intp)
+    return inner_width, inner_height, source_y, source_x
+
+
+def _render_buffers(pose, mesh, width, height, background, floor=True):
+    inner_width, inner_height, source_y, source_x = _warp_indices(width, height, pose.distortion)
+    inner_pose = copy(pose)
+    inner_pose.tan_half *= inner_height / height
+    rows = np.minimum((np.arange(inner_height) * height / inner_height).astype(np.intp), height - 1)
+    columns = np.minimum((np.arange(inner_width) * width / inner_width).astype(np.intp), width - 1)
+    inner_background = background[rows[:, None], columns[None, :]].copy()
+    if floor:
+        image, depth = _floor_layer(inner_pose, inner_width, inner_height, inner_background)
+    else:
+        image = inner_background
+        depth = np.zeros((inner_height, inner_width), dtype=np.float32)
+    surface = np.zeros((inner_height, inner_width), dtype=np.int32)
+    normals = np.zeros((inner_height, inner_width, 3), dtype=np.float32)
+    _rasterize(image, depth, surface, normals, inner_pose, mesh, inner_width, inner_height)
+    # Nearest-neighbour sampling keeps the ID and depth at exactly the same ray as colour.
+    return (image[source_y, source_x], depth[source_y, source_x],
+            surface[source_y, source_x], normals[source_y, source_x])
+
+
 def _outline(image, depth, surface, normals):
     edge = np.zeros(surface.shape, dtype=bool)
     for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1, :], np.s_[1:, :])):
@@ -372,10 +445,7 @@ def render_frame(frame, mesh, width, height, background):
     if frame["position"] is None:
         return background.copy()
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
-    image, depth = _floor_layer(pose, width, height, background)
-    surface = np.zeros((height, width), dtype=np.int32)
-    normals = np.zeros((height, width, 3), dtype=np.float32)
-    _rasterize(image, depth, surface, normals, pose, mesh, width, height)
+    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background)
     _fog(image, depth)
     _outline(image, depth, surface, normals)
     return np.clip(image, 0.0, 1.0)
@@ -384,14 +454,17 @@ def render_frame(frame, mesh, width, height, background):
 def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None):
     """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1."""
     frames = analysis["frames"]
-    mesh = context.mesh if context is not None else build_mesh(analysis["entities"])
+    if context is not None:
+        mesh, ranges = context.mesh, context.ranges
+    else:
+        mesh, ranges = build_mesh(analysis["entities"], with_ranges=True)
     background = _background(width, height)
     batch = np.empty((len(frames), height, width, 3), dtype=np.float32)
     previous = OrderedDict()
     unique = []
     copies = []
     for index, frame in enumerate(frames):
-        key = (frame["position"], frame["target"], frame["fov_y_deg"])
+        key = (frame["position"], frame["target"], frame["fov_y_deg"], frame.get("character_signature"))
         if key in previous:
             copies.append((index, previous[key]))
             previous.move_to_end(key)
@@ -403,7 +476,7 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None):
 
     def draw(item):
         index, frame = item
-        return index, render_frame(frame, mesh, width, height, background)
+        return index, render_frame(frame, transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh, width, height, background)
 
     workers = context.workers if context is not None else 2
     for index, image in ordered_map(draw, unique, min(workers, len(unique))):

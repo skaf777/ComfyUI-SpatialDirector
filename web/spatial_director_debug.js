@@ -358,6 +358,9 @@ class DebugMap {
                 for (const key of shot.authored_keyframes) add(key.position_m[0], key.position_m[2]);
             }
         }
+        for (const points of Object.values(this.payload.character_trajectories || {})) {
+            for (const [, x, z] of points) add(x, z);
+        }
         return box.minX === Infinity ? null : box;
     }
 
@@ -524,10 +527,44 @@ class DebugMap {
         ctx.fillRect(0, 0, width, height);
         if (!this.payload) return;
         this.drawGrid(ctx, width, height);
-        for (const entity of this.payload.entities) this.drawEntity(ctx, entity);
+        this.drawCharacterTrails(ctx);
+        const states = this.payload.character_states?.[this.frame] || {};
+        const angles = this.payload.character_orientations?.[this.frame] || {};
+        for (const entity of this.payload.entities) {
+            const state = states[entity.key];
+            const angle = state?.orientation_deg ?? angles[entity.key];
+            const center = state?.position_m;
+            if (typeof angle === "number" || center) {
+                const radians = (typeof angle === "number" ? angle : 0) * Math.PI / 180;
+                this.drawEntity(ctx, {...entity, center: center ?? entity.center,
+                    right: [Math.cos(radians), 0, -Math.sin(radians)],
+                    forward: [Math.sin(radians), 0, Math.cos(radians)]});
+            } else this.drawEntity(ctx, entity);
+        }
         for (const shot of this.visibleShots()) this.drawShot(ctx, shot);
         this.drawCurrentCamera(ctx);
         this.drawScale(ctx, height);
+    }
+
+    drawCharacterTrails(ctx) {
+        const trajectories = this.payload.character_trajectories || {};
+        for (const entity of this.payload.entities) {
+            if (!entity.kind || entity.kind !== "character") continue;
+            const points = trajectories[entity.key];
+            if (!Array.isArray(points) || points.length < 2) continue;
+            const [r, g, b] = rgbOf(entity);
+            ctx.strokeStyle = `rgba(${r},${g},${b},0.38)`;
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath();
+            points.forEach(([, x, z], index) => {
+                const [sx, sy] = this.toScreen(x, z);
+                if (index === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+            });
+            ctx.stroke();
+            ctx.setLineDash([]);
+        }
     }
 
     gridStep() {

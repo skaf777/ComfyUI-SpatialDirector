@@ -5,7 +5,7 @@ import math
 from .camera import CameraError, Keyframe, SubjectKeyframe
 from .projection import (CameraPose, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, _add, _camera_clear,
                          _face_point, _face_visible, _length, _metric_positions_clear, _ray_box,
-                         _scale, _search_correction, _shot_times, _sub, _trajectory_valid,
+                         _sample_times, _scale, _search_correction, _shot_times, _sub, _trajectory_valid,
                          _view_angle, face_landmarks, head_layout, interpolate, project_point,
                          subject_camera_keyframe, _Track)
 from .camera import CameraShot
@@ -33,7 +33,7 @@ def _valid(position, look, fov, foreground, target, entities, aspect):
     landmarks = face_landmarks(target)
     if _view_angle(position, target.center, target.forward) > 75 or not _face_visible(position, landmarks, entities, target.key):
         return None
-    pose = CameraPose(position, look, fov)
+    pose = CameraPose(position, look, fov, calibrated=False)
     points = [project_point(pose, landmarks[name], aspect) for name in ('left_eye', 'right_eye', 'mouth')]
     if any(p is None or not (.16 <= p[0] <= .84 and .10 <= p[1] <= .90) for p in points):
         return None
@@ -146,4 +146,89 @@ def solve_ots(shot, characters, entities, aspect, duration):
     return keys, {"status": status, "note": note, "authored": [], "foreground_id": fg_id,
                   "target_id": target_id, "side": side, "actual_composition": composition,
                   "movement": actual_movement}
+
+
+def _ots_entities_at(motion, time_s, foreground_id, target_id):
+    entities = motion.entities_at(time_s)
+    characters = {entity.key: entity for entity in entities if entity.is_character}
+    return entities, characters.get(foreground_id), characters.get(target_id)
+
+
+def follow_ots(shot, keyframes, record, motion, duration, aspect):
+    """Follow the over-the-shoulder composition while the foreground or target moves.
+
+    A rigid follow keeps the solved shoulder offset in the foreground's frame. When that no
+    longer composes, the bounded OTS solve is repeated at one-second, half-second and
+    quarter-second keys, keeping the initially solved shoulder side. A placement is accepted
+    only when every rendered frame keeps the same over-the-shoulder composition and the camera
+    stays outside moving characters.
+    """
+    if not keyframes or record.get('status') != 'ok' or record.get('side') is None:
+        return None
+    foreground_id = shot.document['foreground_id'].strip()
+    target_id = shot.document['target_id'].strip()
+    frame_times = sorted(set(_shot_times(shot, duration) + [shot.start_s, shot.end_s]))
+
+    def acceptable(candidate):
+        if not _metric_positions_clear(candidate, frame_times, motion.collision_entities(), motion):
+            return False
+        track = _Track(candidate)
+        for time_s in _sample_times(frame_times):
+            position, look, fov = interpolate(track, time_s)
+            entities, foreground, target = _ots_entities_at(motion, time_s, foreground_id, target_id)
+            if foreground is None or target is None:
+                return False
+            if _valid(position, look, fov, foreground, target, entities, aspect) is None:
+                return False
+        return True
+
+    start_entities, foreground, target = _ots_entities_at(motion, shot.start_s, foreground_id, target_id)
+    if foreground is None or target is None:
+        return None
+    base = keyframes[0]
+    dx = base.position_m[0] - foreground.center[0]
+    dz = base.position_m[2] - foreground.center[2]
+    offset_right = dx * foreground.right[0] + dz * foreground.right[2]
+    offset_forward = dx * foreground.forward[0] + dz * foreground.forward[2]
+    offset_height = base.position_m[1] - foreground.center[1]
+    end_fov = keyframes[-1].fov_y_deg if len(keyframes) > 1 else base.fov_y_deg
+    span = max(1e-9, shot.end_s - shot.start_s)
+    rigid = []
+    for time_s in frame_times:
+        entities, current_foreground, current_target = _ots_entities_at(motion, time_s, foreground_id, target_id)
+        if current_foreground is None or current_target is None:
+            rigid = None
+            break
+        position = (current_foreground.center[0] + current_foreground.right[0] * offset_right
+                    + current_foreground.forward[0] * offset_forward,
+                    current_foreground.center[1] + offset_height,
+                    current_foreground.center[2] + current_foreground.right[2] * offset_right
+                    + current_foreground.forward[2] * offset_forward)
+        points = face_landmarks(current_target)
+        look = tuple((points['left_eye'][index] + points['right_eye'][index] + points['mouth'][index]) / 3
+                     for index in range(3))
+        ratio = min(1.0, max(0.0, (time_s - shot.start_s) / span))
+        rigid.append(Keyframe(time_s, position, look, base.fov_y_deg + (end_fov - base.fov_y_deg) * ratio))
+    if rigid and acceptable(rigid):
+        return rigid
+
+    raw = dict(shot.document)
+    raw['side'] = record['side']
+    raw['movement'] = 'static'
+    for step in (1.0, 0.5, 0.25):
+        count = max(2, int(math.ceil(span / step)) + 1)
+        sampled = []
+        for index in range(count):
+            time_s = shot.start_s + span * index / (count - 1)
+            entities = motion.entities_at(time_s)
+            characters = {entity.key: entity for entity in entities if entity.is_character}
+            proxy = CameraShot(shot.shot_id, time_s, time_s + 1e-3, 'ots', [], None, raw)
+            found, result = solve_ots(proxy, characters, entities, aspect, duration)
+            if result.get('status') != 'ok' or not found:
+                sampled = None
+                break
+            sampled.append(found[0])
+        if sampled and acceptable(sampled):
+            return sampled
+    return None
 

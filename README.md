@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.3.0. Versions follow Semantic Versioning.
+Version 1.4.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -32,7 +32,96 @@ Restart ComfyUI.
 `[TAKE PACKET JSON]` block holding the resolved spatial scene.
 
 `SpatialDirector Render` reads the `[CAMERA JSON]` block of the storyboard result plus `SCENE_JSON` and
-`DURATION` from the packet node. Characters stay static and no video file is written.
+`DURATION` from the packet node. It applies the optional `character_actions` timeline, projects the scene at
+24 fps and writes the computed composition of each shot. No video file is written.
+
+## Object occlusion reporting
+
+`SpatialDirector Render` has an `OBJECT OCCLUSION` switch, OFF by default.
+
+- OFF reports every interior object whose projected bounds intersect the camera frame, at every frame, with
+  its ID, full name, description, projected screen bounds, screen region, camera depth and spatial relations.
+  Occlusion by objects or characters does not remove it. Occlusion status, visible-pixel counts, percentages
+  and occluder lists are not written for interior objects.
+- ON keeps the same field-of-view set and adds the existing occlusion information: `visible`, `partly_occluded`,
+  `fully_occluded`, visible/projected pixels, `occluders`, sampled reference visibility and visible-through
+  relations.
+
+Both modes describe only interior objects inside the field of view of the corresponding shot, not the whole
+scene. The set is recomputed as the camera, characters and shots move; an object that enters or leaves the
+camera field is reported as an entry or exit change. Characters keep their strict rendered visibility and
+occlusion reports in both modes.
+
+The `[SCENE JSON]` section inside `COMPILER_INPUT` is a filtered copy: `geometry.objects` keeps the objects
+that enter the field of view in at least one shot of the take. The internal metric scene, `SCENE_JSON` and the
+rendering inputs stay complete. Per-frame object membership is reported in `[SCENE PROJECTION JSON]`,
+`[RENDERED SHOT COMPOSITION]`, `[SHOT COMPOSITION DESCRIPTION]` and `[SPATIAL_TEXT]`.
+
+The switch changes only the object sections of `COMPILER_INPUT` (and the `SPATIAL_TEXT` section it contains).
+PREVIS frames, ID buffers, Debug Map, geometry, navigation and camera placement are not affected. The switch
+is part of the compiled-text cache key, while the analysis and PREVIS frames come from a shared base cache, so
+toggling the switch reuses the rendered images and recomputes only the object descriptions.
+
+## Character actions and movement
+
+The optional top-level `character_actions` array in `[CAMERA JSON]` turns and moves the existing mannequins
+inside the take. Four actions are supported:
+
+```json
+"character_actions": [
+  {"char_id": "tair", "action": "turn", "angle_deg": 270, "start_s": 0, "end_s": 1.2},
+  {"char_id": "chara", "action": "face_target", "target_id": "tair", "start_s": 1.5, "end_s": 2.2},
+  {"char_id": "niza", "action": "move_to", "position_m": [1.04, 1.2], "start_s": 2, "end_s": 5},
+  {"char_id": "irma", "action": "approach", "target_id": "niza", "distance_m": 0.9, "start_s": 5, "end_s": 7}
+]
+```
+
+`move_to` takes a horizontal goal `[x, z]` in metres; a three-value `[x, y, z]` is accepted and `y` is ignored.
+`approach` stops on the line from the target through the character's current position at `distance_m` metres.
+Times are absolute seconds inside the take, and intervals of one character cannot overlap. Full field rules are
+in `CHARACTER_ACTIONS.md`.
+
+Movement reuses the A* search in `navigation.py` on a 0.10 m grid with a 0.05 m safety gap. Obstacles include
+walls, furniture and equipment whose vertical range overlaps the mannequin. Other characters are obstacles for
+the periods when their movement overlaps; a character planned later avoids the earlier character's swept
+corridor, so simultaneous moves cannot cross. The route is checked continuously between every pair of waypoints,
+not only at rendered frames.
+
+The character walks with an acceleration/deceleration profile and a peak speed of 1.6 m/s and 2.0 m/s^2. If the
+interval is too short for the route, the character covers only what fits at that speed and the action is reported
+as `shortened`; it is never sped up unnaturally. When the goal is inside geometry or behind a wall, the nearest
+reachable point is used and reported as `adjusted`. If no route exists at all, the character holds its previous
+position and the action is reported as `blocked`. A start already inside the 0.05 m safety margin uses the actual
+mannequin clearance for that route and reports `clearance_gap_m: 0`.
+
+During a move the body turns toward the path direction at up to 240 deg/s. A later `turn` or `face_target` action
+can rotate it again at the destination. A blocked move keeps the previous orientation.
+
+The camera reads the same timeline as the renderer. A fixed camera keeps its pose while characters pass it; a
+`subject_relative` camera re-derives its pose from the subject's actual position and orientation at every frame;
+an `ots` shot keeps the solved shoulder side and re-solves when the foreground or target moves, falling back to
+the solved static placement when no safe follow exists. Camera paths are checked against moving characters at
+their actual poses, and a camera that would intersect a character is never accepted.
+
+`[RENDERED CHARACTER MOTION JSON]` in `COMPILER_INPUT`, the previs frames, the ID buffers, the visibility and
+orientation reports, the Debug Map and the caches all use the same per-frame state. Each action record carries
+its status, reason, planned path, covered distance, peak speed, sampled trajectory and final position and
+orientation. The Debug Map draws each character's trajectory and its actual position and facing at the current
+frame.
+
+Movement is spatial only: the previs moves the existing mannequins and does not animate a skeleton, head, gaze
+or expression.
+
+## Previs optics
+
+The final 640x360 projection expands the tangent of the authored half-FOV by `FOV_TANGENT_SCALE` (1.15)
+and applies a radial barrel coefficient `BARREL_DISTORTION` (0.03), both defined in `projection.py`.
+The output-to-source mapping is `source_ndc = output_ndc * (1 + k * output_radius_squared)`.
+An overscan buffer supplies the peripheral pixels; colour, depth and object IDs use the same nearest-neighbour
+sampling. Screen projections and visibility reports use the same optical mapping. Camera keyframes retain their
+pre-calibration FOV and placement; `RENDERED EDIT JSON` records the calibration separately. The final projection is
+always 16:9, matching the fixed previs dimensions, even when the camera document specifies a different aspect;
+the specified aspect remains in use for camera placement.
 
 ## Over-the-shoulder camera
 
@@ -168,6 +257,10 @@ At 00:00.000:
 python -m unittest discover -s tests
 ```
 
-The suite covers the camera contract, projection, previs rendering, composition, DEBUG_DATA and the
-camera-relative orientation block. Five Lab-03 integration tests read the packet named by the
-`SPATIALDIRECTOR_TAKE_PACKET` environment variable and skip when that file is absent.
+The suite covers the camera contract, projection, previs rendering, composition, DEBUG_DATA, the
+camera-relative orientation block, character actions and navigation, and object occlusion reporting. Five
+Lab-03 integration tests read the packet named by the `SPATIALDIRECTOR_TAKE_PACKET` environment variable and
+skip when that file is absent.
+
+One acceptance test imports the node package, so it needs an interpreter where ComfyUI's `comfy_api` is
+importable, for example ComfyUI's bundled Python with the ComfyUI root on `sys.path`.
