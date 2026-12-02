@@ -82,7 +82,7 @@ def _character_line(summary):
 
 
 def _static_line(summary):
-    return (f"- {summary['entity'].label}: {_sequence(summary['regions'], REGION_ORDER)}, "
+    return (f"- {summary['entity'].label}: geometric projection {_sequence(summary['regions'], REGION_ORDER)}, "
             f"{_sequence(summary['bands'], BAND_ORDER)}, {_screen(summary['bbox'])}, "
             f"in frame in {summary['visible']}/{summary['frames']} frames")
 
@@ -97,7 +97,7 @@ def _relations(entity, characters):
         forward = dx * character.forward[0] + dz * character.forward[2]
         right = dx * character.right[0] + dz * character.right[2]
         position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
-        relations.append(f"{position} {_entity_text(character)} (character-local forward {forward:.2f} m, "
+        relations.append(f"centre {position} {_entity_text(character)} (character-local forward {forward:.2f} m, "
                          f"right {right:.2f} m; horizontal distance {math.hypot(dx, dz):.2f} m)")
     return relations
 

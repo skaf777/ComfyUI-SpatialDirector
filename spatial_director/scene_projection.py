@@ -121,9 +121,10 @@ def scene_projection(analysis, report_object_occlusion=True):
                     if projected and (report_object_occlusion or is_character):
                         visibility = _visibility(pose, actual_entity, current_entities, analysis["aspect"])
                         state["visibility"] = {"state": visibility["state"], "occluders": visibility["occluders"]}
-                    depth = _to_camera(pose, entity.center)[2]
+                    depth = _to_camera(pose, actual_entity.center)[2]
                     state["relative_to_characters"] = [
                         {"id": other.key, "name": other.name,
+                         "depth_relation_basis": "entity and character centres",
                          "depth_relation": ("in_front_of" if depth < other_depth - 1e-9 else
                                             "behind" if depth > other_depth + 1e-9 else "same_depth")}
                         for other in characters if other.key != entity.key

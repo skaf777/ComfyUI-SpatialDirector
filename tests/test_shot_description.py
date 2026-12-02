@@ -28,6 +28,12 @@ class ShotDescription(unittest.TestCase):
         values,through,relations=_shot_state(a['frames'][0],a['entities'],physical,mesh,
                                             [(marker_entity,_landmark_mesh(marker_entity))],_background(640,360))
         self.assertIn(('beyond','passage'),through)
+        off_values, off_through, off_relations = _shot_state(
+            a['frames'][0], a['entities'], physical, mesh,
+            [(marker_entity, _landmark_mesh(marker_entity))], _background(640, 360),
+            report_object_occlusion=False)
+        self.assertEqual(through, off_through)
+        self.assertEqual(relations, off_relations)
         self.assertNotIn(('front','passage'),through)
         self.assertNotIn(('off','passage'),through)
         self.assertIn(('front','in front of','p'),relations)

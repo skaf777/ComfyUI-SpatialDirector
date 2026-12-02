@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.4.0. Versions follow Semantic Versioning.
+Version 1.5.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -39,10 +39,12 @@ Restart ComfyUI.
 
 `SpatialDirector Render` has an `OBJECT OCCLUSION` switch, OFF by default.
 
-- OFF reports every interior object whose projected bounds intersect the camera frame, at every frame, with
-  its ID, full name, description, projected screen bounds, screen region, camera depth and spatial relations.
-  Occlusion by objects or characters does not remove it. Occlusion status, visible-pixel counts, percentages
-  and occluder lists are not written for interior objects.
+- OFF reports every interior object inside the camera field of view, at every frame, with its ID, full name,
+  description, screen bounds, screen region, camera depth and spatial relations. Screen bounds come from the
+  scene ID buffer, from the isolated render when no pixels are visible, and from the projected box when the
+  object cannot be resolved; the bounds label states which. Occlusion by objects or characters does not
+  remove it. Occlusion status, visible-pixel counts, percentages and occluder lists are not written for
+  interior objects.
 - ON keeps the same field-of-view set and adds the existing occlusion information: `visible`, `partly_occluded`,
   `fully_occluded`, visible/projected pixels, `occluders`, sampled reference visibility and visible-through
   relations.

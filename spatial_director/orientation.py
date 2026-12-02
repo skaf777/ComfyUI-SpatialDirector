@@ -261,7 +261,9 @@ def orientation_records(view, entities, timeline, report_object_occlusion=True):
             previous_camera = previous_body = None
             previous_links = {}
             for frame, (values, _, _) in zip(frames, timeline):
-                character_record = frame["entities"][character.key]
+                character_record = dict(frame["entities"][character.key])
+                if character.key in values and "bounds" in values[character.key]:
+                    character_record["bbox"] = values[character.key]["bounds"]
                 if character.key not in values:
                     previous_camera = previous_body = None
                     previous_links = {}
@@ -273,7 +275,9 @@ def orientation_records(view, entities, timeline, report_object_occlusion=True):
                                  if frame["entities"][entity.key]["state"] in ("visible", "occluded")
                                  and "bbox" in frame["entities"][entity.key]]
                 links = {entity.key: _link(actual, character_record, entity,
-                                           frame["entities"][entity.key])
+                                           {**frame["entities"][entity.key],
+                                            **({"bbox": values[entity.key]["bounds"]}
+                                               if entity.key in values and "bounds" in values[entity.key] else {})})
                          for entity in frame_targets}
                 if report_object_occlusion:
                     for entity in frame_targets:
@@ -390,12 +394,12 @@ def _character_phrase(link):
         parts.append("to the anatomical left of" if link["character_side"] == "left"
                      else "to the anatomical right of")
     phrase = " and ".join(parts) + " the character" if parts else "level with the character"
-    return (f"{phrase} (anatomical left {link['character_left_m']:.2f} m, forward "
+    return (f"object centre {phrase} (anatomical left {link['character_left_m']:.2f} m, forward "
             f"{link['character_forward_m']:.2f} m, {link['character_distance_m']:.2f} m away)")
 
 
 def _camera_phrase(state):
-    phrase = f"{state['camera_band']}, {state['camera_depth_m']:.2f} m in front of the camera"
+    phrase = f"{state['camera_band']}, centre {state['camera_depth_m']:.2f} m in front of the camera"
     if abs(state["camera_lateral_m"]) >= CAMERA_LATERAL_M:
         phrase += (f", {abs(state['camera_lateral_m']):.2f} m to the camera's "
                    f"{'right' if state['camera_lateral_m'] > 0 else 'left'}")

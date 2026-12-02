@@ -82,8 +82,9 @@ class RenderContext:
 
     def shot_state(self, frame):
         entities, physical, full, _ = self.geometry(frame)
+        composition = self.composition_state(frame)
         return _shot_state(frame, entities, physical, full, self.landmarks,
-                           self.background, self.buffers(frame), self.report_object_occlusion)
+                           self.background, self.buffers(frame), self.report_object_occlusion, composition)
 
 
 def run_description(steps, calculate):
@@ -136,7 +137,7 @@ def descriptions(analysis, context, report_object_occlusion=True):
                                    context.isolated_cache, context.report_object_occlusion)
         shot = _shot_state(frame, entities, physical, full,
                            context.landmarks, context.background, buffers,
-                           context.report_object_occlusion)
+                           context.report_object_occlusion, composition)
         return group, (composition, shot)
 
     frames = _requested_frames(analysis) if all(active) else ()

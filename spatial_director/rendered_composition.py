@@ -86,42 +86,40 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
     state = {}
     for index, entity in enumerate(physical):
         projection = project_entity(pose, entity, aspect)
-        if not report_object_occlusion and not entity.is_character:
-            if projection['state'] != 'visible':
-                state[entity.key] = {'status': projection['state']}
-                continue
-            state[entity.key] = {'status': 'in_frame',
-                                 'bounds': [round(x, 3) for x in projection['bbox']],
-                                 'bounds_type': 'projected',
-                                 'region': projection['region'],
-                                 'depth_m': round(projection['depth'], 3),
-                                 'band': projection['band']}
-            continue
         rendered = ids == index + 1
         count = int(rendered.sum())
         if projection['state'] != 'visible' and not count:
             state[entity.key] = {'status': projection['state']}
             continue
-        if isolated_cache is not None and not entity.is_character:
+        need_isolated = not count or report_object_occlusion or entity.is_character
+        if not need_isolated:
+            isolated = None
+        elif isolated_cache is not None and not entity.is_character:
             isolated = isolated_cache.get(
                 pose_key, (index, entity.key),
                 lambda: _id_buffer(pose, pieces[index], background) == index + 1)
         else:
             isolated = _id_buffer(pose, pieces[index], background) == index + 1
-        total = int(isolated.sum())
-        if not total:
-            state[entity.key] = {'status': 'projected_but_unresolved_at_render_resolution'}
-            continue
-        blocked = isolated & ~rendered
-        blockers = sorted({int(value) - 1 for value in np.unique(ids[blocked]) if value > 0})
-        status = 'fully_occluded' if not count else 'partly_occluded' if blocked.any() else 'visible'
-        info = {'status': status, 'visible_pixels': count, 'projected_pixels': total,
-                'occluders': [physical[i].key for i in blockers]}
-        if (blocked & (ids == 0)).any():
-            info['occluded_by_floor'] = True
-        bounds = _screen_bounds(rendered if count else isolated)
+        total = int(isolated.sum()) if isolated is not None else 0
+        blocked = isolated & ~rendered if isolated is not None else None
+        status = ('fully_occluded' if not count and total else
+                  'partly_occluded' if count and blocked is not None and blocked.any() else
+                  'visible' if count else 'projected_but_unresolved_at_render_resolution')
+        info = {'status': status if report_object_occlusion or entity.is_character else 'in_frame'}
+        if isolated is not None and (report_object_occlusion or entity.is_character):
+            blockers = sorted({int(value) - 1 for value in np.unique(ids[blocked]) if value > 0})
+            info.update(visible_pixels=count, projected_pixels=total,
+                        occluders=[physical[i].key for i in blockers])
+            if (blocked & (ids == 0)).any():
+                info['occluded_by_floor'] = True
+        if count or total:
+            bounds = _screen_bounds(rendered if count else isolated)
+            bounds_type = 'visible' if count else 'isolated'
+        else:
+            bounds = [round(max(0., min(1., x)), 3) for x in projection['bbox']]
+            bounds_type = 'approximate-projected'
         depth = _to_camera(pose, entity.center)[2]
-        info.update(bounds=bounds, bounds_type='visible' if count else 'projected',
+        info.update(bounds=bounds, bounds_type=bounds_type,
                     region=_region(bounds), depth_m=depth, band=_band(depth))
         if count:
             if entity.is_character:
@@ -196,9 +194,7 @@ def _format_state(entity, state):
 def _state_in_view(entity, state, report_object_occlusion):
     if entity.is_character or entity.kind in ('placeholder', 'opening'):
         return True
-    if report_object_occlusion:
-        return state.get('status') in ('visible', 'partly_occluded', 'fully_occluded') and 'bounds' in state
-    return state.get('status') == 'in_frame' and 'bounds' in state
+    return 'bounds' in state
 
 
 def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
@@ -210,9 +206,8 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
                   'Landmark visibility is sampled and does not represent a physical surface. '
                   'Values and changes are sampled at rendered frame times.')
     else:
-        method = ('Method: object occlusion is not evaluated. Every interior object whose projected bounds '
-                  'intersect the camera frame is reported with its projected screen bounds, screen region and '
-                  'camera depth, regardless of occlusion by objects or characters. Character visibility still '
+        method = ('Method: object occlusion statistics are suppressed. Screen bounds use the scene ID buffer, '
+                  'or the isolated render when no pixels are visible; unresolved projections are approximate. Character visibility '
                   'uses the 640x360 previs mesh, back-face culling and depth buffer. Depth order uses '
                   'camera-space centres, with equal depths ordered by ID, not semantic room labels. '
                   'Values and changes are sampled at rendered frame times.')

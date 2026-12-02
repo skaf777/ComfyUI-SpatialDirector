@@ -5,7 +5,7 @@ from collections import OrderedDict
 import numpy as np
 
 from .orientation import orientation_lines
-from .projection import CameraPose, _to_camera, project_entity
+from .projection import CameraPose, _to_camera, project_entity, _corners
 from .render import (WIDTH, HEIGHT, Mesh, _append_box, _render_buffers)
 from .rendered_composition import _quoted, _region, _screen_bounds, _time
 
@@ -39,9 +39,15 @@ def _details(entity):
 
 
 def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=None,
-                report_object_occlusion=True):
+                report_object_occlusion=True, composition=None):
     pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
     ids, depth = _buffers(pose, mesh, background) if buffers is None else buffers
+    if composition is None:
+        from .rendered_composition import _meshes, _frame_state
+        physical, full, pieces = _meshes(entities)
+        composition = _frame_state(frame, entities, physical, full, pieces, background,
+                                   WIDTH / HEIGHT, (ids, depth),
+                                   report_object_occlusion=report_object_occlusion)
     values = {}
     for index, entity in enumerate(physical):
         if entity.is_character:
@@ -51,15 +57,16 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
             bounds = _screen_bounds(mask)
             values[entity.key] = {'region': _region(bounds),
                                   'x': (bounds[0] + bounds[2]) / 2,
+                                  'bounds': bounds,
                                   'depth': _to_camera(pose, entity.center)[2]}
             continue
-        projection = project_entity(pose, entity, WIDTH / HEIGHT)
-        if projection['state'] != 'visible':
+        state = composition[entity.key]
+        if 'bounds' not in state:
             continue
-        bounds = projection['bbox']
-        info = {'region': projection['region'],
+        bounds = state['bounds']
+        info = {'region': state['region'],
                 'x': (bounds[0] + bounds[2]) / 2,
-                'depth': projection['depth']}
+                'bounds': bounds, 'depth': state['depth_m']}
         if report_object_occlusion:
             mask = ids == index + 1
             info['visibility'] = 'visible' if mask.any() else 'fully_occluded'
@@ -73,8 +80,6 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
         values[entity.key] = {'region': projection['region'],
                               'x': (bbox[0] + bbox[2]) / 2,
                               'depth': projection['depth']}
-        if not report_object_occlusion:
-            continue
         area, far_depth = _buffers(pose, shape, background, floor=False)
         behind = (area != 0) & (ids != 0) & (depth < far_depth - 1e-6)
         for label in np.unique(ids[behind]):
@@ -88,9 +93,13 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
             if character is entity:
                 continue
             item, person = values[entity.key], values[character.key]
-            difference = item['depth'] - person['depth']
-            if abs(difference) > 1e-9:
-                relations.add((entity.key, 'in front of' if difference < 0 else 'behind', character.key))
+            depths = [_to_camera(pose, corner)[2] for corner in _corners(entity)]
+            if max(depths) < person['depth'] - 1e-9:
+                relations.add((entity.key, 'in front of', character.key))
+            elif min(depths) > person['depth'] + 1e-9:
+                relations.add((entity.key, 'behind', character.key))
+            else:
+                relations.add((entity.key, 'spans the camera depth of', character.key))
             xdifference = item['x'] - person['x']
             if abs(xdifference) > 1e-9:
                 relations.add((entity.key, 'left of' if xdifference < 0 else 'right of', character.key))
@@ -163,7 +172,7 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True):
                     events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
             for key in sorted(values.keys() & previous_values.keys()):
                 if values[key]['region'] != previous_values[key]['region']:
-                    events.append(_label(by_id[key]) + ' moves to the ' + values[key]['region'] + ' of the frame.')
+                    events.append(_label(by_id[key]) + ' screen region changes to the ' + values[key]['region'] + ' of the frame.')
             for obj, landmark in sorted(through - previous_through):
                 events.append(_label(by_id[obj]) + ' becomes visible through the projected area of ' + _label(by_id[landmark]) + '.')
             for obj, landmark in sorted(previous_through - through):

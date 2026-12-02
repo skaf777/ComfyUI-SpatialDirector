@@ -48,7 +48,7 @@ class ObjectOcclusionReporting(unittest.TestCase):
         for name in ("Work table", "Microscope", "Side console"):
             line = object_line(composition, name)
             self.assertIn("in_frame", line)
-            self.assertIn("projected-bbox", line)
+            self.assertRegex(line, r"(visible|isolated|approximate-projected)-bbox")
             self.assertIn("camera-depth", line)
             self.assertNotIn("fully_occluded", line)
             self.assertNotIn("partly_occluded", line)
@@ -69,6 +69,70 @@ class ObjectOcclusionReporting(unittest.TestCase):
         self.assertIn("Work table:", spatial)
         self.assertNotIn("sampled visibility of reference bounds", spatial)
         self.assertNotIn("occluders:", spatial)
+
+    def test_shared_bounds_and_relations_in_both_modes(self):
+        from spatial_director.render_context import RenderContext
+        analysis, _ = self.build(duration=0.25)
+        frame = analysis["frames"][0]
+        results = []
+        for flag in (False, True):
+            context = RenderContext(analysis, workers=1)
+            context.report_object_occlusion = flag
+            composition = context.composition_state(frame)
+            values, through, relations = context.shot_state(frame)
+            results.append((composition, values, through, relations))
+        off, on = results
+        self.assertEqual(set(off[1]), set(on[1]))
+        self.assertEqual(off[2:], on[2:])
+        for key in off[1]:
+            self.assertEqual(off[1][key]["region"], on[1][key]["region"])
+            self.assertEqual(off[1][key]["x"], on[1][key]["x"])
+            if "bounds" in off[1][key]:
+                self.assertEqual(off[1][key]["bounds"], on[1][key]["bounds"])
+                self.assertTrue(all(0 <= n <= 1 for n in off[1][key]["bounds"]))
+        self.assertEqual(off[0]["micro"]["bounds"], on[0]["micro"]["bounds"])
+        self.assertEqual(off[0]["micro"]["bounds_type"], "isolated")
+
+    def test_moving_character_reveals_stationary_object(self):
+        from spatial_director.render_context import RenderContext
+        doc = scene(objects=[box("micro", "Microscope", (0, 1, 0), (0.25, 0.25, 0.25))],
+                    characters=[character("blocker", "Blocker", (0, 0, -1.5),
+                                          size=(1.2, 1.9, 0.5))])
+        camera = camera_doc([shot("s", 0, 2, static_camera((0, 1.5, -5), (0, 1.1, 0), 45))], 2)
+        camera["character_actions"] = [dict(char_id="blocker", action="move_to",
+                                             position_m=[2, -1.5], start_s=0, end_s=2)]
+        analysis, prompt = analyze(doc, camera, 2)
+        frames = [analysis["frames"][0], analysis["frames"][-1]]
+        context = RenderContext(analysis, workers=1)
+        states = [context.composition_state(frame)["micro"] for frame in frames]
+        self.assertEqual(states[0]["status"], "fully_occluded")
+        self.assertGreater(states[1]["visible_pixels"], 0)
+        self.assertEqual(states[0]["bounds_type"], "isolated")
+        self.assertEqual(states[1]["bounds_type"], "visible")
+        centers = [next(e.center for e in f["scene_entities"] if e.key == "micro") for f in frames]
+        self.assertEqual(centers[0], centers[1])
+        for flag in (False, True):
+            text = section(self.compile(analysis, prompt, flag), "SHOT COMPOSITION DESCRIPTION")
+            self.assertNotIn('"Microscope" ["micro"] enters the frame', text)
+            self.assertNotIn('"Microscope" ["micro"] moves to', text)
+
+    def test_large_table_depth_and_landmark_relation(self):
+        from spatial_director.render_context import RenderContext
+        doc = scene(objects=[box("table", "Long table", (0, 0.1, 0), (3, 0.8, 4)),
+                             box("beyond", "Beyond", (0, 0, 4), (0.5, 1, 0.5))],
+                    characters=[character("person", "Person", (0, 0, -0.5))],
+                    openings=[box("door", "Passage", (0, 0, 2), (3, 3, 0.2))])
+        camera = camera_doc([shot("s", 0, 0.25, static_camera((0, 1.5, -4), (0, 1, 1), 50))], 0.25)
+        analysis, _ = analyze(doc, camera, 0.25)
+        frame = analysis["frames"][0]
+        results = []
+        for flag in (False, True):
+            context = RenderContext(analysis, workers=1)
+            context.report_object_occlusion = flag
+            results.append(context.shot_state(frame))
+        self.assertEqual(results[0][1:], results[1][1:])
+        self.assertIn(("table", "spans the camera depth of", "person"), results[0][2])
+        self.assertNotIn(("table", "behind", "person"), results[0][2])
 
     def test_on_adds_the_existing_occlusion_information(self):
         analysis, prompt = self.build()
