@@ -6,6 +6,12 @@ from spatial_director.orientation import (BODY_DIRECTIONS, SIDES, VIEW_TYPES, ob
                                           orientation_lines, orientation_records, signed_view_angle)
 from spatial_director.projection import CameraPose, face_landmarks, project_point
 from spatial_director.shot_description import shot_composition_description
+from spatial_director.render_context import RenderContext
+
+def timeline(analysis):
+    context = RenderContext(analysis)
+    return [context.shot_state(frame) for frame in analysis["shots"][0]["frames"]]
+
 
 
 def block(text):
@@ -21,7 +27,7 @@ class CameraRelativeOrientation(unittest.TestCase):
             return analyze(doc, cam, duration)[0]
 
     def entries(self, analysis, index=0):
-        return orientation_records(analysis['shots'][0], analysis['entities'])[index]['entries']
+        return orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis))[index]['entries']
 
     def test_mirrored_cameras_flip_side_and_screen_direction(self):
         doc = scene(characters=[character('irma', 'Irma', (0, 0, 4))])
@@ -63,7 +69,7 @@ class CameraRelativeOrientation(unittest.TestCase):
                     characters=[character('irma', 'Irma', (0, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (3, 1.4, 4), (0, 1.4, 4), 60)])
         text = block(shot_composition_description(analysis))
-        self.assertEqual(text.count('At '), 2)
+        self.assertEqual(text.count('At '), 3)
         self.assertEqual(text.count('- Camera views'), 1)
         self.assertEqual(text.count('- "Desk"'), 2)
         self.assertIn('(visible in 3/3 frames):', text)
@@ -92,7 +98,7 @@ class CameraRelativeOrientation(unittest.TestCase):
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 7), (0, 1.4, 4), 34)])
         links = self.entries(analysis)[0]['links']
         objects = {record['entity'].key: record['entries'][0]['state']
-                   for record in object_records(analysis['shots'][0], analysis['entities'])}
+                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
         self.assertEqual(objects['out']['visibility'], 'outside')
         self.assertEqual(objects['out']['exit_direction'], 'lower-right')
         self.assertEqual(objects['back']['visibility'], 'behind')
@@ -178,7 +184,7 @@ class CameraRelativeOrientation(unittest.TestCase):
                     characters=[character('a', 'A', (-1, 0, 4)), character('b', 'B', (1, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 8), (0, 1.4, 4), 60)])
         records = {record['entity'].key: record
-                   for record in orientation_records(analysis['shots'][0], analysis['entities'])}
+                   for record in orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
         self.assertGreater(records['a']['visible_frames'], 0)
         self.assertGreater(records['b']['visible_frames'], 0)
         self.assertIn('desk', records['a']['entries'][0]['links'])
@@ -194,7 +200,7 @@ class CameraRelativeOrientation(unittest.TestCase):
                                 character('chara', 'Chara', (1.6, 0, 4.3))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.5, 7), (-0.5, 1.5, 4), 40)])
         records = {record['entity'].key: record
-                   for record in orientation_records(analysis['shots'][0], analysis['entities'])}
+                   for record in orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
         self.assertEqual(records['chara']['visible_frames'], 0)
         self.assertEqual(records['chara']['entries'], [])
         self.assertGreater(records['irma']['visible_frames'], 0)
@@ -211,7 +217,7 @@ class CameraRelativeOrientation(unittest.TestCase):
                                 character('niza', 'Niza', (1.5, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.5, 8), (-6, 1.5, 4), 45),
                                       keyframe(.5, (0, 1.5, 8), (6, 1.5, 4), 45)], .5)
-        niza = next(record for record in orientation_records(analysis['shots'][0], analysis['entities'])
+        niza = next(record for record in orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis))
                     if record['entity'].key == 'niza')
         self.assertGreater(niza['visible_frames'], 0)
         self.assertLess(niza['visible_frames'], niza['frames'])
@@ -226,7 +232,7 @@ class CameraRelativeOrientation(unittest.TestCase):
                     characters=[character('irma', 'Irma', (0, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 7), (0, 1.4, 4), 34)])
         objects = {record['entity'].key: record['entries'][0]['state']
-                   for record in object_records(analysis['shots'][0], analysis['entities'])}
+                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
         self.assertEqual(objects['edge']['visibility'], 'visible')
         self.assertIn('left', objects['edge']['clipped_edges'])
         self.assertEqual(objects['out']['visibility'], 'outside')
@@ -240,6 +246,71 @@ class CameraRelativeOrientation(unittest.TestCase):
         outside = next(line for line in text.splitlines()
                        if '"Outside"' in line and 'outside the frame' in line)
         self.assertIn('toward the lower-right', outside)
+
+    def test_id_buffer_overrides_projected_character_visibility(self):
+        doc = scene(objects=[box('wall', 'Wall', (0, 0, 2), (1, 3, .3))],
+                    characters=[character('p', 'Person', (0, 0, 4))])
+        analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
+        states = timeline(analysis)
+        self.assertNotIn('p', states[0][0])  # fully covered in the rendered ID buffer
+        for frame in analysis['frames']:
+            frame['entities']['p']['visible'] = True  # projection reports an in-frame character
+        record = orientation_records(analysis['shots'][0], analysis['entities'], states)[0]
+        self.assertEqual(record['visible_frames'], 0)
+        self.assertEqual(record['entries'], [])
+        text = shot_composition_description(analysis)
+        self.assertIn('visible characters: 0 (none)', text)
+        self.assertIn('"Person" ["p"]: not visible in the shot', text)
+        self.assertNotIn('"Person" ["p"] is visible', text)
+
+    def test_partial_occlusion_is_visible_and_hidden_object_keeps_relation(self):
+        doc = scene(objects=[box('wall', 'Wall', (.5, 0, 2), (1, 3, .3)),
+                             box('hidden', 'Hidden', (.8, 0, 4.5), (.2, .5, .2)),
+                             box('back', 'Behind', (0, 0, -2), (1, 1, 1))],
+                    characters=[character('p', 'Person', (0, 0, 4))])
+        analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
+        states = timeline(analysis)
+        self.assertIn('p', states[0][0])
+        self.assertNotIn('hidden', states[0][0])
+        self.assertNotIn('back', states[0][0])
+        text = shot_composition_description(analysis)
+        self.assertIn('visible characters: 1 ("Person" ["p"])', text)
+        self.assertIn('"Hidden" ["hidden"]: not visible', text)
+        self.assertIn('"Behind" ["back"]: not visible', text)
+        self.assertIn('"Hidden" ["hidden"]: ', text)
+        self.assertIn('(not visible; projected position)', text)
+
+    def test_visibility_events_and_counts_follow_timeline(self):
+        doc = scene(characters=[character('p', 'Person', (0, 0, 4))])
+        analysis = self.analyze(doc, [keyframe(0, (0, 1.5, 8), (-6, 1.5, 4), 45),
+                                      keyframe(.25, (0, 1.5, 8), (0, 1.5, 4), 45),
+                                      keyframe(.5, (0, 1.5, 8), (6, 1.5, 4), 45)], .5)
+        states = timeline(analysis)
+        flags = ['p' in values for values, _, _ in states]
+        self.assertFalse(flags[0])
+        self.assertTrue(any(flags))
+        self.assertFalse(flags[-1])
+        record = orientation_records(analysis['shots'][0], analysis['entities'], states)[0]
+        self.assertEqual(record['visible_frames'], sum(flags))
+        text = shot_composition_description(analysis)
+        self.assertIn(f"visible in {sum(flags)}/{len(flags)} frames", text)
+        for i in range(1, len(flags)):
+            if flags[i] != flags[i - 1]:
+                from spatial_director.rendered_composition import _time
+                moment = 'At ' + _time(analysis['frames'][i]['time_s']) + ':'
+                self.assertGreaterEqual(text.count(moment), 2)
+                self.assertIn('becomes visible' if flags[i] else 'is no longer visible', text)
+
+    def test_opening_remains_projected_spatial_landmark(self):
+        doc = scene(objects=[box('wall', 'Wall', (0, 0, 1), (2, 3, .3))],
+                    characters=[character('p', 'Person', (1, 0, 3))])
+        doc['geometry']['placeholders'] = [box('door', 'Door', (0, 1, 3), (1, 2, .2),
+                                                primitive_type='placeholder')]
+        analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
+        self.assertIn('door', timeline(analysis)[0][0])
+        text = shot_composition_description(analysis)
+        self.assertIn('"Door" ["door"] is an in-frame spatial landmark', text)
+        self.assertIn('"Door" ["door"]: in-frame spatial landmark', text)
 
     def test_absent_character_has_no_orientation(self):
         doc = scene(characters=[character('irma', 'Irma', (0, 0, 4), present=False)])
@@ -273,8 +344,8 @@ class OrientationText(unittest.TestCase):
         with patch('spatial_director.projection._prepare_metric',
                    side_effect=lambda shot, *args: (shot.keyframes, 'ok', None)):
             analysis, _ = analyze(doc, cam, .125)
-        self.assertEqual(orientation_lines(analysis['shots'][0], analysis['entities']),
-                         orientation_lines(analysis['shots'][0], analysis['entities']))
+        self.assertEqual(orientation_lines(analysis['shots'][0], analysis['entities'], timeline(analysis)),
+                         orientation_lines(analysis['shots'][0], analysis['entities'], timeline(analysis)))
 
 
 if __name__ == '__main__':

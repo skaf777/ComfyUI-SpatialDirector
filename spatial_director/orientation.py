@@ -202,7 +202,7 @@ def screen_sector(screen):
 
 
 def _link_signature(link):
-    return (screen_sector(link["screen"]), link["character_depth"], link["character_side"],
+    return (link.get("not_visible", False), screen_sector(link["screen"]), link["character_depth"], link["character_side"],
             round(link["character_distance_m"] / DEPTH_STEP_M))
 
 
@@ -231,7 +231,7 @@ def _pose(frame, cache):
     return cache[key]
 
 
-def orientation_records(view, entities):
+def orientation_records(view, entities, timeline):
     """Per present character: orientation and links to every object at the first visible frame, then every change.
 
     Orientation and links are reported only while the character is visible in the shot, using the visibility
@@ -244,20 +244,25 @@ def orientation_records(view, entities):
     cache = {}
     records = []
     for character in characters:
-        seen = sum(1 for frame in frames if frame["entities"][character.key]["visible"])
+        seen = sum(character.key in values for values, _, _ in timeline)
         entries = []
         if seen:
             previous_camera = previous_body = None
             previous_links = {}
-            for frame in frames:
+            for frame, (values, _, _) in zip(frames, timeline):
                 character_record = frame["entities"][character.key]
-                if not character_record["visible"]:
+                if character.key not in values:
+                    previous_camera = previous_body = None
+                    previous_links = {}
                     continue
                 pose = _pose(frame, cache)
                 orientation = _orientation(pose, character)
                 links = {entity.key: _link(character, character_record, entity,
                                            frame["entities"][entity.key])
                          for entity in targets}
+                for entity in targets:
+                    if entity.kind not in ("opening", "placeholder") and entity.key not in values:
+                        links[entity.key]["not_visible"] = True
                 camera_signature = _camera_signature(orientation)
                 body_signature = _body_signature(orientation)
                 changed_links = [key for key, link in links.items()
@@ -274,7 +279,7 @@ def orientation_records(view, entities):
     return records
 
 
-def object_records(view, entities):
+def object_records(view, entities, timeline):
     """Per non-character entity: visibility and camera placement at the first frame, then every change."""
     frames = view["frames"]
     cache = {}
@@ -284,9 +289,14 @@ def object_records(view, entities):
             continue
         entries = []
         previous = None
-        for frame in frames:
+        for frame, (values, _, _) in zip(frames, timeline):
             pose = _pose(frame, cache)
             state = _object_state(pose, entity, frame["entities"][entity.key])
+            if entity.kind not in ("opening", "placeholder"):
+                if entity.key in values:
+                    state["visibility"] = "visible"
+                elif state["visibility"] in ("visible", "occluded"):
+                    state["visibility"] = "occluded"
             signature = _object_signature(state)
             if previous is None or signature != previous:
                 entries.append({"frame": frame, "state": state})
@@ -377,7 +387,9 @@ def _object_line(entity, state):
         return f"{_label(entity)}: not visible, {abs(state['camera_depth_m']):.2f} m behind the camera."
     if visibility == "near_clip":
         return f"{_label(entity)}: not visible, at the near clip."
-    text = "in frame"
+    if visibility == "occluded":
+        return f"{_label(entity)}: not visible; projected in frame; {_camera_phrase(state)}."
+    text = "in-frame spatial landmark" if entity.kind in ("opening", "placeholder") else "in frame"
     if visibility == "outside":
         text = "outside the frame"
         if state["exit_direction"]:
@@ -388,19 +400,26 @@ def _object_line(entity, state):
 
 
 def _link_line(entity, link):
-    return (f"{_label(entity)}: {_screen_phrase('the character', link)}; "
+    visibility = " (not visible; projected position)" if link.get("not_visible") and link["screen"] is not None else ""
+    return (f"{_label(entity)}: {_screen_phrase('the character', link)}{visibility}; "
             f"{_character_phrase(link)}.")
 
 
-def orientation_lines(view, entities):
+def orientation_lines(view, entities, timeline):
     """The compact CAMERA-RELATIVE ORIENTATION block of one shot."""
     if not view["evaluated"] or not view["frames"] or view["frames"][0]["position"] is None:
         return []
     lines = ["CAMERA-RELATIVE ORIENTATION:", METHOD]
-    records = orientation_records(view, entities)
+    records = orientation_records(view, entities, timeline)
     if not records:
         lines.append("No present character in SCENE_JSON.")
-        return lines
+    previous_visible = None
+    for frame, (values, _, _) in zip(view["frames"], timeline):
+        visible = tuple(record["entity"] for record in records if record["entity"].key in values)
+        if visible != previous_visible:
+            names = ", ".join(_label(entity) for entity in visible) if visible else "none"
+            lines.append(f"At {_time(frame['time_s'])}: visible characters: {len(visible)} ({names}).")
+            previous_visible = visible
     by_key = {entity.key: entity for entity in entities}
     for record in records:
         character = record["entity"]
@@ -418,7 +437,7 @@ def orientation_lines(view, entities):
             for key in entry["links_changed"]:
                 lines.append("- " + _link_line(by_key[key], entry["links"][key]))
     changes = {}
-    for record in object_records(view, entities):
+    for record in object_records(view, entities, timeline):
         for entry in record["entries"]:
             changes.setdefault(entry["frame"]["time_s"], {})[record["entity"].key] = (record["entity"],
                                                                                      entry["state"])

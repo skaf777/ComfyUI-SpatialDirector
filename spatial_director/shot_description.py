@@ -156,7 +156,7 @@ def _shot_composition_description_steps(analysis):
                 lines.extend('- ' + event for event in events)
             previous_values, previous_through, previous_relations = values, through, relations
         lines.append('')
-        lines.extend(orientation_lines(view, entities))
+        lines.extend(orientation_lines(view, entities, timeline))
         lines.append('')
     return '\n'.join(lines).rstrip()
 
