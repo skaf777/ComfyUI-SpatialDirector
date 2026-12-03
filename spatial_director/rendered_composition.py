@@ -88,8 +88,11 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         projection = project_entity(pose, entity, aspect)
         rendered = ids == index + 1
         count = int(rendered.sum())
+        yaw = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360 if entity.is_character else None
         if projection['state'] != 'visible' and not count:
             state[entity.key] = {'status': projection['state']}
+            if entity.is_character:
+                state[entity.key]['world_facing'] = yaw
             continue
         need_isolated = not count or report_object_occlusion or entity.is_character
         if not need_isolated:
@@ -105,7 +108,10 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         status = ('fully_occluded' if not count and total else
                   'partly_occluded' if count and blocked is not None and blocked.any() else
                   'visible' if count else 'projected_but_unresolved_at_render_resolution')
-        info = {'status': status if report_object_occlusion or entity.is_character else 'in_frame'}
+        info = {'status': status if report_object_occlusion or entity.is_character else 'in_frame',
+                'raster_visible': bool(count)}
+        if entity.is_character:
+            info['world_facing'] = yaw
         if isolated is not None and (report_object_occlusion or entity.is_character):
             blockers = sorted({int(value) - 1 for value in np.unique(ids[blocked]) if value > 0})
             info.update(visible_pixels=count, projected_pixels=total,
@@ -151,6 +157,7 @@ def _signature(value):
             value.get('occluded_by_floor', False),
             tuple(round(x * 10) for x in value.get('bounds', ())),
             round(value.get('depth_m', 0) * 2),
+            round(value.get('world_facing', 0), 1),
             round(value.get('view_angle_deg', 0) / 15),
             round(value.get('visible_pixels', 0) / max(value.get('projected_pixels', 1), 1) * 10))
 
@@ -175,7 +182,7 @@ def _format_state(entity, state):
         label += (f'; screen={state["region"]} {state.get("bounds_type", "projected")}-bbox={state["bounds"]}; '
                   f'camera-depth={state["depth_m"]:.2f}m ({state["band"]})')
     if entity.is_character:
-        yaw = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360
+        yaw = state['world_facing']
         label += f'; world-facing={yaw:.1f}deg'
         if 'visible_height_fraction' in state:
             label += (f'; view-angle={state["view_angle_deg"]:.1f}deg '
@@ -191,13 +198,15 @@ def _format_state(entity, state):
     return label
 
 
-def _state_in_view(entity, state, report_object_occlusion):
+def _state_in_view(entity, state, report_object_occlusion, strict_visibility=False):
     if entity.is_character or entity.kind in ('placeholder', 'opening'):
         return True
+    if strict_visibility:
+        return state.get('raster_visible', False)
     return 'bounds' in state
 
 
-def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
+def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     entities = analysis['entities']
     if report_object_occlusion:
         method = ('Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; '
@@ -211,6 +220,8 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
                   'uses the 640x360 previs mesh, back-face culling and depth buffer. Depth order uses '
                   'camera-space centres, with equal depths ordered by ID, not semantic room labels. '
                   'Values and changes are sampled at rendered frame times.')
+    if strict_visibility:
+        method += ' Strict visibility selects objects with pixels in the scene ID buffer.'
     lines = [method]
     ids = [e.key for e in entities]
     if len(set(ids)) != len(ids):
@@ -260,22 +271,28 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
             elif entity.is_character:
                 group = 'CHARACTERS' if state['status'] in ('visible', 'partly_occluded') else 'NOT VISIBLE'
             else:
-                if not _state_in_view(entity, state, report_object_occlusion):
-                    continue
-                group = state['band'].upper()
-            groups[group].append('- ' + _format_state(entity, state))
+                if not _state_in_view(entity, state, report_object_occlusion, strict_visibility):
+                    if not full_spatial_context and 'bounds' not in state:
+                        continue
+                    group = 'NOT VISIBLE'
+                else:
+                    group = state['band'].upper()
+            display_state = state
+            if strict_visibility and group == 'NOT VISIBLE' and 'bounds' in state and not report_object_occlusion:
+                display_state = {**state, 'status': 'not_visible'}
+            groups[group].append('- ' + _format_state(entity, display_state))
         for group, items in groups.items():
             lines.append(group + ':')
             lines.extend(items or ['- none'])
         ordered = sorted(((value['depth_m'], key) for key, value in initial.items()
-                          if _state_in_view(by_key[key], value, report_object_occlusion)
+                          if _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)
                           and 'depth_m' in value))
         lines.append('DEPTH ORDER (nearest to farthest, centre depth): ' +
                      (' -> '.join(_quoted(key) for _, key in ordered) if ordered else 'unknown'))
         lines.append('COMPOSITION CHANGES:')
         changes = []
         previous = {key: _signature(value) for key, value in initial.items()}
-        previous_view = {entity.key: _state_in_view(entity, initial[entity.key], report_object_occlusion)
+        previous_view = {entity.key: _state_in_view(entity, initial[entity.key], report_object_occlusion, strict_visibility)
                          for entity in entities}
         last_order = tuple(key for _, key in ordered)
         for frame, states in zip(frames[1:], timeline[1:]):
@@ -283,7 +300,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
                 key = entity.key
                 value = states[key]
                 signature = _signature(value)
-                in_view = _state_in_view(entity, value, report_object_occlusion)
+                in_view = _state_in_view(entity, value, report_object_occlusion, strict_visibility)
                 if entity.is_character or entity.kind in ('placeholder', 'opening'):
                     if signature != previous[key]:
                         changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
@@ -292,8 +309,12 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
                                    + _format_state(entity, value))
                 elif not in_view and previous_view[key]:
-                    changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                   + _quoted(entity.name) + f' [id={_quoted(key)}] leaves the camera field of view.')
+                    prefix = f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
+                    if strict_visibility and report_object_occlusion and 'bounds' in value:
+                        changes.append(prefix + _format_state(entity, value))
+                    else:
+                        changes.append(prefix + _quoted(entity.name) + f' [id={_quoted(key)}] ' +
+                                       ('is no longer visible.' if strict_visibility else 'leaves the camera field of view.'))
                 elif in_view and signature != previous[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
                                    + _format_state(entity, value))
@@ -302,7 +323,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
             order = tuple(key for _, key in sorted(
                 (value['depth_m'], key) for key, value in states.items()
                 if 'depth_m' in value
-                and _state_in_view(by_key[key], value, report_object_occlusion)))
+                and _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)))
             if order != last_order:
                 changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '+
                                'centre depth order: ' + (' -> '.join(_quoted(key) for key in order) if order else 'unknown'))
@@ -311,9 +332,9 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True):
     return '\n'.join(lines)
 
 
-def rendered_shot_composition(analysis, context=None, report_object_occlusion=True):
+def rendered_shot_composition(analysis, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     from .render_context import RenderContext, run_description
     context = context or RenderContext(analysis)
     context.report_object_occlusion = report_object_occlusion
-    return run_description(_rendered_shot_composition_steps(analysis, report_object_occlusion),
+    return run_description(_rendered_shot_composition_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility),
                            context.composition_state)

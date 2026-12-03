@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.6.0. Versions follow Semantic Versioning.
+Version 1.7.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -35,34 +35,22 @@ Restart ComfyUI.
 `DURATION` from the packet node. It applies the optional `character_actions` timeline, projects the scene at
 24 fps and writes the computed composition of each shot. No video file is written.
 
-## Object occlusion reporting
+## Spatial context and visibility reporting
 
-`SpatialDirector Render` has an `OBJECT OCCLUSION` switch, OFF by default.
+`SpatialDirector Render` has three independent switches:
 
-- OFF reports every interior object inside the camera field of view, at every frame, with its ID, full name,
-  description, screen bounds, screen region, camera depth and spatial relations. Screen bounds come from the
-  scene ID buffer, from the isolated render when no pixels are visible, and from the projected box when the
-  object cannot be resolved; the bounds label states which. Occlusion by objects or characters does not
-  remove it. Occlusion status, visible-pixel counts, percentages and occluder lists are not written for
-  interior objects.
-- ON keeps the same field-of-view set and adds the existing occlusion information: `visible`, `partly_occluded`,
-  `fully_occluded`, visible/projected pixels, `occluders`, sampled reference visibility and visible-through
-  relations.
+- `FULL SPATIAL CONTEXT` (ON by default) includes the complete scene and spatial relationships, including
+  objects outside the frame. OFF filters the compiler scene to objects entering the field of view.
+- `OBJECT OCCLUSION` (OFF by default) adds occlusion states, visible and isolated pixel counts, occluder IDs
+  and sampled reference visibility when ON. OFF suppresses these object occlusion details.
+- `STRICT VISIBILITY` (ON by default) uses the scene ID buffer to select objects in the visible shot
+  composition and screen relationships. Objects with no visible pixels are grouped under `NOT VISIBLE`;
+  partially visible objects use their visible bounds. Physical relations remain in the spatial context.
+  OFF retains the field-of-view based composition, including fully occluded objects.
 
-Both modes describe only interior objects inside the field of view of the corresponding shot, not the whole
-scene. The set is recomputed as the camera, characters and shots move; an object that enters or leaves the
-camera field is reported as an entry or exit change. Characters keep their strict rendered visibility and
-occlusion reports in both modes.
-
-The `[SCENE JSON]` section inside `COMPILER_INPUT` is a filtered copy: `geometry.objects` keeps the objects
-that enter the field of view in at least one shot of the take. The internal metric scene, `SCENE_JSON` and the
-rendering inputs stay complete. Per-frame object membership is reported in `[SCENE PROJECTION JSON]`,
-`[RENDERED SHOT COMPOSITION]`, `[SHOT COMPOSITION DESCRIPTION]` and `[SPATIAL_TEXT]`.
-
-The switch changes only the object sections of `COMPILER_INPUT` (and the `SPATIAL_TEXT` section it contains).
-PREVIS frames, ID buffers, Debug Map, geometry, navigation and camera placement are not affected. The switch
-is part of the compiled-text cache key, while the analysis and PREVIS frames come from a shared base cache, so
-toggling the switch reuses the rendered images and recomputes only the object descriptions.
+Landmarks such as openings and placeholders are projected reference volumes, not physical surfaces. The
+switches do not change PREVIS frames, geometry, navigation or camera placement. Each is part of the text
+result cache key; analysis and PREVIS frames use a shared base cache.
 
 ## Character actions and movement
 

@@ -953,6 +953,13 @@ def prepare_camera(camera, scene, duration_s, motion=None):
             placement[shot.shot_id] = {"status": status, "note": note, "authored": shot.keyframes}
             if note:
                 notes.append(note)
+            if status == "corrected":
+                # The correction is a single translation of the entire authored track.
+                # Apply it to every original keyframe, including unsorted or duplicate times.
+                shift = _sub(keyframes[0].position_m, shot.keyframes[0].position_m)
+                for raw in shot.document["keyframes"]:
+                    for field in ("position_m", "look_at_m"):
+                        raw[field] = [raw[field][i] + shift[i] for i in range(3)]
             shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
                                     shot.subject, shot.document))
             continue
@@ -1009,6 +1016,17 @@ def prepare_camera(camera, scene, duration_s, motion=None):
                 subject_key.document["position_m"] = list(world.position_m)
                 subject_key.document["look_at_m"] = list(world.look_at_m)
                 subject_key.document["fov_y_deg"] = world.fov_y_deg
+        else:
+            # A following camera has world keyframes at frame times, not only at
+            # the authored relative keyframes. Preserve the subject-relative
+            # fields while exposing the actual track in the same keyframe array.
+            documented = []
+            for world in keyframes:
+                distance, angle, _ = _subject_keyframe_at(shot, world.time_s)
+                documented.append({"time_s": world.time_s, "distance_m": distance,
+                                   "vertical_angle_deg": angle, "fov_y_deg": world.fov_y_deg,
+                                   "position_m": list(world.position_m), "look_at_m": list(world.look_at_m)})
+            shot.document["keyframes"] = documented
         shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
                                 shot.subject, shot.document))
     return Camera(camera.document, camera.schema, camera.duration_s, camera.aspect, camera.aspect_text,

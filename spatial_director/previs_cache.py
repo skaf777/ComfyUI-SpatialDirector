@@ -9,7 +9,7 @@ previous frames instead of rendering the take again. One entry only: a new input
 import hashlib
 import threading
 
-VERSION = 3
+VERSION = 6
 
 
 class ResultCache:
@@ -21,7 +21,7 @@ class ResultCache:
         self._result = None
 
     @staticmethod
-    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False):
+    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True):
         digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
         for text in (storyboard_result, scene_json):
             digest.update((text or "").encode("utf-8", "surrogatepass"))
@@ -31,6 +31,10 @@ class ResultCache:
         digest.update(b"1" if report_object_occlusion else b"0")
         digest.update(b"\0contrast_previs=")
         digest.update(b"1" if contrast_previs else b"0")
+        digest.update(b"\0full_spatial_context=")
+        digest.update(b"1" if full_spatial_context else b"0")
+        digest.update(b"\0strict_visibility=")
+        digest.update(b"1" if strict_visibility else b"0")
         return digest.hexdigest()
 
     def get(self, key):

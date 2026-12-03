@@ -81,14 +81,11 @@ def rendered_edit(analysis):
     }
 
 
-def compiler_scene(analysis):
-    """The SCENE JSON copy for COMPILER_INPUT: objects in view in at least one shot.
-
-    The internal analysis scene stays complete. Only this copy drops objects that never
-    enter the camera field of view in the current take; per-frame membership remains in the
-    scene projection and shot composition sections.
-    """
+def compiler_scene(analysis, full_spatial_context=True):
+    """Return the complete scene, or a filtered copy when full context is disabled."""
     scene = analysis["scene"]
+    if full_spatial_context:
+        return scene
     geometry = scene.get("geometry")
     if not isinstance(geometry, dict) or not isinstance(geometry.get("objects"), list):
         return scene
@@ -112,15 +109,15 @@ def compiler_scene(analysis):
     return result
 
 
-def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True):
+def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     if spatial is None:
-        spatial = spatial_text(analysis, report_object_occlusion)
+        spatial = spatial_text(analysis, report_object_occlusion, full_spatial_context)
     document = json.dumps(rendered_edit(analysis), ensure_ascii=False, indent=2)
-    scene = json.dumps(compiler_scene(analysis), ensure_ascii=False, indent=2)
-    projection = json.dumps(scene_projection(analysis, report_object_occlusion),
+    scene = json.dumps(compiler_scene(analysis, full_spatial_context), ensure_ascii=False, indent=2)
+    projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
                             ensure_ascii=False, separators=(",", ":"))
     context = context or RenderContext(analysis)
-    composition, description = descriptions(analysis, context, report_object_occlusion)
+    composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility)
     motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, indent=2)
     motion_section = f"[RENDERED CHARACTER MOTION JSON]\n\n{motion}\n\n[/RENDERED CHARACTER MOTION JSON]\n\n" if analysis.get("character_motion") else ""
     return (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"

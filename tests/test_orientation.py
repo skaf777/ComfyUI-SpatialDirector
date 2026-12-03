@@ -100,14 +100,23 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertEqual(frame['entities']['out']['state'], 'outside')
         self.assertEqual(frame['entities']['back']['state'], 'behind')
         records = {record['entity'].key: record
-                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
+                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis), full_spatial_context=False)}
         self.assertEqual(records['out']['entries'], [])
         self.assertEqual(records['back']['entries'], [])
-        text = block(shot_composition_description(analysis))
+        text = block(shot_composition_description(analysis, full_spatial_context=False))
         self.assertNotIn('"Terminal"', text)
         self.assertNotIn('"Behind"', text)
         self.assertNotIn('"Terminal" ["out"]', text)
         self.assertNotIn('"Behind" ["back"]', text)
+        full = {record['entity'].key: record for record in
+                object_records(analysis['shots'][0], analysis['entities'], timeline(analysis),
+                               full_spatial_context=True)}
+        self.assertEqual(full['out']['entries'][0]['state']['visibility'], 'outside')
+        self.assertEqual(full['back']['entries'][0]['state']['visibility'], 'behind')
+        text = block(shot_composition_description(analysis, full_spatial_context=True))
+        self.assertIn('outside the frame', text)
+        self.assertIn('behind the camera', text)
+        self.assertIn('object centre', text)
 
     def test_character_axes_are_anatomical(self):
         doc = scene(objects=[box('side', 'Side', (0, 0, 2), (.3, 1, .3)),
@@ -229,16 +238,16 @@ class CameraRelativeOrientation(unittest.TestCase):
                     characters=[character('irma', 'Irma', (0, 0, 4))])
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 7), (0, 1.4, 4), 34)])
         records = {record['entity'].key: record
-                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis))}
+                   for record in object_records(analysis['shots'][0], analysis['entities'], timeline(analysis), full_spatial_context=False)}
         edge = records['edge']['entries'][0]['state']
         self.assertEqual(edge['visibility'], 'visible')
         self.assertIn('left', edge['clipped_edges'])
         self.assertEqual(records['out']['entries'], [])
         self.assertEqual(analysis['frames'][0]['entities']['out']['state'], 'outside')
         self.assertEqual(_exit_direction(analysis['frames'][0]['entities']['out']['bbox']), 'lower-right')
-        self.assertIsNotNone(self.entries(analysis)[0]['links']['edge']['screen'])
-        self.assertNotIn('out', self.entries(analysis)[0]['links'])
-        text = block(shot_composition_description(analysis))
+        self.assertIsNotNone(orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis), full_spatial_context=False)[0]['entries'][0]['links']['edge']['screen'])
+        self.assertNotIn('out', orientation_records(analysis['shots'][0], analysis['entities'], timeline(analysis), full_spatial_context=False)[0]['entries'][0]['links'])
+        text = block(shot_composition_description(analysis, full_spatial_context=False))
         edge_line = next(line for line in text.splitlines()
                          if '"Edge panel"' in line and ': in frame' in line)
         self.assertIn('in frame but cropped by the left and bottom edges', edge_line)
@@ -268,14 +277,13 @@ class CameraRelativeOrientation(unittest.TestCase):
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
         states = timeline(analysis)
         self.assertIn('p', states[0][0])
-        self.assertIn('hidden', states[0][0])
-        self.assertEqual(states[0][0]['hidden']['visibility'], 'fully_occluded')
+        self.assertNotIn('hidden', states[0][0])  # strict composition omits the fully hidden object
         self.assertNotIn('back', states[0][0])
         records = {record['entity'].key: record
-                   for record in object_records(analysis['shots'][0], analysis['entities'], states)}
+                   for record in object_records(analysis['shots'][0], analysis['entities'], states, full_spatial_context=False)}
         self.assertTrue(records['hidden']['entries'])
         self.assertEqual(records['back']['entries'], [])
-        text = shot_composition_description(analysis)
+        text = shot_composition_description(analysis, full_spatial_context=False)
         self.assertIn('visible characters: 1 ("Person" ["p"])', text)
         self.assertIn('"Hidden" ["hidden"]: not visible', text)
         self.assertNotIn('"Behind" ["back"]', text)

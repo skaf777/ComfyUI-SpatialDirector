@@ -119,7 +119,7 @@ def _append_cylinder(out, center, right, forward, half_x, half_y, half_z, color,
             colors.append(color)
 
 
-def _append_sphere(out, center, half, color, segments=16, rings=8):
+def _append_sphere(out, center, half, color, segments=16, rings=8, right=(1, 0, 0), forward=(0, 0, 1)):
     vertices, triangles, colors = out
     grid = []
     for ring in range(rings + 1):
@@ -127,9 +127,11 @@ def _append_sphere(out, center, half, color, segments=16, rings=8):
         row = []
         for step in range(segments):
             lon = 2 * math.pi * step / segments
-            row.append((center[0] + math.cos(lat) * math.cos(lon) * half[0],
+            local_x = math.cos(lat) * math.cos(lon) * half[0]
+            local_z = math.cos(lat) * math.sin(lon) * half[2]
+            row.append((center[0] + local_x * right[0] + local_z * forward[0],
                         center[1] + math.sin(lat) * half[1],
-                        center[2] + math.cos(lat) * math.sin(lon) * half[2]))
+                        center[2] + local_x * right[2] + local_z * forward[2]))
         grid.append(row)
     base = len(vertices)
     for row in grid:
@@ -234,7 +236,7 @@ def build_mesh(entities, with_ranges=False):
             _append_cylinder(out, entity.center, entity.right, entity.forward,
                              entity.half[0], entity.half[1], entity.half[2], color)
         elif entity.primitive == "sphere":
-            _append_sphere(out, entity.center, entity.half, color)
+            _append_sphere(out, entity.center, entity.half, color, right=entity.right, forward=entity.forward)
         else:
             _append_box(out, entity.center, entity.right, entity.forward, size, color)
         parts.extend([part_id] * (len(out[1]) - start))

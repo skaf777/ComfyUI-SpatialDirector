@@ -172,6 +172,8 @@ class Lab03Compiler(unittest.TestCase):
         analysis = analyze_scene(self.scene, parsed, 10)
         spatial = spatial_text(analysis)
         text = compiler_input(prompt, analysis, spatial)
+        scene_json = text.split("[SCENE JSON]", 1)[1].split("[/SCENE JSON]", 1)[0]
+        self.assertEqual(json.loads(scene_json), self.scene)
         parsed_prompt, document, parsed_spatial = parsed_compiler(text)
         self.assertEqual(parsed_prompt, self.prompt)
         self.assertEqual(parsed_spatial, spatial)

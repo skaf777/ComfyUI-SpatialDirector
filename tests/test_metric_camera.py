@@ -28,6 +28,10 @@ class MetricCamera(unittest.TestCase):
         edit = rendered_edit(analysis)['shots'][0]
         self.assertEqual(edit['camera_placement']['status'], 'corrected')
         self.assertEqual(edit['keyframes'][0]['position_m'], list(frame['position']))
+        output_key = analysis['camera_document']['shots'][0]['keyframes'][0]
+        self.assertEqual(output_key['position_m'], list(frame['position']))
+        self.assertEqual(output_key['look_at_m'], list(frame['target']))
+        self.assertEqual(output_key['fov_y_deg'], frame['fov_y_deg'])
         projection = scene_projection(analysis)['shots'][0]
         self.assertEqual(projection['camera_placement']['status'], 'corrected')
         self.assertIn('metric camera placement: corrected', spatial_text(analysis))
@@ -44,6 +48,11 @@ class MetricCamera(unittest.TestCase):
         analysis, _ = analyze(doc, camera, 1)
         self.assertEqual(analysis['placement']['s']['status'], 'corrected')
         keys = analysis['shots'][0]['shot'].keyframes
+        output_keys = analysis['camera_document']['shots'][0]['keyframes']
+        for output, actual in zip(output_keys, keys):
+            self.assertEqual(output['position_m'], list(actual.position_m))
+            self.assertEqual(output['look_at_m'], list(actual.look_at_m))
+            self.assertEqual(output['fov_y_deg'], actual.fov_y_deg)
         self.assertTrue(_metric_positions_clear(keys, [0, 1], analysis['entities']))
         self.assertAlmostEqual(keys[1].position_m[0] - keys[0].position_m[0], 2)
         self.assertAlmostEqual(keys[1].position_m[1] - keys[0].position_m[1], 0)

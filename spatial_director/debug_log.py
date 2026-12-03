@@ -34,7 +34,7 @@ HEADER = """\
 SpatialDirector Render diagnostic trace
 log file        {path}
 written by      spatial_director/debug_log.py, switched on by the DEBUG LOG input of SpatialDirectorRender
-cache under test spatial_director.previs_cache.ResultCache, one slot, keyed on the four Render inputs
+cache under test spatial_director.previs_cache.ResultCache, one slot, keyed on the Render inputs
 IS_CHANGED      each record states whether the node overrides fingerprint_inputs, the V3 spelling of
                 IS_CHANGED. ComfyUI decides its own execution cache outside the node, so a queue entry it
                 answers from that cache never reaches execute and is not logged; every call that does reach
@@ -117,13 +117,15 @@ class RenderTrace:
         self.started = time.perf_counter()
         self.key = ""
 
-    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False):
+    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True):
         fingerprints = (
             ("storyboard_result", _text_fingerprint(storyboard_result)),
             ("scene_json", _text_fingerprint(scene_json)),
             ("duration", _duration_fingerprint(duration)),
             ("report_object_occlusion", _text_fingerprint(repr(bool(report_object_occlusion)))),
             ("contrast_previs", _text_fingerprint(repr(bool(contrast_previs)))),
+            ("full_spatial_context", _text_fingerprint(repr(bool(full_spatial_context)))),
+            ("strict_visibility", _text_fingerprint(repr(bool(strict_visibility)))),
         )
         if "fingerprint_inputs" in vars(node_class):
             changed_hook = "  IS_CHANGED      the node overrides fingerprint_inputs; its calls are not traced here"
@@ -155,7 +157,7 @@ class RenderTrace:
                 lines.append("  changed_inputs  " + ", ".join(changed))
             else:
                 lines.append("  changed_inputs  none")
-                lines.append(f"  reentry         execute ran again with the four inputs identical to call "
+                lines.append(f"  reentry         execute ran again with the inputs identical to call "
                              f"#{self.index - 1}, so the re-schedule came from outside the node")
             _STATE["inputs"] = dict(fingerprints)
         _emit(lines)
@@ -235,13 +237,13 @@ class _NoTrace:
 _OFF = _NoTrace()
 
 
-def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False):
+def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True):
     """Open a trace for one execute call; with DEBUG LOG off the trace does nothing at all."""
     if not enabled:
         return _OFF
     trace = RenderTrace()
     try:
-        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
+        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
     except Exception:
         pass
     return trace

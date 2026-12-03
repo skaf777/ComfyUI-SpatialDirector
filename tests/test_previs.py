@@ -80,6 +80,20 @@ class BatchFormat(unittest.TestCase):
 
 
 class SceneRendering(unittest.TestCase):
+    def test_ellipsoid_uses_local_axes_at_multiple_yaws(self):
+        from spatial_director.projection import scene_entities
+        for angle in (0, 37, 90, 180, 270):
+            entity = scene_entities(scene(objects=[box('e', 'Ellipsoid', (2, 0, 3), (4, 1, 1),
+                                                        orientation_deg=angle, primitive_type='sphere')]), [])[0]
+            mesh = build_mesh([entity])
+            offsets = mesh.vertices - np.asarray(entity.center)
+            local_x = offsets @ np.asarray(entity.right)
+            local_z = offsets @ np.asarray(entity.forward)
+            np.testing.assert_allclose([local_x.min(), local_x.max(), local_z.min(), local_z.max()],
+                                       [-2, 2, -.5, .5], atol=1e-6)
+            normalized = (local_x / 2) ** 2 + (offsets[:, 1] / .5) ** 2 + (local_z / .5) ** 2
+            np.testing.assert_allclose(normalized, 1, atol=1e-6)
+
     def test_floor_and_characters_are_drawn(self):
         camera = camera_doc([shot("shot_01", 0, 1, static_camera((0, 1.4, 0), (0, 1.4, 3)))])
         scene_doc = scene(characters=[character("niza", "Niza", (0, 0, 3), picture="<Picture 1>")])

@@ -95,14 +95,14 @@ def _relations(entity, characters):
         dx = entity.center[0] - character.center[0]
         dz = entity.center[2] - character.center[2]
         forward = dx * character.forward[0] + dz * character.forward[2]
-        right = dx * character.right[0] + dz * character.right[2]
+        left = dx * character.right[0] + dz * character.right[2]
         position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
         relations.append(f"centre {position} {_entity_text(character)} (character-local forward {forward:.2f} m, "
-                         f"right {right:.2f} m; horizontal distance {math.hypot(dx, dz):.2f} m)")
+                         f"anatomical left {left:.2f} m; horizontal distance {math.hypot(dx, dz):.2f} m)")
     return relations
 
 
-def _shot_lines(analysis, aspect, report_object_occlusion=True):
+def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_context=True):
     shot = analysis["shot"]
     frames = analysis["frames"]
     header = (f"SHOT {shot.shot_id} | mode {shot.mode} | "
@@ -134,7 +134,7 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True):
         entity = summary["entity"]
         label = (f"{entity.label} ({entity.kind}, non-obstacle)"
                  if entity.kind in ("opening", "placeholder") else entity.label)
-        if entity.kind not in ("opening", "placeholder") and not summary["visible"]:
+        if not full_spatial_context and entity.kind not in ("opening", "placeholder") and not summary["visible"]:
             continue
         if summary["visible"]:
             line = _static_line(summary).replace(f"- {entity.label}:", f"- {label}:", 1)
@@ -169,8 +169,10 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True):
         if "scene_entities" in first:
             first_characters = [e for e in first["scene_entities"] if e.is_character]
             last_characters = [e for e in last["scene_entities"] if e.is_character]
-            relations = _relations(entity, first_characters)
-            final_relations = _relations(entity, last_characters)
+            first_entity = next((e for e in first["scene_entities"] if e.key == entity.key), entity)
+            last_entity = next((e for e in last["scene_entities"] if e.key == entity.key), entity)
+            relations = _relations(first_entity, first_characters)
+            final_relations = _relations(last_entity, last_characters)
             if relations:
                 line += "; at " + f"{first['time_s']:.3f}s: " + "; ".join(relations)
             if final_relations != relations:
@@ -183,7 +185,7 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True):
     return lines
 
 
-def spatial_text(analysis, report_object_occlusion=True):
+def spatial_text(analysis, report_object_occlusion=True, full_spatial_context=True):
     shots = analysis["shots"]
     lines = [
         "SPATIAL COMPOSITION (computed from SCENE_JSON at 24 fps)",
@@ -202,6 +204,8 @@ def spatial_text(analysis, report_object_occlusion=True):
         "object-character relations use horizontal centre offsets and the character orientation; "
         "camera and frame states are measured separately",
     ]
+    if full_spatial_context:
+        lines.append("Full spatial context includes objects outside the frame and their physical relations.")
     cuts = [shot["shot"].start_s for shot in shots[1:]]
     if cuts:
         lines.append("cuts at " + ", ".join(f"{value:.2f} s" for value in cuts))
@@ -210,7 +214,7 @@ def spatial_text(analysis, report_object_occlusion=True):
         if index:
             lines.append(f"CUT at {shot['shot'].start_s:.2f} s")
             lines.append("")
-        lines.extend(_shot_lines(shot, analysis["aspect"], report_object_occlusion))
+        lines.extend(_shot_lines(shot, analysis["aspect"], report_object_occlusion, full_spatial_context))
     scene = analysis["scene"]
     geometry = _dict(scene.get("geometry"))
     unresolved = []

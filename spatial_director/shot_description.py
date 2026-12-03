@@ -39,7 +39,7 @@ def _details(entity):
 
 
 def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=None,
-                report_object_occlusion=True, composition=None):
+                report_object_occlusion=True, composition=None, strict_visibility=True):
     pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
     ids, depth = _buffers(pose, mesh, background) if buffers is None else buffers
     if composition is None:
@@ -61,6 +61,8 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
                                   'depth': _to_camera(pose, entity.center)[2]}
             continue
         state = composition[entity.key]
+        if strict_visibility and not state.get('raster_visible', False):
+            continue
         if 'bounds' not in state:
             continue
         bounds = state['bounds']
@@ -106,7 +108,7 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
     return values, through, relations
 
 
-def _shot_composition_description_steps(analysis, report_object_occlusion=True):
+def _shot_composition_description_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     entities = analysis['entities']
     if len({e.key for e in entities}) != len(entities):
         return 'Composition unavailable: object IDs are not unique.'
@@ -137,6 +139,8 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True):
                 suffix = 'is an in-frame spatial landmark'
             elif entity.is_character:
                 suffix = 'is visible'
+            elif strict_visibility:
+                suffix = 'is visible'
             elif report_object_occlusion:
                 suffix = ('is visible' if values[key].get('visibility') != 'fully_occluded'
                           else 'is in the camera field of view but fully occluded')
@@ -160,6 +164,8 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True):
                     events.append(_label(entity) + ' leaves the frame.')
                 elif entity.is_character:
                     events.append(_label(entity) + ' is no longer visible.')
+                elif strict_visibility:
+                    events.append(_label(entity) + ' is no longer visible.')
                 else:
                     events.append(_label(entity) + ' leaves the frame.')
             for key in sorted(values.keys() - previous_values.keys()):
@@ -167,6 +173,8 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True):
                 if entity.kind in ('opening', 'placeholder'):
                     events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
                 elif entity.is_character:
+                    events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] + _details(entity) + '.')
+                elif strict_visibility:
                     events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] + _details(entity) + '.')
                 else:
                     events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
@@ -190,14 +198,15 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True):
                 lines.extend('- ' + event for event in events)
             previous_values, previous_through, previous_relations = values, through, relations
         lines.append('')
-        lines.extend(orientation_lines(view, entities, timeline, report_object_occlusion))
+        lines.extend(orientation_lines(view, entities, timeline, report_object_occlusion, full_spatial_context, strict_visibility))
         lines.append('')
     return '\n'.join(lines).rstrip()
 
 
-def shot_composition_description(analysis, context=None, report_object_occlusion=True):
+def shot_composition_description(analysis, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     from .render_context import RenderContext, run_description
     context = context or RenderContext(analysis)
     context.report_object_occlusion = report_object_occlusion
-    return run_description(_shot_composition_description_steps(analysis, report_object_occlusion),
+    context.strict_visibility = strict_visibility
+    return run_description(_shot_composition_description_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility),
                            context.shot_state)

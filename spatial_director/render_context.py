@@ -34,6 +34,7 @@ class RenderContext:
         self._buffers = None
         self.isolated_cache = IsolatedMaskCache()
         self.report_object_occlusion = True
+        self.strict_visibility = True
 
     def _view(self, start, end):
         view = Mesh.__new__(Mesh)
@@ -84,7 +85,7 @@ class RenderContext:
         entities, physical, full, _ = self.geometry(frame)
         composition = self.composition_state(frame)
         return _shot_state(frame, entities, physical, full, self.landmarks,
-                           self.background, self.buffers(frame), self.report_object_occlusion, composition)
+                           self.background, self.buffers(frame), self.report_object_occlusion, composition, self.strict_visibility)
 
 
 def run_description(steps, calculate):
@@ -113,10 +114,11 @@ def _requested_frames(analysis):
             yield frame
 
 
-def descriptions(analysis, context, report_object_occlusion=True):
+def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
     context.report_object_occlusion = report_object_occlusion
-    generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion),
-                  _shot_composition_description_steps(analysis, report_object_occlusion)]
+    context.strict_visibility = strict_visibility
+    generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility),
+                  _shot_composition_description_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility)]
     pending = [None, None]
     results = [None, None]
     active = [True, True]
@@ -137,7 +139,7 @@ def descriptions(analysis, context, report_object_occlusion=True):
                                    context.isolated_cache, context.report_object_occlusion)
         shot = _shot_state(frame, entities, physical, full,
                            context.landmarks, context.background, buffers,
-                           context.report_object_occlusion, composition)
+                           context.report_object_occlusion, composition, strict_visibility)
         return group, (composition, shot)
 
     frames = _requested_frames(analysis) if all(active) else ()

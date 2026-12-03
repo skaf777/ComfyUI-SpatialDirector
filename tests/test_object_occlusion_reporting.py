@@ -24,6 +24,20 @@ def object_line(text, name):
 
 
 class ObjectOcclusionReporting(unittest.TestCase):
+    def test_node_camera_json_is_the_corrected_camera(self):
+        from scene_fixtures import storyboard
+        from spatial_director.compiler import rendered_edit
+        doc = scene(objects=[box('obstacle', 'Obstacle', (0, 0, 0), (1, 3, 1))],
+                    characters=[character('p', 'Person', (0, 0, 4))])
+        camera = camera_doc([shot('s', 0, .125, static_camera((0, 1.3, 0), (0, 1.3, 4), 60))], .125)
+        analysis, _ = analyze(doc, camera, .125)
+        self.assertEqual(analysis['placement']['s']['status'], 'corrected')
+        result = SpatialDirectorRender.execute(storyboard(camera), json.dumps(doc), .125)
+        output_camera = json.loads(result.args[1])['shots'][0]['keyframes'][0]
+        actual = rendered_edit(analysis)['shots'][0]['keyframes'][0]
+        for field in ('position_m', 'look_at_m', 'fov_y_deg'):
+            self.assertEqual(output_camera[field], actual[field])
+
     def build(self, keyframes=None, duration=2):
         objects = [box("table", "Work table", (0, 0.7, 0), (1.2, 0.6, 1.0)),
                    box("micro", "Microscope", (0, 1.0, 0), (0.2, 0.2, 0.2)),
@@ -38,8 +52,8 @@ class ObjectOcclusionReporting(unittest.TestCase):
         analysis, prompt = analyze(doc, camera, duration)
         return analysis, prompt
 
-    def compile(self, analysis, prompt, flag):
-        return compiler_input(prompt, analysis, spatial_text(analysis, flag), report_object_occlusion=flag)
+    def compile(self, analysis, prompt, flag, full=False):
+        return compiler_input(prompt, analysis, spatial_text(analysis, flag, full), report_object_occlusion=flag, full_spatial_context=full, strict_visibility=False)
 
     def test_off_keeps_occluded_table_and_microscope(self):
         analysis, prompt = self.build()
@@ -168,10 +182,60 @@ class ObjectOcclusionReporting(unittest.TestCase):
         # The internal metric scene is untouched.
         self.assertIn("Outside object", json.dumps(analysis["scene"]))
 
+    def test_full_context_and_occlusion_are_independent(self):
+        analysis, prompt = self.build(duration=0.25)
+        original = json.loads(json.dumps(analysis["scene"]))
+        for full in (False, True):
+            for occlusion in (False, True):
+                with self.subTest(full=full, occlusion=occlusion):
+                    text = self.compile(analysis, prompt, occlusion, full)
+                    scene_copy = json.loads(section(text, "SCENE JSON"))
+                    projection = json.loads(section(text, "SCENE PROJECTION JSON"))
+                    entries = {item["id"]: item for item in projection["shots"][0]["objects"]}
+                    self.assertEqual("outside" in entries, full)
+                    if full:
+                        self.assertEqual(scene_copy, original)
+                        state = entries["outside"]["initial"]
+                        self.assertEqual(state["projection"], "outside")
+                        self.assertTrue(state["relative_to_characters"])
+                        composition = section(text, "RENDERED SHOT COMPOSITION")
+                        self.assertIn('"Outside object"', composition.split("NOT VISIBLE:")[1].split("DEPTH ORDER")[0])
+                        description = section(text, "SHOT COMPOSITION DESCRIPTION")
+                        self.assertIn('"Outside object" ["outside"]', description.split("CAMERA-RELATIVE ORIENTATION:")[1])
+                        self.assertIn("object centre", object_line(description, "Outside object"))
+                        self.assertIn("not in frame: Outside object", section(text, "SPATIAL_TEXT"))
+                    else:
+                        self.assertNotIn("Outside object", json.dumps(scene_copy))
+                    self.assertEqual("visibility" in entries["micro"]["initial"], occlusion)
+        self.assertEqual(analysis["scene"], original)
+
+    def test_full_context_reuses_render_and_preserves_outputs(self):
+        from unittest.mock import patch
+        import spatial_director.nodes as nodes
+        from scene_fixtures import storyboard
+        analysis, _ = self.build(duration=0.25)
+        old = nodes.PREVIS_RESULT, nodes.PREVIS_BASE
+        nodes.PREVIS_RESULT, nodes.PREVIS_BASE = ResultCache(), ResultCache()
+        try:
+            with patch("spatial_director.nodes.render_frames", wraps=nodes.render_frames) as render:
+                outputs = [SpatialDirectorRender.execute(storyboard(analysis["camera_document"]),
+                           json.dumps(analysis["scene"]), 0.25, report_object_occlusion=occ,
+                           full_spatial_context=full)
+                           for occ in (False, True) for full in (False, True)]
+                self.assertEqual(render.call_count, 1)
+            for output in outputs[1:]:
+                np.testing.assert_array_equal(outputs[0].args[4].numpy(), output.args[4].numpy())
+                self.assertEqual(outputs[0].args[1], output.args[1])
+                self.assertEqual(outputs[0].args[6], output.args[6])
+            self.assertNotEqual(ResultCache.key("p", "s", 1, full_spatial_context=False),
+                                ResultCache.key("p", "s", 1, full_spatial_context=True))
+        finally:
+            nodes.PREVIS_RESULT, nodes.PREVIS_BASE = old
+
     def test_compiler_scene_is_a_filtered_copy(self):
         from spatial_director.compiler import compiler_scene
         analysis, _ = self.build()
-        filtered = compiler_scene(analysis)
+        filtered = compiler_scene(analysis, False)
         self.assertNotIn("Outside object", json.dumps(filtered))
         self.assertIn("Work table", json.dumps(filtered))
         self.assertIn("Outside object", json.dumps(analysis["scene"]))
@@ -267,6 +331,8 @@ class ObjectOcclusionReporting(unittest.TestCase):
     def test_node_exposes_an_off_by_default_switch(self):
         schema = SpatialDirectorRender.define_schema()
         inputs = {item.id: item for item in schema.inputs}
+        self.assertTrue(inputs["full_spatial_context"].default)
+        self.assertTrue(inputs["full_spatial_context"].optional)
         self.assertIn("report_object_occlusion", inputs)
         self.assertFalse(inputs["report_object_occlusion"].default)
         self.assertTrue(inputs["report_object_occlusion"].optional)

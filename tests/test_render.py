@@ -329,7 +329,7 @@ class Composition(unittest.TestCase):
         ], characters=[character("niza", "Niza", (0, 0, 5), picture="<Picture 1>")])
         camera = camera_doc([shot("shot_01", 0, 1, static_camera((0, 1.4, 0), (0, 1.4, 5)))])
         analysis, _ = analyze(scene_doc, camera)
-        text = spatial_text(analysis)
+        text = spatial_text(analysis, full_spatial_context=False)
         self.assertIn("Central research workstation", text)
         self.assertNotIn("Service cabinet", text)
         self.assertEqual(summaries(analysis["shots"][0])["behind"]["behind"], 24)

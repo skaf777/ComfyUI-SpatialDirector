@@ -4,9 +4,28 @@ from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene,
 from spatial_director.render import _background
 from spatial_director.rendered_composition import _meshes, _frame_state, rendered_shot_composition
 from spatial_director.compiler import compiler_input
+from spatial_director.character_motion import yaw
+from spatial_director.render_context import RenderContext
 
 
 class RenderedComposition(unittest.TestCase):
+    def test_turn_reports_actual_facing_for_each_frame_and_each_shot(self):
+        doc = scene(characters=[character('p', 'Person', (0, 0, 3))])
+        keys = [keyframe(0, (0, 1.5, -4), (0, 1, 3), 50)]
+        cam = camera_doc([shot('a', 0, .5, keys), shot('b', .5, 1, keys)], 1)
+        cam['character_actions'] = [dict(char_id='p', action='turn', angle_deg=90, start_s=0, end_s=.5)]
+        with patch('spatial_director.projection._prepare_metric',
+                   side_effect=lambda shot, *args: (shot.keyframes, 'ok', None)):
+            analysis, _ = analyze(doc, cam, 1)
+        context = RenderContext(analysis, workers=1)
+        for frame in analysis['frames']:
+            state = context.composition_state(frame)['p']
+            self.assertAlmostEqual(state['world_facing'], yaw(frame['scene_entities'][0]))
+        text = rendered_shot_composition(analysis)
+        self.assertIn('frame=6:', text)
+        self.assertIn('world-facing=45.0deg', text)
+        self.assertIn('world-facing=90.0deg', text.split('SHOT b', 1)[1])
+
     def analyze_fixed(self, doc, keys, duration=.125):
         cam = camera_doc([shot('shot_02', 0, duration, keys)], duration)
         with patch('spatial_director.projection._prepare_metric',

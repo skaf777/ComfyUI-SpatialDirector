@@ -162,6 +162,30 @@ class VerticalAngleAndDistance(unittest.TestCase):
 
 
 class MotionAndOutput(unittest.TestCase):
+    def test_following_subject_camera_document_matches_corrected_track(self):
+        from unittest.mock import patch
+        from spatial_director.camera import Keyframe
+        camera = camera_doc([subject_shot('s', 0, .5, 'niza', 'frontal')], duration=.5)
+        camera['character_actions'] = [dict(char_id='niza', action='turn', angle_deg=90, start_s=0, end_s=.4)]
+
+        def correction(shot, entity, entities, keys, *args):
+            shifted = [Keyframe(k.time_s, (k.position_m[0], k.position_m[1] + .1, k.position_m[2]),
+                                (k.look_at_m[0], k.look_at_m[1] + .1, k.look_at_m[2]), k.fov_y_deg)
+                       for k in keys]
+            return shifted, (0, 0, .1), False
+
+        with patch('spatial_director.projection._trajectory_valid', return_value=False), \
+             patch('spatial_director.projection._search_correction', side_effect=correction):
+            analysis, _ = analyze(subject_scene(0), camera, duration=.5)
+        self.assertEqual(analysis['placement']['s']['status'], 'corrected')
+        self.assertTrue(analysis['placement']['s']['follow'])
+        keys = analysis['camera_document']['shots'][0]['keyframes']
+        for frame, key in zip(analysis['frames'], keys):
+            self.assertEqual(key['time_s'], frame['time_s'])
+            for actual, expected in zip(key['position_m'] + key['look_at_m'], frame['position'] + frame['target']):
+                self.assertAlmostEqual(actual, expected, places=12)
+            self.assertAlmostEqual(key['fov_y_deg'], frame['fov_y_deg'], places=12)
+
     def test_static_camera_has_one_pose_in_every_frame(self):
         camera = camera_doc([subject_shot("shot_01", 0, 1, "niza", "three_quarter", "left")], duration=1)
         analysis, _ = analyze(subject_scene(20), camera, duration=1)

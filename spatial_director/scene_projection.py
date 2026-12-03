@@ -67,7 +67,7 @@ def _registered(scene):
             yield kind, item, str(key) if key else None
 
 
-def scene_projection(analysis, report_object_occlusion=True):
+def scene_projection(analysis, report_object_occlusion=True, full_spatial_context=True):
     entities = analysis["entities"]
     unresolved = []
     for kind, item, key in _registered(analysis["scene"]):
@@ -134,7 +134,7 @@ def scene_projection(analysis, report_object_occlusion=True):
                 if entity.is_character or entity.kind in ("opening", "placeholder"):
                     include = True
                 else:
-                    include = projected
+                    include = projected or full_spatial_context
                     if include:
                         seen.add(entity.key)
                 if not include:
@@ -162,7 +162,7 @@ def scene_projection(analysis, report_object_occlusion=True):
                     previous.update(changes)
             last_key, last_records, last_states = key, frame["entities"], states
         objects = [entry for entity, entry in zip(entities, objects)
-                   if entity.is_character or entity.kind in ("opening", "placeholder") or entity.key in seen]
+                   if full_spatial_context or entity.is_character or entity.kind in ("opening", "placeholder") or entity.key in seen]
         shots.append({"shot_id": shot.shot_id, "start_s": shot.start_s, "end_s": shot.end_s,
                       "status": "not_evaluated" if not view["evaluated"] else "rendered" if evaluated_frames else "outside_take",
                       "objects": objects if evaluated_frames else [],

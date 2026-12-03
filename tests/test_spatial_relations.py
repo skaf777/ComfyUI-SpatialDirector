@@ -6,9 +6,24 @@ from spatial_director.compiler import compiler_input
 from spatial_director.composition import spatial_text
 from spatial_director.projection import _camera_clear, _face_visible
 from spatial_director.render import build_mesh
+from spatial_director.composition import _relations
+from spatial_director.orientation import _link
+from spatial_director.projection import scene_entities
 
 
 class SpatialRelations(unittest.TestCase):
+    def test_local_side_agrees_with_anatomical_report_for_every_facing(self):
+        for angle in (0, 90, 180, 270):
+            for offset in (-1, 1):
+                doc = scene(characters=[character('a', 'A', (0, 0, 0), orientation_deg=angle)])
+                person = scene_entities(doc, [])[0]
+                x, z = offset * person.right[0], offset * person.right[2]
+                obj = scene_entities(scene(objects=[box('o', 'Object', (x, 0, z), (.1, .1, .1))]), [])[0]
+                text = _relations(obj, [person])[0]
+                link = _link(person, {'state': 'behind'}, obj, {'state': 'behind'})
+                self.assertIn(f'anatomical left {offset:.2f} m', text)
+                self.assertEqual(link['character_side'], 'left' if offset > 0 else 'right')
+
     def test_map_and_unknown_data_are_preserved(self):
         opening = box("door", "Passage", (0, 0, 3), (1, 2, 0.2))
         unknown = {"id": "unknown", "name": "Desk", "description": "near the west wall"}
@@ -17,7 +32,7 @@ class SpatialRelations(unittest.TestCase):
         camera = camera_doc([shot("s", 0, 1, static_camera((0, 1, 0), (0, 1, 4)))], duration=1)
         analysis, _ = analyze(doc, camera, 1)
         text = spatial_text(analysis)
-        compiled = compiler_input("prompt", analysis, text)
+        compiled = compiler_input("prompt", analysis, text, full_spatial_context=False)
         encoded = compiled.split("[SCENE JSON]", 1)[1].split("[/SCENE JSON]", 1)[0]
         # The internal metric scene keeps every authored entry.
         self.assertEqual(analysis["scene"], doc)
@@ -50,7 +65,7 @@ class SpatialRelations(unittest.TestCase):
         doc = scene(objects=objects, characters=[character("a", "A", (0, 0, 4), orientation_deg=0)])
         camera = camera_doc([shot("s", 0, 1, static_camera((0, 1, 0), (0, 1, 4)))], duration=1)
         analysis, _ = analyze(doc, camera, 1)
-        lines = spatial_text(analysis).splitlines()
+        lines = spatial_text(analysis, full_spatial_context=False).splitlines()
         person_line = next(line for line in lines if line.startswith("- Behind person:"))
         self.assertIn("in frame in 24/24", person_line)
         self.assertIn("behind A", person_line)

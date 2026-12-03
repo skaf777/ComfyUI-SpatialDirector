@@ -98,14 +98,17 @@ class SpatialDirectorRender(io.ComfyNode):
                                          "changes the frames, the other outputs or the cache key."),
                 io.Boolean.Input("report_object_occlusion", display_name="OBJECT OCCLUSION",
                                  optional=True, default=False, label_on="ON", label_off="OFF",
-                                 tooltip="OFF by default. OFF reports every interior object whose projected "
-                                         "bounds are inside the camera field of view, with its screen bounds "
-                                         "and depth, ignoring occlusion. ON adds the existing occlusion "
-                                         "status, visible-pixel counts and occluders. Characters keep their "
-                                         "strict visibility in both modes."),
+                                 tooltip="ON adds object occlusion status, visible-pixel counts and occluders. "
+                                         "STRICT VISIBILITY independently selects objects for the visible composition."),
+                io.Boolean.Input("full_spatial_context", display_name="FULL SPATIAL CONTEXT",
+                                 optional=True, default=True, label_on="ON", label_off="OFF",
+                                 tooltip="Preserve complete scene geometry and spatial relationships, including off-frame objects."),
                 io.Boolean.Input("contrast_previs", display_name="CONTRAST PREVIS", optional=True, default=False,
                                  label_on="ON", label_off="OFF",
                                  tooltip="High-contrast spatial visualization for video reference conditioning."),
+                io.Boolean.Input("strict_visibility", display_name="STRICT VISIBILITY",
+                                 optional=True, default=True, label_on="ON", label_off="OFF",
+                                 tooltip="ON selects visible objects using the scene ID buffer. OFF describes all objects in the camera field of view."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -125,15 +128,15 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
             return cached
         trace.cache_miss(cache_key)
-        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs)
+        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True)
         base = PREVIS_BASE.get(base_key)
         if base is None:
             camera, prompt = read_camera(storyboard_result)
@@ -149,10 +152,12 @@ class SpatialDirectorRender(io.ComfyNode):
                     "frames": frames, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)
         analysis = base["analysis"]
-        text = spatial_text(analysis, report_object_occlusion)
+        text = spatial_text(analysis, report_object_occlusion, full_spatial_context)
         output = io.NodeOutput(base["prompt"], base["camera_json"], text, base["report"], base["frames"],
                                compiler_input(base["prompt"], analysis, text,
-                                              report_object_occlusion=report_object_occlusion),
+                                              report_object_occlusion=report_object_occlusion,
+                                              full_spatial_context=full_spatial_context,
+                                              strict_visibility=strict_visibility),
                                base["debug_data"], ui=ui.PreviewText(base["report"]))
         PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
