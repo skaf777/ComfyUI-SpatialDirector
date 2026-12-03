@@ -117,7 +117,7 @@ class RenderTrace:
         self.started = time.perf_counter()
         self.key = ""
 
-    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True):
+    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True):
         fingerprints = (
             ("storyboard_result", _text_fingerprint(storyboard_result)),
             ("scene_json", _text_fingerprint(scene_json)),
@@ -125,7 +125,7 @@ class RenderTrace:
             ("report_object_occlusion", _text_fingerprint(repr(bool(report_object_occlusion)))),
             ("contrast_previs", _text_fingerprint(repr(bool(contrast_previs)))),
             ("full_spatial_context", _text_fingerprint(repr(bool(full_spatial_context)))),
-            ("strict_visibility", _text_fingerprint(repr(bool(strict_visibility)))),
+            ("peripheral_vision", _text_fingerprint(repr(bool(peripheral_vision)))),
         )
         if "fingerprint_inputs" in vars(node_class):
             changed_hook = "  IS_CHANGED      the node overrides fingerprint_inputs; its calls are not traced here"
@@ -237,13 +237,13 @@ class _NoTrace:
 _OFF = _NoTrace()
 
 
-def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True):
+def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True):
     """Open a trace for one execute call; with DEBUG LOG off the trace does nothing at all."""
     if not enabled:
         return _OFF
     trace = RenderTrace()
     try:
-        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
+        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
     except Exception:
         pass
     return trace

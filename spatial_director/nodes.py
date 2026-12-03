@@ -99,16 +99,16 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Boolean.Input("report_object_occlusion", display_name="OBJECT OCCLUSION",
                                  optional=True, default=False, label_on="ON", label_off="OFF",
                                  tooltip="ON adds object occlusion status, visible-pixel counts and occluders. "
-                                         "STRICT VISIBILITY independently selects objects for the visible composition."),
+                                         "Visible composition always uses the scene ID buffer."),
                 io.Boolean.Input("full_spatial_context", display_name="FULL SPATIAL CONTEXT",
                                  optional=True, default=True, label_on="ON", label_off="OFF",
                                  tooltip="Preserve complete scene geometry and spatial relationships, including off-frame objects."),
                 io.Boolean.Input("contrast_previs", display_name="CONTRAST PREVIS", optional=True, default=False,
                                  label_on="ON", label_off="OFF",
                                  tooltip="High-contrast spatial visualization for video reference conditioning."),
-                io.Boolean.Input("strict_visibility", display_name="STRICT VISIBILITY",
+                io.Boolean.Input("peripheral_vision", display_name="PERIPHERAL VISION",
                                  optional=True, default=True, label_on="ON", label_off="OFF",
-                                 tooltip="ON selects visible objects using the scene ID buffer. OFF describes all objects in the camera field of view."),
+                                 tooltip="ON adds virtual off-frame spatial context to COMPILER_INPUT; the real camera and previs stay unchanged."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -128,9 +128,9 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, strict_visibility=True) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, strict_visibility)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
@@ -157,7 +157,7 @@ class SpatialDirectorRender(io.ComfyNode):
                                compiler_input(base["prompt"], analysis, text,
                                               report_object_occlusion=report_object_occlusion,
                                               full_spatial_context=full_spatial_context,
-                                              strict_visibility=strict_visibility),
+                                              strict_visibility=True, peripheral_vision=peripheral_vision),
                                base["debug_data"], ui=ui.PreviewText(base["report"]))
         PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)

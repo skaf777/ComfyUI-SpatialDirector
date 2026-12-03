@@ -11,6 +11,7 @@ from .composition import spatial_text
 from .scene_projection import scene_projection
 from .projection import FOV_TANGENT_SCALE, BARREL_DISTORTION
 from .render_context import RenderContext, descriptions
+from .peripheral_context import peripheral_context
 
 RENDERED_SCHEMA = "spatialdirector.rendered_edit/1"
 
@@ -109,7 +110,7 @@ def compiler_scene(analysis, full_spatial_context=True):
     return result
 
 
-def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
+def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, peripheral_vision=False):
     if spatial is None:
         spatial = spatial_text(analysis, report_object_occlusion, full_spatial_context)
     document = json.dumps(rendered_edit(analysis), ensure_ascii=False, indent=2)
@@ -117,12 +118,16 @@ def compiler_input(prompt, analysis, spatial=None, context=None, report_object_o
     projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
                             ensure_ascii=False, separators=(",", ":"))
     context = context or RenderContext(analysis)
+    if peripheral_vision:
+        context.saved_buffers = {}
     composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility)
+    peripheral = ("[PERIPHERAL SPATIAL CONTEXT]\n\n" + json.dumps(peripheral_context(analysis, context), ensure_ascii=False, separators=(",", ":")) + "\n\n[/PERIPHERAL SPATIAL CONTEXT]\n\n") if peripheral_vision else ""
+    context.saved_buffers = None
     motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, indent=2)
     motion_section = f"[RENDERED CHARACTER MOTION JSON]\n\n{motion}\n\n[/RENDERED CHARACTER MOTION JSON]\n\n" if analysis.get("character_motion") else ""
     return (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"
             f"[SCENE JSON]\n\n{scene}\n\n[/SCENE JSON]\n\n"
-            f"{motion_section}"
+            f"{motion_section}{peripheral}"
             f"[SCENE PROJECTION JSON]\n\n{projection}\n\n[/SCENE PROJECTION JSON]\n\n"
             f"[RENDERED SHOT COMPOSITION]\n\n{composition}\n\n[/RENDERED SHOT COMPOSITION]\n\n"
             f"[SHOT COMPOSITION DESCRIPTION]\n\n{description}\n\n[/SHOT COMPOSITION DESCRIPTION]\n\n"

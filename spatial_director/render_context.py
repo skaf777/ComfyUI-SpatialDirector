@@ -2,6 +2,7 @@
 
 from collections import OrderedDict
 from itertools import groupby
+import zlib
 
 import numpy as np
 
@@ -32,6 +33,7 @@ class RenderContext:
                           if entity.kind in ('placeholder', 'opening')]
         self._key = None
         self._buffers = None
+        self.saved_buffers = None
         self.isolated_cache = IsolatedMaskCache()
         self.report_object_occlusion = True
         self.strict_visibility = True
@@ -71,7 +73,13 @@ class RenderContext:
         if key != self._key:
             pose = CameraPose(*key[:3])
             _, _, full, _ = self.geometry(frame)
-            self._buffers = _buffers(pose, full, self.background)
+            saved = self.saved_buffers.get(key) if self.saved_buffers is not None else None
+            if saved is None:
+                self._buffers = _buffers(pose, full, self.background)
+            else:
+                ids, depth = saved
+                self._buffers = (np.frombuffer(zlib.decompress(ids), dtype=np.int32).reshape(HEIGHT, WIDTH),
+                                 np.frombuffer(zlib.decompress(depth), dtype=np.float32).reshape(HEIGHT, WIDTH))
             self._key = key
         return self._buffers
 
@@ -134,6 +142,9 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
         pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
         entities, physical, full, pieces = context.geometry(frame)
         buffers = _buffers(pose, full, context.background)
+        if context.saved_buffers is not None:
+            key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
+            context.saved_buffers[key] = tuple(zlib.compress(value.tobytes(), 1) for value in buffers)
         composition = _frame_state(frame, entities, physical, full,
                                    pieces, context.background, WIDTH / HEIGHT, buffers,
                                    context.isolated_cache, context.report_object_occlusion)

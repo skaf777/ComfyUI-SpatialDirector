@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.7.0. Versions follow Semantic Versioning.
+Version 1.8.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -37,19 +37,28 @@ Restart ComfyUI.
 
 ## Spatial context and visibility reporting
 
+Visible composition always uses the scene ID buffer: objects with no visible pixels are grouped under
+`NOT VISIBLE`, partially visible objects use their visible bounds, and physical relations remain in the
+spatial context. Landmarks such as openings and placeholders are projected reference volumes, not physical
+surfaces.
+
 `SpatialDirector Render` has three independent switches:
 
 - `FULL SPATIAL CONTEXT` (ON by default) includes the complete scene and spatial relationships, including
   objects outside the frame. OFF filters the compiler scene to objects entering the field of view.
 - `OBJECT OCCLUSION` (OFF by default) adds occlusion states, visible and isolated pixel counts, occluder IDs
   and sampled reference visibility when ON. OFF suppresses these object occlusion details.
-- `STRICT VISIBILITY` (ON by default) uses the scene ID buffer to select objects in the visible shot
-  composition and screen relationships. Objects with no visible pixels are grouped under `NOT VISIBLE`;
-  partially visible objects use their visible bounds. Physical relations remain in the spatial context.
-  OFF retains the field-of-view based composition, including fully occluded objects.
+- `PERIPHERAL VISION` (ON by default) adds a `[PERIPHERAL SPATIAL CONTEXT]` section to `COMPILER_INPUT`. It
+  describes the area around the real frame without changing it: every non-character entity is sorted into
+  `VISIBLE` (pixels in the scene ID buffer), `PERIPHERAL` (outside the frame but inside a virtual frame that
+  extends half a frame on each side) or `OFFSCREEN`. `VISIBLE` and `PERIPHERAL` entries carry world position,
+  size, orientation, a cardinal direction when the map axes define one, camera-space depth, screen side,
+  depth relations to the characters, explicit wall associations and, for walls, the local bounds measured
+  from the ID buffer. A wall that spans the object and lies within 0.3 m is named when exactly one qualifies.
+  `OFFSCREEN` entries list only the identity. Intervals are repeated only when the camera pose or the
+  character state changes.
 
-Landmarks such as openings and placeholders are projected reference volumes, not physical surfaces. The
-switches do not change PREVIS frames, geometry, navigation or camera placement. Each is part of the text
+The switches do not change PREVIS frames, geometry, navigation or camera placement. Each is part of the text
 result cache key; analysis and PREVIS frames use a shared base cache.
 
 ## Character actions and movement

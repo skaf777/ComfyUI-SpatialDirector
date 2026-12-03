@@ -2,6 +2,7 @@
 import json
 from collections import OrderedDict
 import math
+import threading
 import numpy as np
 
 from .projection import CameraPose, _to_camera, _view_angle, project_entity
@@ -44,19 +45,21 @@ class IsolatedMaskCache:
     keeps the previous cost and memory stays bounded to a single pose.
     """
 
-    __slots__ = ("pose", "masks")
+    __slots__ = ("pose", "masks", "lock")
 
     def __init__(self):
         self.pose = None
         self.masks = {}
+        self.lock = threading.Lock()
 
     def get(self, pose_key, key, compute):
-        if pose_key != self.pose:
-            self.pose = pose_key
-            self.masks = {}
-        if key not in self.masks:
-            self.masks[key] = compute()
-        return self.masks[key]
+        with self.lock:
+            if pose_key != self.pose:
+                self.pose = pose_key
+                self.masks = {}
+            if key not in self.masks:
+                self.masks[key] = compute()
+            return self.masks[key]
 
     def clear(self):
         self.pose = None

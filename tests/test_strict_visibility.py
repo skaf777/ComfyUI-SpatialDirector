@@ -68,13 +68,13 @@ class StrictVisibility(unittest.TestCase):
         try:
             outputs = []
             with patch('spatial_director.nodes.render_frames', wraps=nodes.render_frames) as render:
-                for full, occ, strict in itertools.product((False, True), repeat=3):
+                for full, occ, peripheral in itertools.product((False, True), repeat=3):
                     output = SpatialDirectorRender.execute(storyboard(self.camera), json.dumps(self.doc), .25,
                                                            full_spatial_context=full, report_object_occlusion=occ,
-                                                           strict_visibility=strict)
+                                                           peripheral_vision=peripheral)
                     outputs.append(output)
                     self.assertIs(output, SpatialDirectorRender.execute(storyboard(self.camera), json.dumps(self.doc), .25,
-                                  full_spatial_context=full, report_object_occlusion=occ, strict_visibility=strict))
+                                  full_spatial_context=full, report_object_occlusion=occ, peripheral_vision=peripheral))
                 self.assertEqual(render.call_count, 1)
             for output in outputs[1:]:
                 np.testing.assert_array_equal(outputs[0].args[4].numpy(), output.args[4].numpy())
@@ -83,8 +83,8 @@ class StrictVisibility(unittest.TestCase):
             self.assertNotEqual(ResultCache.key('p', 's', 1, strict_visibility=False),
                                 ResultCache.key('p', 's', 1, strict_visibility=True))
             schema = {item.id: item for item in SpatialDirectorRender.define_schema().inputs}
-            self.assertTrue(schema['strict_visibility'].default)
-            self.assertTrue(schema['strict_visibility'].optional)
+            self.assertTrue(schema['peripheral_vision'].default)
+            self.assertTrue(schema['peripheral_vision'].optional)
         finally:
             nodes.PREVIS_RESULT, nodes.PREVIS_BASE = old
 
