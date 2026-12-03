@@ -197,7 +197,6 @@ class ObjectOcclusionReporting(unittest.TestCase):
                         self.assertEqual(scene_copy, original)
                         state = entries["outside"]["initial"]
                         self.assertEqual(state["projection"], "outside")
-                        self.assertTrue(state["relative_to_characters"])
                         composition = section(text, "RENDERED SHOT COMPOSITION")
                         self.assertIn('"Outside object"', composition.split("NOT VISIBLE:")[1].split("DEPTH ORDER")[0])
                         description = section(text, "SHOT COMPOSITION DESCRIPTION")

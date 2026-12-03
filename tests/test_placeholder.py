@@ -38,10 +38,12 @@ class PlaceholderTests(unittest.TestCase):
         self.assertEqual(first['description'], 'Wide octagonal open passage.')
         self.assertEqual(first['initial']['projection'], 'in_frame')
         self.assertEqual(second['initial']['projection'], 'in_frame')
-        self.assertEqual(first['initial']['relative_to_characters'][0]['depth_relation'], 'behind')
-        self.assertEqual(second['initial']['relative_to_characters'][0]['depth_relation'], 'in_front_of')
         self.assertLess(sum(first['initial']['bbox'][::2]) / 2, .5)
         self.assertGreater(sum(second['initial']['bbox'][::2]) / 2, .5)
+        def depth(shot, key):
+            return next(o for o in shot['objects'] if o['id'] == key)['initial']['depth_m']
+        self.assertGreater(depth(projections[0], entity.key), depth(projections[0], 'p'))
+        self.assertLess(depth(projections[1], entity.key), depth(projections[1], 'p'))
         text = spatial_text(analysis)
         self.assertIn(entity.key, text)
         self.assertIn(first['description'], text)

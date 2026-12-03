@@ -87,18 +87,23 @@ def _static_line(summary):
             f"in frame in {summary['visible']}/{summary['frames']} frames")
 
 
-def _relations(entity, characters):
+def _relation(entity, character):
+    dx = entity.center[0] - character.center[0]
+    dz = entity.center[2] - character.center[2]
+    forward = dx * character.forward[0] + dz * character.forward[2]
+    left = dx * character.right[0] + dz * character.right[2]
+    position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
+    return position, forward, left, math.hypot(dx, dz)
+
+
+def _relations_not_in_view(entity, characters):
     relations = []
     for character in characters:
         if not character.present:
             continue
-        dx = entity.center[0] - character.center[0]
-        dz = entity.center[2] - character.center[2]
-        forward = dx * character.forward[0] + dz * character.forward[2]
-        left = dx * character.right[0] + dz * character.right[2]
-        position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
-        relations.append(f"centre {position} {_entity_text(character)} (character-local forward {forward:.2f} m, "
-                         f"anatomical left {left:.2f} m; horizontal distance {math.hypot(dx, dz):.2f} m)")
+        position, forward, left, distance = _relation(entity, character)
+        relations.append(f"{_entity_text(character)} {position} forward {forward:.2f} left {left:.2f} "
+                         f"distance {distance:.2f}")
     return relations
 
 
@@ -128,8 +133,15 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
     if not summaries:
         lines.append("- no geometry in SCENE_JSON")
         return lines
+    first_entities = first.get("scene_entities", analysis["entities"])
+    first_characters = [entity for entity in first_entities if entity.is_character and entity.present]
     lines.extend(_character_line(summary) for summary in characters)
-    character_entities = [summary["entity"] for summary in characters]
+    visible_characters = {summary["entity"].key for summary in characters if summary["visible"]}
+    hidden_keys = {entity.key for entity in first_characters if entity.key not in visible_characters}
+    hidden_characters = [entity for entity in first_characters if entity.key in hidden_keys]
+    last_entities = last.get("scene_entities", analysis["entities"])
+    hidden_last_characters = [entity for entity in last_entities
+                              if entity.is_character and entity.present and entity.key in hidden_keys]
     for summary in statics:
         entity = summary["entity"]
         label = (f"{entity.label} ({entity.kind}, non-obstacle)"
@@ -166,21 +178,14 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
                     if blockers:
                         line += "; occluders: " + ", ".join(sorted(blockers))
                     line += f"; camera depth {min(depths):.2f}-{max(depths):.2f} m"
-        if "scene_entities" in first:
-            first_characters = [e for e in first["scene_entities"] if e.is_character]
-            last_characters = [e for e in last["scene_entities"] if e.is_character]
-            first_entity = next((e for e in first["scene_entities"] if e.key == entity.key), entity)
-            last_entity = next((e for e in last["scene_entities"] if e.key == entity.key), entity)
-            relations = _relations(first_entity, first_characters)
-            final_relations = _relations(last_entity, last_characters)
-            if relations:
-                line += "; at " + f"{first['time_s']:.3f}s: " + "; ".join(relations)
-            if final_relations != relations:
-                line += "; at " + f"{last['time_s']:.3f}s: " + "; ".join(final_relations)
-        else:
-            relations = _relations(entity, character_entities)
-            if relations:
-                line += "; " + "; ".join(relations)
+        actual = next((item for item in first_entities if item.key == entity.key), entity)
+        hidden_relations = _relations_not_in_view(actual, hidden_characters)
+        if hidden_relations:
+            line += f"; not-visible characters at {first['time_s']:.3f}s: " + "; ".join(hidden_relations)
+            actual_last = next((item for item in last_entities if item.key == entity.key), entity)
+            final_relations = _relations_not_in_view(actual_last, hidden_last_characters)
+            if final_relations != hidden_relations:
+                line += f"; at {last['time_s']:.3f}s: " + "; ".join(final_relations)
         lines.append(line)
     return lines
 
@@ -201,8 +206,11 @@ def spatial_text(analysis, report_object_occlusion=True, full_spatial_context=Tr
          "interior objects: every object whose projected bounds intersect the camera frame is reported with its "
          "projected screen bounds and camera depth; object occlusion, visible-pixel counts and occluders are "
          "suppressed."),
-        "object-character relations use horizontal centre offsets and the character orientation; "
-        "camera and frame states are measured separately",
+        "object-to-character relations for characters visible in the shot, screen directions and their changes "
+        "are reported per shot under CAMERA-RELATIVE ORIENTATION in SHOT COMPOSITION DESCRIPTION; a not-visible "
+        "characters appendix on each object line gives depth and character-local forward, anatomical left and "
+        "distance in metres at the first frame and again at the last frame when it changes; camera and frame "
+        "states are measured separately",
     ]
     if full_spatial_context:
         lines.append("Full spatial context includes objects outside the frame and their physical relations.")

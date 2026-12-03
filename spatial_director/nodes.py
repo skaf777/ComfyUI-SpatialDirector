@@ -10,13 +10,14 @@ import json
 from comfy_api.latest import ComfyExtension, io, ui
 
 from .camera import read_camera
-from .compiler import compiler_input
+from .compiler import prepare_compiler_input, finish_compiler_input
 from .composition import diagnostics, spatial_text
 from .debug_log import begin_render
 from .debug_map import debug_json, read_debug_data
 from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_duration, parse_packet,
                      resolved_scene_json, spatial_brief, storyboard_input)
 from .previs_cache import ResultCache
+from .peripheral_context import DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
 from .projection import analyze_scene, read_scene
 from .render import render_frames
 from .render_context import RenderContext
@@ -24,6 +25,7 @@ from .render_context import RenderContext
 CATEGORY = "SpatialDirector"
 PREVIS_RESULT = ResultCache()
 PREVIS_BASE = ResultCache()
+PREVIS_DESCRIPTION = ResultCache()
 
 
 class SpatialDirectorPacket(io.ComfyNode):
@@ -109,6 +111,18 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Boolean.Input("peripheral_vision", display_name="PERIPHERAL VISION",
                                  optional=True, default=True, label_on="ON", label_off="OFF",
                                  tooltip="ON adds virtual off-frame spatial context to COMPILER_INPUT; the real camera and previs stay unchanged."),
+                io.Int.Input("peripheral_horizontal", display_name="PERIPHERAL HORIZONTAL (°)", optional=True,
+                             default=0, min=0, max=90, step=1,
+                             tooltip="Extra angle added to both left and right settings, capped at 90 degrees per side."),
+                io.Int.Input("peripheral_left", display_name="PERIPHERAL LEFT (°)", optional=True,
+                             default=DEFAULT_PERIPHERAL_HORIZONTAL, min=0, max=90, step=1,
+                             tooltip="Additional analysis angle on the left side of the camera."),
+                io.Int.Input("peripheral_right", display_name="PERIPHERAL RIGHT (°)", optional=True,
+                             default=DEFAULT_PERIPHERAL_HORIZONTAL, min=0, max=90, step=1,
+                             tooltip="Additional analysis angle on the right side of the camera."),
+                io.Int.Input("peripheral_vertical", display_name="PERIPHERAL VERTICAL (°)", optional=True,
+                             default=DEFAULT_PERIPHERAL_VERTICAL, min=0, max=90, step=1,
+                             tooltip="Additional analysis angle on each vertical side of the calibrated camera frame."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -128,9 +142,9 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None) -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None) -> io.NodeOutput:
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
@@ -152,13 +166,28 @@ class SpatialDirectorRender(io.ComfyNode):
                     "frames": frames, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)
         analysis = base["analysis"]
-        text = spatial_text(analysis, report_object_occlusion, full_spatial_context)
-        output = io.NodeOutput(base["prompt"], base["camera_json"], text, base["report"], base["frames"],
-                               compiler_input(base["prompt"], analysis, text,
+        description_key = PREVIS_DESCRIPTION.key(storyboard_result, scene_json, duration,
+                                                 report_object_occlusion, False,
+                                                 full_spatial_context, peripheral_vision=False)
+        prepared = PREVIS_DESCRIPTION.get(description_key)
+        if prepared is None:
+            text = spatial_text(analysis, report_object_occlusion, full_spatial_context)
+            prepared = prepare_compiler_input(base["prompt"], analysis, text,
                                               report_object_occlusion=report_object_occlusion,
                                               full_spatial_context=full_spatial_context,
-                                              strict_visibility=True, peripheral_vision=peripheral_vision),
-                               base["debug_data"], ui=ui.PreviewText(base["report"]))
+                                              strict_visibility=True, cache_peripheral_data=True)
+            PREVIS_DESCRIPTION.put(description_key, prepared)
+        text = prepared["spatial"]
+        output = io.NodeOutput(base["prompt"], base["camera_json"], text, base["report"], base["frames"],
+                               finish_compiler_input(prepared, analysis, peripheral_vision,
+                                                     peripheral_horizontal, peripheral_vertical,
+                                                     peripheral_left, peripheral_right),
+                               json.dumps({**json.loads(base["debug_data"]), "peripheral_vision": {
+                                   "enabled": True,
+                                   "left_deg": min(90, peripheral_horizontal + (peripheral_left or 0)),
+                                   "right_deg": min(90, peripheral_horizontal + (peripheral_right or 0)),
+                                   "vertical_deg": peripheral_vertical} if peripheral_vision else {"enabled": False}}, ensure_ascii=False, separators=(",", ":")),
+                               ui=ui.PreviewText(base["report"]))
         PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
         return output

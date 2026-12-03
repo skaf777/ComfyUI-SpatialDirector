@@ -18,7 +18,6 @@ REAR_LIMIT = 157.5
 # The longitudinal axis reads as toward or away from the camera inside the frontal and rear view cones.
 AXIS_LIMIT = FRONTAL_LIMIT
 SIDE_MARGIN_M = 0.20
-CAMERA_LATERAL_M = 0.05
 SCREEN_EPSILON = 0.01
 ANGLE_STEP_DEG = 5.0
 DEPTH_STEP_M = 0.5
@@ -28,15 +27,15 @@ SCREEN_SECTORS = ("right", "lower-right", "below", "lower-left",
 METHOD = ("Method: body orientation only, from SCENE_JSON and the camera that was rendered; the previs models "
           "no head turn, gaze or expression. Signed angles and character-local left/right use the character's "
           "anatomical axes, + degrees placing the camera on the anatomical left. Every wall, opening and object "
-          "is related to each character visible in the shot; its own visibility and camera placement is listed "
-          "once under SCENE OBJECTS. Changes are reported at "
+          "is related to each character visible in the shot; each object's own visibility, screen coverage and "
+          "camera placement are in SCENE PROJECTION JSON and RENDERED SHOT COMPOSITION. Changes are reported at "
           f"{ANGLE_STEP_DEG:g} deg, {DEPTH_STEP_M:g} m and 45-degree screen-direction steps.")
 
 METHOD_NO_OCCLUSION = ("Method: body orientation only, from SCENE_JSON and the camera that was rendered; the previs "
                        "models no head turn, gaze or expression. Signed angles and character-local left/right use "
                        "the character's anatomical axes, + degrees placing the camera on the anatomical left. "
                        "Every object whose projected bounds intersect the camera frame is related to each "
-                       "character visible in the shot; its camera placement is listed once under SCENE OBJECTS. "
+                       "character visible in the shot; each object's camera placement is in SCENE PROJECTION JSON. "
                        "Object occlusion, visible-pixel counts and occluders are not evaluated. Changes are "
                        f"reported at {ANGLE_STEP_DEG:g} deg, {DEPTH_STEP_M:g} m and 45-degree screen-direction steps.")
 
@@ -246,8 +245,8 @@ def orientation_records(view, entities, timeline, report_object_occlusion=True, 
     """Per present character: orientation and links to every object at the first visible frame, then every change.
 
     Orientation and links are reported only while the character is visible in the shot, using the visibility
-    already evaluated for every frame. An object's own visibility and camera placement is reported once per
-    shot by object_records, so a visible group does not repeat it under each character.
+    already evaluated for every frame. An object's own visibility and camera placement stay in the projection
+    and rendered composition blocks, so a visible character group does not repeat them here.
     """
     frames = view["frames"]
     characters = [entity for entity in entities if entity.is_character and entity.present]
@@ -403,49 +402,6 @@ def _character_phrase(link):
             f"{link['character_forward_m']:.2f} m, {link['character_distance_m']:.2f} m away)")
 
 
-def _camera_phrase(state):
-    phrase = f"{state['camera_band']}, centre {state['camera_depth_m']:.2f} m in front of the camera"
-    if abs(state["camera_lateral_m"]) >= CAMERA_LATERAL_M:
-        phrase += (f", {abs(state['camera_lateral_m']):.2f} m to the camera's "
-                   f"{'right' if state['camera_lateral_m'] > 0 else 'left'}")
-    return phrase
-
-
-def _edges_phrase(edges):
-    return " and ".join(edges) + " edge" + ("s" if len(edges) > 1 else "")
-
-
-def _object_line(entity, state, report_object_occlusion=True):
-    visibility = state["visibility"]
-    if not report_object_occlusion:
-        if visibility == 'not_visible':
-            return f"{_label(entity)}: not visible; projected in frame; {_camera_phrase(state)}."
-        if visibility == "in_frame":
-            return f"{_label(entity)}: in frame; {_camera_phrase(state)}."
-        if visibility == "behind":
-            return f"{_label(entity)}: outside the camera view, {abs(state['camera_depth_m']):.2f} m behind the camera."
-        if visibility == "near_clip":
-            return f"{_label(entity)}: outside the camera view, at the near clip."
-        text = "outside the camera view"
-        if state["exit_direction"]:
-            text += " toward the " + state["exit_direction"]
-        return f"{_label(entity)}: {text}; {_camera_phrase(state)}."
-    if visibility == "behind":
-        return f"{_label(entity)}: not visible, {abs(state['camera_depth_m']):.2f} m behind the camera."
-    if visibility == "near_clip":
-        return f"{_label(entity)}: not visible, at the near clip."
-    if visibility == "occluded":
-        return f"{_label(entity)}: not visible; projected in frame; {_camera_phrase(state)}."
-    text = "in-frame spatial landmark" if entity.kind in ("opening", "placeholder") else "in frame"
-    if visibility == "outside":
-        text = "outside the frame"
-        if state["exit_direction"]:
-            text += " toward the " + state["exit_direction"]
-    elif state["clipped_edges"]:
-        text += " but cropped by the " + _edges_phrase(state["clipped_edges"])
-    return f"{_label(entity)}: {text}; {_camera_phrase(state)}."
-
-
 def _link_line(entity, link, report_object_occlusion=True, strict_visibility=True):
     visibility = (f" ({link['visibility']}; outside frame)" if link["visibility"] == "outside" else
                   " (not visible; projected position)"
@@ -491,21 +447,4 @@ def orientation_lines(view, entities, timeline, report_object_occlusion=True, fu
                 lines.append("- " + _body_line(entry["orientation"]))
             for key in entry["links_changed"]:
                 lines.append("- " + _link_line(by_key[key], entry["links"][key], report_object_occlusion, strict_visibility))
-    changes = {}
-    for record in object_records(view, entities, timeline, report_object_occlusion, full_spatial_context, strict_visibility):
-        for entry in record["entries"]:
-            changes.setdefault(entry["frame"]["time_s"], {})[record["entity"].key] = (record["entity"],
-                                                                                     entry["state"])
-    if changes:
-        header = ("SCENE OBJECTS (visibility and camera placement; each object is listed once):"
-                  if report_object_occlusion else
-                  ("SCENE OBJECTS (camera placement; all scene objects are listed):" if full_spatial_context else
-                   "SCENE OBJECTS (camera placement; each object inside the camera field of view is listed once):"))
-        lines.append(header)
-        for time_s in sorted(changes):
-            lines.append("At " + _time(time_s) + ":")
-            for entity in entities:
-                item = changes[time_s].get(entity.key)
-                if item is not None:
-                    lines.append("- " + _object_line(*item, report_object_occlusion))
     return lines

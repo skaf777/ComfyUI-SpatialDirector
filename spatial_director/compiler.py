@@ -5,13 +5,14 @@ slots each shot owns and the exact mannequin colours of the renderer.
 """
 
 import json
+import threading
 
 from .render import character_colors
 from .composition import spatial_text
 from .scene_projection import scene_projection
 from .projection import FOV_TANGENT_SCALE, BARREL_DISTORTION
-from .render_context import RenderContext, descriptions
-from .peripheral_context import peripheral_context
+from .render_context import BoundedBufferCache, RenderContext, descriptions
+from .peripheral_context import peripheral_context, DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
 
 RENDERED_SCHEMA = "spatialdirector.rendered_edit/1"
 
@@ -110,25 +111,49 @@ def compiler_scene(analysis, full_spatial_context=True):
     return result
 
 
-def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, peripheral_vision=False):
+def prepare_compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True,
+                           full_spatial_context=True, strict_visibility=True, cache_peripheral_data=True):
+    """Compute all text independent of peripheral angles, retaining reusable frame data."""
     if spatial is None:
         spatial = spatial_text(analysis, report_object_occlusion, full_spatial_context)
-    document = json.dumps(rendered_edit(analysis), ensure_ascii=False, indent=2)
-    scene = json.dumps(compiler_scene(analysis, full_spatial_context), ensure_ascii=False, indent=2)
+    document = json.dumps(rendered_edit(analysis), ensure_ascii=False, separators=(",", ":"))
+    scene = json.dumps(compiler_scene(analysis, full_spatial_context), ensure_ascii=False, separators=(",", ":"))
     projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
                             ensure_ascii=False, separators=(",", ":"))
     context = context or RenderContext(analysis)
-    if peripheral_vision:
-        context.saved_buffers = {}
-    composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility)
-    peripheral = ("[PERIPHERAL SPATIAL CONTEXT]\n\n" + json.dumps(peripheral_context(analysis, context), ensure_ascii=False, separators=(",", ":")) + "\n\n[/PERIPHERAL SPATIAL CONTEXT]\n\n") if peripheral_vision else ""
-    context.saved_buffers = None
-    motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, indent=2)
+    if cache_peripheral_data:
+        context.saved_buffers = BoundedBufferCache()
+        context.peripheral_status = {}
+    composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=True)
+    motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, separators=(",", ":"))
     motion_section = f"[RENDERED CHARACTER MOTION JSON]\n\n{motion}\n\n[/RENDERED CHARACTER MOTION JSON]\n\n" if analysis.get("character_motion") else ""
-    return (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"
-            f"[SCENE JSON]\n\n{scene}\n\n[/SCENE JSON]\n\n"
-            f"{motion_section}{peripheral}"
-            f"[SCENE PROJECTION JSON]\n\n{projection}\n\n[/SCENE PROJECTION JSON]\n\n"
-            f"[RENDERED SHOT COMPOSITION]\n\n{composition}\n\n[/RENDERED SHOT COMPOSITION]\n\n"
-            f"[SHOT COMPOSITION DESCRIPTION]\n\n{description}\n\n[/SHOT COMPOSITION DESCRIPTION]\n\n"
-            f"[SPATIAL_TEXT]\n\n{spatial}\n[/SPATIAL_TEXT]")
+    prefix = (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"
+              f"[SCENE JSON]\n\n{scene}\n\n[/SCENE JSON]\n\n{motion_section}")
+    suffix = (f"[SCENE PROJECTION JSON]\n\n{projection}\n\n[/SCENE PROJECTION JSON]\n\n"
+              f"[RENDERED SHOT COMPOSITION]\n\n{composition}\n\n[/RENDERED SHOT COMPOSITION]\n\n"
+              f"[SHOT COMPOSITION DESCRIPTION]\n\n{description}\n\n[/SHOT COMPOSITION DESCRIPTION]\n\n"
+              f"[SPATIAL_TEXT]\n\n{spatial}\n[/SPATIAL_TEXT]")
+    return {"prefix": prefix, "suffix": suffix, "context": context, "spatial": spatial, "lock": threading.RLock()}
+
+
+def finish_compiler_input(prepared, analysis, peripheral_vision=False,
+                          peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL,
+                          peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL,
+                          peripheral_left=None, peripheral_right=None):
+    with prepared["lock"]:
+        peripheral = ("[PERIPHERAL SPATIAL CONTEXT]\n\n" + json.dumps(
+            peripheral_context(analysis, prepared["context"], peripheral_horizontal, peripheral_vertical,
+                               peripheral_left, peripheral_right), ensure_ascii=False, separators=(",", ":"))
+            + "\n\n[/PERIPHERAL SPATIAL CONTEXT]\n\n") if peripheral_vision else ""
+        return prepared["prefix"] + peripheral + prepared["suffix"]
+
+
+def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, peripheral_vision=False, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None):
+    prepared = prepare_compiler_input(prompt, analysis, spatial, context, report_object_occlusion,
+                                      full_spatial_context, strict_visibility, peripheral_vision)
+    try:
+        return finish_compiler_input(prepared, analysis, peripheral_vision, peripheral_horizontal,
+                                     peripheral_vertical, peripheral_left, peripheral_right)
+    finally:
+        prepared["context"].saved_buffers = None
+        prepared["context"].peripheral_status = None

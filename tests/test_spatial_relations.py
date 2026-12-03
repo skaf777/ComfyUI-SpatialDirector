@@ -4,9 +4,10 @@ import unittest
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot, static_camera
 from spatial_director.compiler import compiler_input
 from spatial_director.composition import spatial_text
+from spatial_director.shot_description import shot_composition_description
 from spatial_director.projection import _camera_clear, _face_visible
 from spatial_director.render import build_mesh
-from spatial_director.composition import _relations
+from spatial_director.composition import _relation
 from spatial_director.orientation import _link
 from spatial_director.projection import scene_entities
 
@@ -19,9 +20,9 @@ class SpatialRelations(unittest.TestCase):
                 person = scene_entities(doc, [])[0]
                 x, z = offset * person.right[0], offset * person.right[2]
                 obj = scene_entities(scene(objects=[box('o', 'Object', (x, 0, z), (.1, .1, .1))]), [])[0]
-                text = _relations(obj, [person])[0]
+                _, _, left, _ = _relation(obj, person)
                 link = _link(person, {'state': 'behind'}, obj, {'state': 'behind'})
-                self.assertIn(f'anatomical left {offset:.2f} m', text)
+                self.assertAlmostEqual(left, offset, 2)
                 self.assertEqual(link['character_side'], 'left' if offset > 0 else 'right')
 
     def test_map_and_unknown_data_are_preserved(self):
@@ -68,7 +69,9 @@ class SpatialRelations(unittest.TestCase):
         lines = spatial_text(analysis, full_spatial_context=False).splitlines()
         person_line = next(line for line in lines if line.startswith("- Behind person:"))
         self.assertIn("in frame in 24/24", person_line)
-        self.assertIn("behind A", person_line)
+        description = shot_composition_description(analysis, full_spatial_context=False)
+        self.assertIn('"Behind person" ["behind_person"]: below the character on screen', description)
+        self.assertIn("object centre behind the character", description)
         self.assertFalse(any("Behind camera" in line for line in lines))
         self.assertFalse(any("Outside" in line for line in lines))
         frame = analysis["frames"][0]["entities"]

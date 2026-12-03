@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.9.0. Versions follow Semantic Versioning.
+Version 1.10.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -54,15 +54,30 @@ surfaces.
   explicit wall associations and a single spanning wall within 0.3 m when exactly one qualifies. Each shot
   starts with an `initial` state and then lists sparse `changes` that merge over it in order: every
   non-character entity is sorted into `VISIBLE` (pixels in the scene ID buffer), `PERIPHERAL` (outside the
-  frame but inside a virtual frame extending half a frame on each side) or `OFFSCREEN`. Per-frame entries
-  carry category, screen bounds and side, camera-space depth and band, depth relations to the characters,
-  virtual peripheral edges for walls and, for visible walls, local bounds measured from the ID buffer.
+  frame but inside the configured virtual area) or `OFFSCREEN` (with a reason distinguishing occlusion,
+  behind-camera geometry and objects outside the virtual area). Per-frame entries
+  carry category, screen bounds and side, camera-space depth and band, virtual peripheral edges for walls and,
+  for visible walls, local bounds measured from the ID buffer. Anatomical and screen relations for characters
+  visible in the shot are in `SHOT COMPOSITION DESCRIPTION`; relations to characters not visible in the shot
+  are in `SPATIAL_TEXT`, not here.
   Cardinal labels for world position and facing come only from the explicit `cardinal_directions` of the
   scene map. The section's `method` block states the thresholds used for bounds, depth, wall bounds, camera
   position and camera forward; categorical changes apply immediately.
+- `PERIPHERAL LEFT (°)` and `PERIPHERAL RIGHT (°)` independently add 0–90 degrees per side
+  (default 20° each). `PERIPHERAL HORIZONTAL (°)` adds the same angle to both sides (default 0°);
+  each combined setting is capped at 90°. `PERIPHERAL VERTICAL (°)` adds 0–90 degrees per side
+  (default 21°). The resulting calibrated half-angle is capped at 89.5° for perspective projection.
+  The virtual area is a rectangular camera-space angular frustum, with tangent limits reported per camera
+  state; the real lens distortion still determines the actual frame and visibility. Zero disables extension
+  along that side. Defaults approximate the previous fixed 2x frame for a 50° vertical FOV; no fixed angle
+  reproduces it for every FOV. The Debug Map draws the current horizontal virtual boundaries in orange and
+  labels the vertical angle; its top-down view cannot display the vertical extent.
 
-The switches do not change PREVIS frames, geometry, navigation or camera placement. Each is part of the text
-result cache key; analysis and PREVIS frames use a shared base cache.
+The switches do not change PREVIS frames, geometry, navigation or camera placement. The enabled peripheral angles are part of the text
+result cache key. Analysis and PREVIS frames use a shared base cache; angle-independent compiler descriptions
+have a separate cache, so changing only the peripheral angles recomputes the peripheral section and Debug Map data.
+The description cache retains compressed per-frame buffers up to 64 MiB, evicting older buffers as needed; an
+evicted buffer is recomputed without reducing resolution or sampling frequency.
 
 ## Character actions and movement
 
@@ -213,10 +228,9 @@ anatomical frame as left or right with the lateral offset, in front of or behind
 the horizontal distance in metres.
 
 Objects that cannot be placed on screen say so instead of receiving a position: behind the camera or at the
-near clip. Objects outside the frame report their exit direction. Objects cropped by a frame edge list the
-clipped edges. Each object's own visibility and camera placement (depth band, depth in metres, lateral offset
-from the camera axis) is listed once per shot under `SCENE OBJECTS`, so it is not repeated under every
-character.
+near clip. Each object's own visibility and camera placement (depth band, depth in metres, projected bounds
+and screen coverage) are in `SCENE PROJECTION JSON` and `RENDERED SHOT COMPOSITION`, so they are not repeated
+under every character. Frame cropping and exit direction derive from those bounds.
 
 ### Visibility from the rendered image
 
@@ -232,9 +246,11 @@ as `in-frame spatial landmark` and are not affected by the buffer test.
 ### Objects linked to every visible character
 
 Each object is related to every character that is visible in the shot, not only to the nearest or first one.
-A character that never appears in the shot gets a single line saying so and no relations, because there is no
-rendered camera to measure against. The block also prints `visible characters: N (...)` at each point where
-the set of visible characters changes, so a reader can tell who is on screen without scanning the relations.
+A character that never appears in the shot gets a single line saying so and no camera-relative orientation.
+Its relations to scene objects are appended to the object lines in `SPATIAL_TEXT` as a compact
+`not-visible characters` note, because there is no rendered camera to measure the screen relation against.
+The block also prints `visible characters: N (...)` at each point where the set of visible characters changes,
+so a reader can tell who is on screen without scanning the relations.
 
 ### Composition changes over time
 
@@ -258,12 +274,8 @@ At 00:00.000: visible characters: 1 ("Character" ["character"]).
 At 00:00.000:
 - Camera views the anatomical left side; signed horizontal view angle 74.3 deg from the character facing; 74-degree front three-quarter view; the camera is 4.10 m from the eye, 0.15 m above the eye.
 - The body faces toward screen-right; the body axis is 88.2 deg from the camera's view direction.
-- "Table" ["table"]: to the screen-left of and below the character; in front of and to the anatomical left of the character (anatomical left 0.85 m, forward 1.20 m, 1.47 m away).
-- "Lamp" ["lamp"]: to the screen-right of and above the character (not visible; projected position); behind and to the anatomical right of the character (anatomical left -1.10 m, forward -0.80 m, 1.36 m away).
-SCENE OBJECTS (visibility and camera placement; each object is listed once):
-At 00:00.000:
-- "Lamp" ["lamp"]: not visible; projected in frame; background, 5.60 m in front of the camera.
-- "Window" ["window"]: outside the frame toward the upper-left; midground, 4.20 m in front of the camera, 1.10 m to the camera's left.
+- "Table" ["table"]: to the screen-left of and below the character; object centre in front of and to the anatomical left of the character (anatomical left 0.85 m, forward 1.20 m, 1.47 m away).
+- "Lamp" ["lamp"]: to the screen-right of and above the character (not visible; projected position); object centre behind and to the anatomical right of the character (anatomical left -1.10 m, forward -0.80 m, 1.36 m away).
 ```
 
 ## Tests

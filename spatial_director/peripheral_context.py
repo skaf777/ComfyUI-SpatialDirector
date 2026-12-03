@@ -2,7 +2,7 @@
 import math
 import numpy as np
 
-from .projection import CameraPose, _to_camera
+from .projection import CameraPose, _to_camera, _box_screen
 from .render import WIDTH, HEIGHT, _warp_indices
 from .scene_projection import _registered, BBOX_CHANGE, DEPTH_CHANGE_M
 
@@ -131,8 +131,26 @@ def _apply_patch(target, patch):
             target[key] = value
 
 
-def peripheral_context(analysis, context):
+# At a calibrated 50-degree vertical FOV, these approximate the former 2x frame.
+DEFAULT_PERIPHERAL_HORIZONTAL = 20
+DEFAULT_PERIPHERAL_VERTICAL = 21
+MAX_HALF_ANGLE = 89.5
+
+
+def _virtual_limits(pose, aspect, horizontal, vertical):
+    # The calibrated raster maps an output axis edge to source radius 1 + k.
+    # Expand those axis rays in angle, then use a rectilinear camera-space frustum.
+    def limit(tangent, extra):
+        half_angle = math.degrees(math.atan(tangent * (1 + pose.distortion)))
+        return math.tan(math.radians(min(MAX_HALF_ANGLE, half_angle + max(0, min(90, float(extra))))))
+    return limit(pose.tan_half * aspect, horizontal), limit(pose.tan_half, vertical)
+
+
+def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL,
+                       peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None):
     import copy
+    left = min(90, peripheral_horizontal + (peripheral_left or 0))
+    right = min(90, peripheral_horizontal + (peripheral_right or 0))
     source = {key: item for _, item, key in _registered(analysis['scene']) if key}
     coordinate_system = analysis['scene'].get('coordinate_system') or {}
     axes = coordinate_system.get('axes') or {}
@@ -176,12 +194,17 @@ def peripheral_context(analysis, context):
             if key == last_key:
                 continue
             pose = CameraPose(*key[:3])
+            left_limit, vertical_limit = _virtual_limits(pose, analysis['aspect'], left, peripheral_vertical)
+            right_limit, _ = _virtual_limits(pose, analysis['aspect'], right, peripheral_vertical)
+            virtual_pose = copy.copy(pose)
+            virtual_pose.tan_half = 1.0
+            virtual_pose.distortion = 0.0
             entities, physical, _, _ = context.geometry(frame)
             ids, depth = context.buffers(frame)
             labels = {e.key: i + 1 for i, e in enumerate(physical)}
             visible_labels = set(int(i) for i in np.unique(ids) if i)
-            characters = [e for e in entities if e.is_character and e.present]
             values = {}
+            composition = None
             for e in entities:
                 if e.is_character or not e.present:
                     continue
@@ -190,28 +213,54 @@ def peripheral_context(analysis, context):
                 is_visible = labels.get(e.key) in visible_labels
                 if e.kind in ('opening', 'placeholder'):
                     is_visible = record.get('state') in ('visible', 'occluded') and box is not None
-                is_peripheral = (record.get('state') == 'outside' and box is not None and record.get('depth', 0) > 0
-                                 and all(math.isfinite(v) for v in box)
-                                 and box[0] <= 1.5 and box[2] >= -.5 and box[1] <= 1.5 and box[3] >= -.5)
+                virtual_projection = _box_screen(virtual_pose, e, 1.0)
+                virtual_box = virtual_projection[0] if virtual_projection else None
+                # The undistorted projection above maps camera x/z and y/z to frame fractions.
+                limits = ((1-left_limit)/2, (1-vertical_limit)/2,
+                          (1+right_limit)/2, (1+vertical_limit)/2)
+                is_peripheral = (record.get('state') == 'outside' and box is not None
+                                 and (left > 0 or right > 0 or peripheral_vertical > 0)
+                                 and ((left > 0 or box[2] >= 0) and (right > 0 or box[0] <= 1))
+                                 and (peripheral_vertical > 0 or (box[3] >= 0 and box[1] <= 1))
+                                 and virtual_box is not None and all(math.isfinite(v) for v in virtual_box)
+                                 and virtual_box[0] <= limits[2] and virtual_box[2] >= limits[0]
+                                 and virtual_box[1] <= limits[3] and virtual_box[3] >= limits[1])
                 category = 'VISIBLE' if is_visible else 'PERIPHERAL' if is_peripheral else 'OFFSCREEN'
                 item = {'category': category}
+                if category == 'OFFSCREEN':
+                    if record.get('state') == 'behind':
+                        item['reason'] = 'behind_camera'
+                    elif record.get('state') in ('visible', 'occluded'):
+                        saved_status = context.peripheral_status.get(key) if context.peripheral_status is not None else None
+                        if saved_status is not None and e.key in saved_status:
+                            status = saved_status[e.key]
+                        else:
+                            if composition is None:
+                                saved_reporting = context.report_object_occlusion
+                                try:
+                                    context.report_object_occlusion = True
+                                    composition = context.composition_state(frame)
+                                finally:
+                                    context.report_object_occlusion = saved_reporting
+                            status = composition.get(e.key, {}).get('status')
+                        item['reason'] = 'occluded' if status == 'fully_occluded' else 'not_resolved_in_id_buffer'
+                    else:
+                        item['reason'] = 'outside_virtual_area'
                 if category != 'OFFSCREEN':
                     camera = _to_camera(pose, e.center)
                     item.update(bbox=[round(v, 4) for v in box] if box else None,
                                 screen=_screen(box) if box else None, frame_edges=_sides(box) if box else [],
                                 camera_space_m=[round(v, 3) for v in camera], depth_m=round(camera[2], 3),
-                                depth_band=('foreground' if camera[2] < 2.5 else 'background' if camera[2] > 6 else 'midground'),
-                                relative_to_characters={c.key: {
-                                    'world_delta_m':[round(e.center[i]-c.center[i],3) for i in range(3)],
-                                    'camera_depth_relation': 'in_front_of' if camera[2] < _to_camera(pose,c.center)[2]-1e-9 else 'behind' if camera[2] > _to_camera(pose,c.center)[2]+1e-9 else 'same_depth'} for c in characters})
+                                depth_band=('foreground' if camera[2] < 2.5 else 'background' if camera[2] > 6 else 'midground'))
                     if e.kind == 'wall' and box:
-                        item['virtual_peripheral_edges'] = [side for side, condition in (('left', box[0] < 0 and box[2] >= -.5), ('right', box[2] > 1 and box[0] <= 1.5), ('top', box[1] < 0 and box[3] >= -.5), ('bottom', box[3] > 1 and box[1] <= 1.5)) if condition]
+                        item['virtual_peripheral_edges'] = [side for side, condition in (('left', box[0] < 0 and left > 0), ('right', box[2] > 1 and right > 0), ('top', box[1] < 0 and peripheral_vertical > 0), ('bottom', box[3] > 1 and peripheral_vertical > 0)) if condition]
                     if e.kind == 'wall' and is_visible:
                         bounds = _wall_bounds(e, pose, ids, depth, labels[e.key])
                         item['visible_wall_local_bounds'] = {k: bounds[k] for k in ('horizontal_m', 'vertical_m')} if bounds else None
                 values[e.key] = item
             current = {'camera': {'position_m':list(pose.position), 'forward_world':list(pose.forward),
-                                  'look_cardinal':_cardinal(pose.forward, cardinal)}, 'entities':values}
+                                  'look_cardinal':_cardinal(pose.forward, cardinal),
+                                  'virtual_tangent_limits': [round(left_limit, 6), round(right_limit, 6), round(vertical_limit, 6)]}, 'entities':values}
             when = {'frame_index': frame['frame_index'], 'time_s': frame['time_s']}
             if initial is None:
                 initial = {**when, **copy.deepcopy(current)}
@@ -225,7 +274,7 @@ def peripheral_context(analysis, context):
         shot = view['shot']
         shots.append({'shot_id':shot.shot_id, 'start_s':shot.start_s, 'end_s':shot.end_s,
                       'initial':initial, 'changes':changes})
-    return {'schema':'spatialdirector.peripheral_context/2', 'virtual_frame':[-.5,-.5,1.5,1.5],
+    return {'schema':'spatialdirector.peripheral_context/2', 'peripheral_horizontal_deg': peripheral_horizontal, 'peripheral_left_deg': left, 'peripheral_right_deg': right, 'peripheral_vertical_deg': peripheral_vertical,
             'coordinate_axes':axes, 'cardinal_directions':cardinal,
             'method': {'changes': 'Each shot starts with initial state; apply changes in order. Dictionary patches merge recursively; $remove lists deleted keys, while null is a value. Unchanged fields retain their last reported values; times are take time. Changes apply until the next change or shot end.',
                        'thresholds': {'bbox_frame_fraction':BBOX_CHANGE, 'camera_space_and_character_delta_m':DEPTH_CHANGE_M,
@@ -233,6 +282,8 @@ def peripheral_context(analysis, context):
                                       'camera_position_m':CAMERA_POSITION_CHANGE_M, 'camera_forward_component':CAMERA_FORWARD_CHANGE},
                        'wall_bounds': 'Visible ID-buffer pixels, inverse-depth and calibrated raster rays; bounds may include gaps. Local origin is wall box centre; horizontal along longer local horizontal axis, vertical +Y.',
                        'wall_association': 'near_wall_id only for a unique wall within 0.3 m spanning the object',
-                       'virtual_peripheral_edges': 'projected bounding box; virtual extent, not an occlusion test'},
+                       'virtual_peripheral_edges': 'wall extends beyond the real frame on an enabled axis; not an occlusion test',
+                       'virtual_area': 'rectilinear camera-space tangent limits per frame; calibrated axis edge rays expanded by the specified angle, clamped to 89.5 degrees per side',
+                       'relations': 'Object-character depth relations are in SCENE PROJECTION JSON; anatomical relations and screen directions are in SHOT COMPOSITION DESCRIPTION.'},
             'instructions':'VISIBLE uses the actual ID buffer (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when not specified by the map. World position, orientation, camera look and screen location are distinct.',
             'objects':catalog, 'characters':characters_catalog, 'shots':shots}

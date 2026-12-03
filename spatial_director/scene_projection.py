@@ -98,7 +98,6 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
             pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
             current_entities = frame.get("scene_entities", entities)
             current_by_id = {e.key: e for e in current_entities}
-            characters = [e for e in current_entities if e.is_character and e.present]
             key = (frame["position"], frame["target"], frame["fov_y_deg"], frame.get("character_signature"))
             reuse = key == last_key and frame["entities"] == last_records
             states = last_states if reuse else []
@@ -121,14 +120,7 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
                     if projected and (report_object_occlusion or is_character):
                         visibility = _visibility(pose, actual_entity, current_entities, analysis["aspect"])
                         state["visibility"] = {"state": visibility["state"], "occluders": visibility["occluders"]}
-                    depth = _to_camera(pose, actual_entity.center)[2]
-                    state["relative_to_characters"] = [
-                        {"id": other.key, "name": other.name,
-                         "depth_relation_basis": "entity and character centres",
-                         "depth_relation": ("in_front_of" if depth < other_depth - 1e-9 else
-                                            "behind" if depth > other_depth + 1e-9 else "same_depth")}
-                        for other in characters if other.key != entity.key
-                        for other_depth in [_to_camera(pose, other.center)[2]]]
+
                     states.append(state)
                 when = {"frame_index": frame["frame_index"], "time_s": frame["time_s"]}
                 if entity.is_character or entity.kind in ("opening", "placeholder"):

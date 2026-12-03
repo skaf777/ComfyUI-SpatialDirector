@@ -794,6 +794,40 @@ class DebugMap {
             ctx.fillText("camera looks straight down", sx + 9, sy + 3);
             return;
         }
+        // A top-down projection of the calibrated horizontal axis rays. Vertical
+        // extent cannot be shown in a top-down map.
+        const peripheral = this.payload.peripheral_vision;
+        if (peripheral?.enabled) {
+            const worldDx = tx - x, worldDz = tz - z, worldDy = slot[5] - slot[2];
+            const horizontal = Math.hypot(worldDx, worldDz);
+            const distance = Math.hypot(horizontal, worldDy);
+            const fx = worldDx / distance, fz = worldDz / distance;
+            const rx = -worldDz / horizontal, rz = worldDx / horizontal;
+            const tangent = Math.tan(fov * Math.PI / 360) * 1.15 * this.payload.aspect_ratio * 1.03;
+            const base = Math.atan(tangent);
+            const ray = (extra, sign) => {
+                const t = Math.tan(Math.min(89.5 * Math.PI / 180, base + extra * Math.PI / 180));
+                const vx = fx + sign * rx * t, vz = fz + sign * rz * t;
+                const scale = this.aimLength() / Math.hypot(vx, vz);
+                return this.toScreen(x + vx * scale, z + vz * scale);
+            };
+            const left = ray(peripheral.left_deg || 0, -1);
+            const right = ray(peripheral.right_deg || 0, 1);
+            ctx.beginPath();
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(...left);
+            ctx.moveTo(sx, sy);
+            ctx.lineTo(...right);
+            ctx.setLineDash([6, 4]);
+            ctx.strokeStyle = "#f4b65f";
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = "#f4b65f";
+            ctx.font = SMALL_FONT;
+            ctx.textBaseline = "top";
+            ctx.fillText(`periphery L ${peripheral.left_deg}° · R ${peripheral.right_deg}° · vertical ${peripheral.vertical_deg}°`, sx + 8, sy + 8);
+        }
         const angle = Math.atan2(dy, dx);
         const half = (horizontalFov(this.payload.aspect_ratio, fov) * Math.PI) / 360;
         const length = this.aimLength();

@@ -72,23 +72,74 @@ class PeripheralVision(unittest.TestCase):
                 for a, b in zip(reported['bbox'], actual['bbox']):
                     self.assertLess(abs(a-b), .10001)
                 self.assertLess(abs(reported['depth_m']-actual['depth_m']), .50001)
-                for char_id, rel in actual['relative_to_characters'].items():
-                    self.assertEqual(reported['relative_to_characters'][char_id]['camera_depth_relation'], rel['camera_depth_relation'])
 
-    def test_reference_bbox_thresholds(self):
+    def test_angles_are_independent_and_preserve_references(self):
+        self.doc['geometry']['objects'].append(box('opposite', 'Opposite', (4.5, 0, 3), (1, 2, .5)))
+        self.doc['geometry']['objects'].append(box('behind', 'Behind', (0, 0, -3), (1, 2, .5)))
+        high = box('high', 'High fixture', (0, 5, 3), (.3, .3, .3))
+        high['picture'] = 'fixture.png'
+        high['reference_ref_id'] = 'fixture-ref'
+        self.doc['geometry']['objects'].append(high)
         analysis, _ = analyze(self.doc, self.cam, .25)
-        frame = analysis['shots'][0]['frames'][0]
-        record = frame['entities']['cabinet']
-        record.update(state='outside', bbox=[-2.052, -.324, -.287, 2.231], depth=1.745, region='left', band='foreground')
-        value = peripheral_context(analysis, RenderContext(analysis))['shots'][0]['initial']
-        self.assertEqual(value['entities']['cabinet']['category'], 'PERIPHERAL')
-        record['bbox'] = [-2.5, -.324, -.908, 2.231]
-        value = peripheral_context(analysis, RenderContext(analysis))['shots'][0]['initial']
-        self.assertEqual(value['entities']['cabinet']['category'], 'OFFSCREEN')
-        record['state'] = 'behind'
-        record['bbox'] = [-2.052, -.324, -.287, 2.231]
-        value = peripheral_context(analysis, RenderContext(analysis))['shots'][0]['initial']
-        self.assertEqual(value['entities']['cabinet']['category'], 'OFFSCREEN')
+        def result(h, v):
+            return peripheral_context(analysis, RenderContext(analysis), h, v)
+        zero, horizontal, vertical = result(0, 0), result(40, 0), result(0, 40)
+        def category(ctx, key):
+            return ctx['shots'][0]['initial']['entities'][key]['category']
+        self.assertEqual(category(zero, 'cabinet'), 'OFFSCREEN')
+        self.assertEqual(category(horizontal, 'cabinet'), 'PERIPHERAL')
+        self.assertEqual(category(vertical, 'cabinet'), 'OFFSCREEN')
+        left = peripheral_context(analysis, RenderContext(analysis), 0, 0, 40, 0)
+        right = peripheral_context(analysis, RenderContext(analysis), 0, 0, 0, 40)
+        self.assertNotEqual(category(left, 'cabinet'), category(right, 'cabinet'))
+        self.assertNotEqual(category(left, 'opposite'), category(right, 'opposite'))
+        self.assertNotEqual(category(left, 'cabinet'), category(left, 'opposite'))
+        self.assertEqual(category(result(90, 90), 'behind'), 'OFFSCREEN')
+        self.assertEqual(result(90, 90)['shots'][0]['initial']['entities']['behind']['reason'], 'behind_camera')
+        self.assertEqual(category(zero, 'high'), 'OFFSCREEN')
+        self.assertEqual(category(horizontal, 'high'), 'OFFSCREEN')
+        self.assertEqual(category(vertical, 'high'), 'PERIPHERAL')
+        self.assertEqual(vertical['objects']['high']['picture'], 'fixture.png')
+        self.assertEqual(vertical['objects']['high']['reference_ref_id'], 'fixture-ref')
+        self.assertEqual(vertical['objects']['high']['position'], high['position'])
+
+    def test_angle_inputs_and_cache_keys(self):
+        schema = {item.id: item for item in SpatialDirectorRender.define_schema().inputs}
+        self.assertEqual(schema['peripheral_horizontal'].default, 0)
+        self.assertEqual(schema['peripheral_vertical'].default, 21)
+        self.assertEqual(schema['peripheral_left'].default, 20)
+        self.assertEqual(schema['peripheral_right'].default, 20)
+        self.assertTrue(schema['peripheral_horizontal'].optional)
+        self.assertTrue(schema['peripheral_vertical'].optional)
+        self.assertNotEqual(ResultCache.key('p', 's', 1, peripheral_horizontal=0),
+                            ResultCache.key('p', 's', 1, peripheral_horizontal=30))
+        self.assertNotEqual(ResultCache.key('p', 's', 1, peripheral_vertical=0),
+                            ResultCache.key('p', 's', 1, peripheral_vertical=30))
+        self.assertEqual(ResultCache.key('p', 's', 1, peripheral_vision=False, peripheral_horizontal=0),
+                         ResultCache.key('p', 's', 1, peripheral_vision=False, peripheral_horizontal=90))
+
+    def test_occluded_object_is_not_peripheral_or_visible(self):
+        doc = scene(objects=[box('front', 'Front', (0, 0, 2), (3, 3, .5)),
+                             box('back', 'Back', (0, 0, 4), (.5, 1, .5))])
+        analysis, _ = analyze(doc, self.cam, .25)
+        context = RenderContext(analysis)
+        context.report_object_occlusion = False
+        state = peripheral_context(analysis, context, 90, 90)['shots'][0]['initial']['entities']
+        self.assertEqual(state['front']['category'], 'VISIBLE')
+        self.assertEqual(state['back'], {'category': 'OFFSCREEN', 'reason': 'occluded'})
+        self.assertFalse(context.report_object_occlusion)
+
+    def test_virtual_angles_calibration_clamp_and_aspect(self):
+        import math
+        from spatial_director.projection import CameraPose
+        from spatial_director.peripheral_context import _virtual_limits
+        pose = CameraPose((0, 0, 0), (0, 0, 1), 50)
+        h0, v0 = _virtual_limits(pose, 16/9, 0, 0)
+        h, v = _virtual_limits(pose, 16/9, 20, 10)
+        self.assertAlmostEqual(math.degrees(math.atan(h)) - math.degrees(math.atan(h0)), 20)
+        self.assertAlmostEqual(math.degrees(math.atan(v)) - math.degrees(math.atan(v0)), 10)
+        self.assertGreater(h0, _virtual_limits(pose, 1, 0, 0)[0])
+        self.assertAlmostEqual(math.degrees(math.atan(_virtual_limits(pose, 16/9, 90, 90)[0])), 89.5)
 
     def test_compass_directions_and_distinct_spatial_meanings(self):
         cardinal = {'positive_x':'east', 'negative_x':'west', 'positive_z':'south', 'negative_z':'north', 'positive_y':'up'}
@@ -153,10 +204,19 @@ class PeripheralVision(unittest.TestCase):
                 cached_on = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_vision=True)
                 again_off = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_vision=False)
                 again_on = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_vision=True)
+                wide = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_horizontal=60, peripheral_vertical=0)
+                off_wide = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_vision=False, peripheral_horizontal=90, peripheral_vertical=90)
+                off_zero = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25, peripheral_vision=False, peripheral_horizontal=0, peripheral_vertical=0)
+                self.assertIs(off_wide, off_zero)
+                self.assertEqual(off.args[1], wide.args[1])
+                np.testing.assert_array_equal(off.args[4].numpy(), wide.args[4].numpy())
+                self.assertNotEqual(on.args[5], wide.args[5])
+                self.assertEqual(json.loads(wide.args[6])['peripheral_vision']['left_deg'], 60)
+                self.assertFalse(json.loads(off.args[6])['peripheral_vision']['enabled'])
                 default_on = SpatialDirectorRender.execute(storyboard(self.cam), json.dumps(self.doc), .25)
                 self.assertEqual(render.call_count, 1)
             self.assertIs(on, cached_on)
-            self.assertIs(again_on, default_on)
+            self.assertEqual(again_on.args[5], default_on.args[5])
             self.assertNotIn('[PERIPHERAL SPATIAL CONTEXT]', again_off.args[5])
             self.assertIn('[PERIPHERAL SPATIAL CONTEXT]', again_on.args[5])
             self.assertEqual(off.args[1], on.args[1])

@@ -9,6 +9,7 @@ from .projection import CameraPose, _to_camera, _view_angle, project_entity
 from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh)
 from .scene_projection import _visibility, _registered
 from .projection import _entity
+from .screen_geometry import opening, body_coverage, rays
 
 
 def _meshes(entities):
@@ -72,6 +73,17 @@ def _screen_bounds(mask):
             round((float(x.max()) + 1) / WIDTH, 3), round((float(y.max()) + 1) / HEIGHT, 3)]
 
 
+def _coverage(mask):
+    bounds = _screen_bounds(mask)
+    return {'screen_bounds': bounds,
+            'visible_width_pct': round(100 * (bounds[2] - bounds[0]), 1),
+            'visible_height_pct': round(100 * (bounds[3] - bounds[1]), 1),
+            'visible_frame_area_pct': round(100 * int(mask.sum()) / mask.size, 2),
+            'frame_edges': [name for name, touched in (
+                ('left', mask[:, 0].any()), ('right', mask[:, -1].any()),
+                ('top', mask[0, :].any()), ('bottom', mask[-1, :].any())) if touched]}
+
+
 def _region(bounds):
     x = (bounds[0] + bounds[2]) / 2
     return 'left' if x < 1 / 3 else 'right' if x > 2 / 3 else 'centre'
@@ -82,10 +94,14 @@ def _band(depth):
 
 
 def _frame_state(frame, entities, physical, full, pieces, background, aspect, buffers=None,
-                 isolated_cache=None, report_object_occlusion=True):
+                 isolated_cache=None, report_object_occlusion=True, peripheral_status=None):
     pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
     pose_key = (frame['position'], frame['target'], frame['fov_y_deg'])
-    ids = _id_buffer(pose, full, background) if buffers is None else buffers[0]
+    if buffers is None:
+        _, depth_buffer, ids, _ = _render_buffers(pose, full, WIDTH, HEIGHT, background)
+    else:
+        ids, depth_buffer = buffers
+    direction = rays(pose) if any(e.is_character or e.kind in ('placeholder', 'opening') for e in entities) else None
     state = {}
     for index, entity in enumerate(physical):
         projection = project_entity(pose, entity, aspect)
@@ -98,6 +114,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
                 state[entity.key]['world_facing'] = yaw
             continue
         need_isolated = not count or report_object_occlusion or entity.is_character
+        isolated_depth = None
         if not need_isolated:
             isolated = None
         elif isolated_cache is not None and not entity.is_character:
@@ -105,16 +122,24 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
                 pose_key, (index, entity.key),
                 lambda: _id_buffer(pose, pieces[index], background) == index + 1)
         else:
-            isolated = _id_buffer(pose, pieces[index], background) == index + 1
+            if entity.is_character:
+                _, isolated_depth, isolated_ids, _ = _render_buffers(pose, pieces[index], WIDTH, HEIGHT, background)
+                isolated = isolated_ids == index + 1
+            else:
+                isolated = _id_buffer(pose, pieces[index], background) == index + 1
         total = int(isolated.sum()) if isolated is not None else 0
         blocked = isolated & ~rendered if isolated is not None else None
         status = ('fully_occluded' if not count and total else
                   'partly_occluded' if count and blocked is not None and blocked.any() else
                   'visible' if count else 'projected_but_unresolved_at_render_resolution')
+        if peripheral_status is not None and not count:
+            peripheral_status[entity.key] = status
         info = {'status': status if report_object_occlusion or entity.is_character else 'in_frame',
                 'raster_visible': bool(count)}
         if entity.is_character:
             info['world_facing'] = yaw
+            if isolated_depth is not None:
+                info['body_coverage'] = body_coverage(pose, entity, rendered, isolated, isolated_depth, direction)
         if isolated is not None and (report_object_occlusion or entity.is_character):
             blockers = sorted({int(value) - 1 for value in np.unique(ids[blocked]) if value > 0})
             info.update(visible_pixels=count, projected_pixels=total,
@@ -131,6 +156,9 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         info.update(bounds=bounds, bounds_type=bounds_type,
                     region=_region(bounds), depth_m=depth, band=_band(depth))
         if count:
+            info.update(_coverage(rendered))
+            if total:
+                info['visible_fraction_pct'] = round(100 * count / total, 1)
             if entity.is_character:
                 info['visible_height_fraction'] = round(bounds[3] - bounds[1], 3)
                 info['view_angle_deg'] = round(_view_angle(pose.position, entity.center, entity.forward), 1)
@@ -146,6 +174,9 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         depth = projection['depth']
         state[entity.key] = {'status': 'in_frame', 'bounds': bounds, 'region': projection['region'],
                              'depth_m': depth, 'band': _band(depth)}
+        measurement = opening(pose, entity, ids, depth_buffer, physical, direction)
+        if measurement is not None:
+            state[entity.key]['opening_coverage'] = measurement
         if report_object_occlusion:
             visibility = _visibility(pose, entity, entities, aspect)
             state[entity.key]['reference_visibility'] = visibility['state']
@@ -162,7 +193,11 @@ def _signature(value):
             round(value.get('depth_m', 0) * 2),
             round(value.get('world_facing', 0), 1),
             round(value.get('view_angle_deg', 0) / 15),
-            round(value.get('visible_pixels', 0) / max(value.get('projected_pixels', 1), 1) * 10))
+            round(value.get('visible_pixels', 0) / max(value.get('projected_pixels', 1), 1) * 10),
+            tuple(value.get('body_coverage', {}).items()),
+            tuple(round(x * 10) for x in value.get('opening_coverage', {}).get('bounds', ())),
+            tuple(value.get('opening_coverage', {}).get('observed', {})),
+            round(value.get('visible_frame_area_pct', 0) / 5))
 
 
 def _time(time):
@@ -190,6 +225,22 @@ def _format_state(entity, state):
         if 'visible_height_fraction' in state:
             label += (f'; view-angle={state["view_angle_deg"]:.1f}deg '
                       f'(0=front, 180=back); visible-height={state["visible_height_fraction"]:.3f} frame')
+    if 'visible_frame_area_pct' in state:
+        label += (f'; visible_width_pct={state["visible_width_pct"]:.1f}; '
+                  f'visible_height_pct={state["visible_height_pct"]:.1f}; '
+                  f'visible_frame_area_pct={state["visible_frame_area_pct"]:.2f}; '
+                  f'frame_edges={state["frame_edges"]}')
+        if 'visible_fraction_pct' in state:
+            label += f'; visible_fraction_pct={state["visible_fraction_pct"]:.1f} (of in-frame isolated projection)'
+    if 'opening_coverage' in state:
+        item = state['opening_coverage']
+        label += (f'; approximate rectangular proxy plane: unclipped_bounds={item["unclipped_bounds"]}; '
+                  f'screen_bounds={item["bounds"]}; width={item["visible_width_pct"]:.1f}%; '
+                  f'height={item["visible_height_pct"]:.1f}%; area={item["visible_frame_area_pct"]:.2f}%; '
+                  f'frame_edges={item["frame_edges"]}; observed IDs and camera-depth behind plane in m={item["observed"]}')
+    if 'body_coverage' in state:
+        label += '; approximate mannequin body coverage: ' + ', '.join(
+            f'{name}={status}' for name, status in state['body_coverage'].items())
     if 'projected_pixels' in state:
         label += f'; pixels={state["visible_pixels"]}/{state["projected_pixels"]} visible'
     if 'reference_visibility' in state:
@@ -201,6 +252,32 @@ def _format_state(entity, state):
     return label
 
 
+def _state_delta(previous, current):
+    """Lossless recursive changes from the last emitted state, including removed keys."""
+    delta = {}
+    removed = sorted(previous.keys() - current.keys())
+    if removed:
+        delta['$remove'] = removed
+    for key, value in current.items():
+        if key not in previous:
+            delta[key] = value
+        elif isinstance(value, dict) and isinstance(previous[key], dict):
+            child = _state_delta(previous[key], value)
+            if child:
+                delta[key] = child
+        elif value != previous[key]:
+            delta[key] = value
+    return delta
+
+
+def _format_delta(entity, previous, current):
+    delta = _state_delta(previous, current)
+    facing = (f"; world-facing={current['world_facing']:.1f}deg"
+              if 'world_facing' in delta else '')
+    return 'id=' + _quoted(entity.key) + facing + '; changes=' + json.dumps(
+        delta, ensure_ascii=False, separators=(',', ':'))
+
+
 def _state_in_view(entity, state, report_object_occlusion, strict_visibility=False):
     if entity.is_character or entity.kind in ('placeholder', 'opening'):
         return True
@@ -209,7 +286,7 @@ def _state_in_view(entity, state, report_object_occlusion, strict_visibility=Fal
     return 'bounds' in state
 
 
-def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
+def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False):
     entities = analysis['entities']
     if report_object_occlusion:
         method = ('Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; '
@@ -225,6 +302,9 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                   'Values and changes are sampled at rendered frame times.')
     if strict_visibility:
         method += ' Strict visibility selects objects with pixels in the scene ID buffer.'
+    method += (' Composition changes are patches to the last emitted entity state: dictionaries merge recursively, '
+               '$remove deletes keys; unchanged fields retain their values. Anatomical regions are approximate mannequin bands; '
+               'opening_coverage is an approximate rectangular proxy plane.')
     lines = [method]
     ids = [e.key for e in entities]
     if len(set(ids)) != len(ids):
@@ -248,9 +328,12 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                      f'rendered interval {_time(frames[0]["time_s"])}–'
                      f'{_time((frames[-1]["frame_index"] + 1) / analysis["fps"])} (end exclusive; exact frame ticks {frames[0]["frame_index"]}/{analysis["fps"]}–{frames[-1]["frame_index"] + 1}/{analysis["fps"]} s); '
                      f'placement={view.get("placement", {}).get("status", "not_checked")}')
-        for key in shot.keyframes:
-            lines.append(f'- {_time(key.time_s)} position={list(key.position_m)}m '
-                         f'look_at={list(key.look_at_m)}m fov_y={key.fov_y_deg:.2f}deg')
+        if compact_camera:
+            lines.append('- Exact camera keyframes are listed once in RENDERED EDIT JSON for this shot.')
+        else:
+            for key in shot.keyframes:
+                lines.append(f'- {_time(key.time_s)} position={list(key.position_m)}m '
+                             f'look_at={list(key.look_at_m)}m fov_y={key.fov_y_deg:.2f}deg')
         lines.append('- Between keyframes, position, aim and FOV interpolate linearly; held outside keyframes.')
         cache = OrderedDict()
         timeline = []
@@ -295,6 +378,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
         lines.append('COMPOSITION CHANGES:')
         changes = []
         previous = {key: _signature(value) for key, value in initial.items()}
+        emitted = dict(initial)
         previous_view = {entity.key: _state_in_view(entity, initial[entity.key], report_object_occlusion, strict_visibility)
                          for entity in entities}
         last_order = tuple(key for _, key in ordered)
@@ -307,20 +391,24 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                 if entity.is_character or entity.kind in ('placeholder', 'opening'):
                     if signature != previous[key]:
                         changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                       + _format_state(entity, value))
+                                       + _format_delta(entity, emitted[key], value))
+                        emitted[key] = value
                 elif in_view and not previous_view[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
                                    + _format_state(entity, value))
+                    emitted[key] = value
                 elif not in_view and previous_view[key]:
                     prefix = f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
                     if strict_visibility and report_object_occlusion and 'bounds' in value:
-                        changes.append(prefix + _format_state(entity, value))
+                        changes.append(prefix + _format_delta(entity, emitted[key], value))
+                        emitted[key] = value
                     else:
                         changes.append(prefix + _quoted(entity.name) + f' [id={_quoted(key)}] ' +
                                        ('is no longer visible.' if strict_visibility else 'leaves the camera field of view.'))
                 elif in_view and signature != previous[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                   + _format_state(entity, value))
+                                   + _format_delta(entity, emitted[key], value))
+                    emitted[key] = value
                 previous[key] = signature
                 previous_view[key] = in_view
             order = tuple(key for _, key in sorted(

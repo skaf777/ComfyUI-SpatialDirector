@@ -79,7 +79,11 @@ class StrictVisibility(unittest.TestCase):
             for output in outputs[1:]:
                 np.testing.assert_array_equal(outputs[0].args[4].numpy(), output.args[4].numpy())
                 self.assertEqual(outputs[0].args[1], output.args[1])
-                self.assertEqual(outputs[0].args[6], output.args[6])
+                base_debug = json.loads(outputs[0].args[6])
+                actual_debug = json.loads(output.args[6])
+                base_debug.pop('peripheral_vision', None)
+                actual_debug.pop('peripheral_vision', None)
+                self.assertEqual(base_debug, actual_debug)
             self.assertNotEqual(ResultCache.key('p', 's', 1, strict_visibility=False),
                                 ResultCache.key('p', 's', 1, strict_visibility=True))
             schema = {item.id: item for item in SpatialDirectorRender.define_schema().inputs}

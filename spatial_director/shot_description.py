@@ -58,7 +58,8 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
             values[entity.key] = {'region': _region(bounds),
                                   'x': (bounds[0] + bounds[2]) / 2,
                                   'bounds': bounds,
-                                  'depth': _to_camera(pose, entity.center)[2]}
+                                  'depth': _to_camera(pose, entity.center)[2],
+                                  'coverage': composition[entity.key]}
             continue
         state = composition[entity.key]
         if strict_visibility and not state.get('raster_visible', False):
@@ -68,7 +69,7 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
         bounds = state['bounds']
         info = {'region': state['region'],
                 'x': (bounds[0] + bounds[2]) / 2,
-                'bounds': bounds, 'depth': state['depth_m']}
+                'bounds': bounds, 'depth': state['depth_m'], 'coverage': state}
         if report_object_occlusion:
             mask = ids == index + 1
             info['visibility'] = 'visible' if mask.any() else 'fully_occluded'
@@ -82,10 +83,11 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
         values[entity.key] = {'region': projection['region'],
                               'x': (bbox[0] + bbox[2]) / 2,
                               'depth': projection['depth']}
-        area, far_depth = _buffers(pose, shape, background, floor=False)
-        behind = (area != 0) & (ids != 0) & (depth < far_depth - 1e-6)
-        for label in np.unique(ids[behind]):
-            through.add((physical[int(label) - 1].key, entity.key))
+        coverage = composition[entity.key].get('opening_coverage')
+        if coverage:
+            values[entity.key]['coverage'] = coverage
+            for key in coverage['observed']:
+                through.add((key, entity.key))
     relations = set()
     characters = [e for e in physical if e.is_character and e.key in values]
     for entity in entities:
@@ -131,7 +133,7 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True, 
             else:
                 cache.move_to_end(pose)
             timeline.append(cache[pose])
-        values, through, relations = timeline[0]
+        values, through, _ = timeline[0]
         lines.append('At ' + _time(frames[0]['time_s']) + ':')
         for key in values:
             entity = by_id[key]
@@ -146,17 +148,21 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True, 
                           else 'is in the camera field of view but fully occluded')
             else:
                 suffix = 'is in the camera field of view'
+            coverage = values[key].get('coverage', {})
+            extra = ''
+            if 'body_coverage' in coverage:
+                extra = '; approximate mannequin regions: ' + ', '.join(
+                    name + ' ' + status for name, status in coverage['body_coverage'].items())
+            if entity.kind in ('opening', 'placeholder'):
+                extra += '; approximate rectangular proxy plane'
             lines.append('- ' + _label(entity) + ' ' + suffix + ' in the ' + values[key]['region'] +
-                         ' of the frame' + _details(entity) + '.')
-        for left, relation, right in sorted(relations):
-            lines.append('- ' + _label(by_id[left]) + ' is ' + relation + ' ' + _label(by_id[right]) +
-                         (' in the frame.' if relation in ('left of', 'right of') else ' in camera depth.'))
+                         ' of the frame' + extra + _details(entity) + '.')
         for obj, landmark in sorted(through):
             lines.append('- ' + _label(by_id[obj]) + ' is visible through the projected area of ' + _label(by_id[landmark]) + '.')
         if not values:
             lines.append('- No registered object or spatial landmark is in view.')
-        previous_values, previous_through, previous_relations = values, through, relations
-        for frame, (values, through, relations) in zip(frames[1:], timeline[1:]):
+        previous_values, previous_through = values, through
+        for frame, (values, through, _) in zip(frames[1:], timeline[1:]):
             events = []
             for key in sorted(previous_values.keys() - values.keys()):
                 entity = by_id[key]
@@ -179,24 +185,23 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True, 
                 else:
                     events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
             for key in sorted(values.keys() & previous_values.keys()):
+                current_body = values[key].get('coverage', {}).get('body_coverage')
+                previous_body = previous_values[key].get('coverage', {}).get('body_coverage')
+                if current_body is not None and current_body != previous_body:
+                    changes = {name: status for name, status in current_body.items()
+                               if previous_body is None or previous_body.get(name) != status}
+                    events.append(_label(by_id[key]) + ' approximate mannequin regions: ' + ', '.join(
+                        name + ' ' + status for name, status in changes.items()) + '.')
                 if values[key]['region'] != previous_values[key]['region']:
                     events.append(_label(by_id[key]) + ' screen region changes to the ' + values[key]['region'] + ' of the frame.')
             for obj, landmark in sorted(through - previous_through):
                 events.append(_label(by_id[obj]) + ' becomes visible through the projected area of ' + _label(by_id[landmark]) + '.')
             for obj, landmark in sorted(previous_through - through):
                 events.append(_label(by_id[obj]) + ' is no longer visible through the projected area of ' + _label(by_id[landmark]) + '.')
-            for left, relation, right in sorted(relations - previous_relations):
-                events.append(_label(by_id[left]) + ' is now ' + relation + ' ' + _label(by_id[right]) +
-                              (' in the frame.' if relation in ('left of', 'right of') else ' in camera depth.'))
-            for left, relation, right in sorted(previous_relations - relations):
-                if left in values and right in values and not any(r[0] == left and r[2] == right and
-                    ((r[1] in ('left of', 'right of')) == (relation in ('left of', 'right of'))) for r in relations):
-                    events.append(_label(by_id[left]) + ' is no longer ' + relation + ' ' + _label(by_id[right]) +
-                                  (' in the frame.' if relation in ('left of', 'right of') else ' in camera depth.'))
             if events:
                 lines.append('At ' + _time(frame['time_s']) + ':')
                 lines.extend('- ' + event for event in events)
-            previous_values, previous_through, previous_relations = values, through, relations
+            previous_values, previous_through = values, through
         lines.append('')
         lines.extend(orientation_lines(view, entities, timeline, report_object_occlusion, full_spatial_context, strict_visibility))
         lines.append('')

@@ -21,7 +21,7 @@ class ResultCache:
         self._result = None
 
     @staticmethod
-    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None):
+    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None):
         digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
         for text in (storyboard_result, scene_json):
             digest.update((text or "").encode("utf-8", "surrogatepass"))
@@ -35,6 +35,9 @@ class ResultCache:
         digest.update(b"1" if full_spatial_context else b"0")
         digest.update(b"\0peripheral_vision=")
         digest.update(b"1" if (peripheral_vision if strict_visibility is None else strict_visibility) else b"0")
+        if peripheral_vision:
+            digest.update(b"\0peripheral_angles=")
+            digest.update(repr((float(peripheral_horizontal), float(peripheral_vertical), peripheral_left, peripheral_right)).encode("ascii"))
         return digest.hexdigest()
 
     def get(self, key):

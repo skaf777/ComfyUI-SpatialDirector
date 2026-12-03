@@ -18,9 +18,12 @@ class SceneProjection(unittest.TestCase):
         a, b = [{o['id']: o['initial'] for o in s['objects']} for s in shots]
         self.assertGreater(sum(a['left']['bbox'][::2]) / 2, .5)
         self.assertLess(sum(b['left']['bbox'][::2]) / 2, .5)
-        rel = lambda o: o['relative_to_characters'][0]['depth_relation']
-        self.assertEqual((rel(a['near']), rel(b['near'])), ('in_front_of', 'behind'))
-        self.assertEqual((rel(a['far']), rel(b['far'])), ('behind', 'in_front_of'))
+        def depth(shot, key):
+            return next(o for o in shot['objects'] if o['id'] == key)['initial']['depth_m']
+        self.assertLess(depth(shots[0], 'near'), depth(shots[0], 'person'))
+        self.assertGreater(depth(shots[1], 'near'), depth(shots[1], 'person'))
+        self.assertGreater(depth(shots[0], 'far'), depth(shots[0], 'person'))
+        self.assertLess(depth(shots[1], 'far'), depth(shots[1], 'person'))
 
     def test_same_camera_with_changed_frame_record_is_recomputed(self):
         doc = scene(objects=[box('desk', 'Desk', (0, 0, 3), (1, 1, 1))])

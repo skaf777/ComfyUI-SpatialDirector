@@ -3,6 +3,7 @@
 from collections import OrderedDict
 from itertools import groupby
 import zlib
+import threading
 
 import numpy as np
 
@@ -11,6 +12,37 @@ from .projection import CameraPose
 from .render import HEIGHT, WIDTH, Mesh, _background, build_mesh, transform_character_mesh
 from .rendered_composition import IsolatedMaskCache, _frame_state, _rendered_shot_composition_steps
 from .shot_description import _buffers, _landmark_mesh, _shot_state, _shot_composition_description_steps
+
+
+class BoundedBufferCache:
+    """Compressed per-frame buffers, with a fixed memory ceiling and thread-safe LRU."""
+
+    def __init__(self, max_bytes=64 * 1024 * 1024):
+        self.max_bytes = max_bytes
+        self.size = 0
+        self.entries = OrderedDict()
+        self.lock = threading.Lock()
+
+    def __setitem__(self, key, value):
+        size = sum(map(len, value))
+        with self.lock:
+            old = self.entries.pop(key, None)
+            if old is not None:
+                self.size -= sum(map(len, old))
+            if size > self.max_bytes:
+                return
+            while self.size + size > self.max_bytes:
+                _, removed = self.entries.popitem(last=False)
+                self.size -= sum(map(len, removed))
+            self.entries[key] = value
+            self.size += size
+
+    def get(self, key):
+        with self.lock:
+            result = self.entries.get(key)
+            if result is not None:
+                self.entries.move_to_end(key)
+            return result
 
 
 class RenderContext:
@@ -34,6 +66,7 @@ class RenderContext:
         self._key = None
         self._buffers = None
         self.saved_buffers = None
+        self.peripheral_status = None
         self.isolated_cache = IsolatedMaskCache()
         self.report_object_occlusion = True
         self.strict_visibility = True
@@ -122,10 +155,10 @@ def _requested_frames(analysis):
             yield frame
 
 
-def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):
+def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False):
     context.report_object_occlusion = report_object_occlusion
     context.strict_visibility = strict_visibility
-    generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility),
+    generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=compact_camera),
                   _shot_composition_description_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility)]
     pending = [None, None]
     results = [None, None]
@@ -142,12 +175,15 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
         pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
         entities, physical, full, pieces = context.geometry(frame)
         buffers = _buffers(pose, full, context.background)
+        key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
         if context.saved_buffers is not None:
-            key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             context.saved_buffers[key] = tuple(zlib.compress(value.tobytes(), 1) for value in buffers)
+        peripheral_status = {} if context.peripheral_status is not None else None
         composition = _frame_state(frame, entities, physical, full,
                                    pieces, context.background, WIDTH / HEIGHT, buffers,
-                                   context.isolated_cache, context.report_object_occlusion)
+                                   context.isolated_cache, context.report_object_occlusion, peripheral_status)
+        if peripheral_status is not None:
+            context.peripheral_status[key] = peripheral_status
         shot = _shot_state(frame, entities, physical, full,
                            context.landmarks, context.background, buffers,
                            context.report_object_occlusion, composition, strict_visibility)
