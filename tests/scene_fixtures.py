@@ -10,6 +10,7 @@ SCENE_SCHEMA = "sceneforge.resolved_spatial_scene/1"
 
 def box(object_id, name, position, size, orientation_deg=0, primitive_type="box"):
     return {"id": object_id, "name": name, "primitive_type": primitive_type,
+            "occlusion_geometry": {"mode": "solid"},
             "position": {"x": position[0], "y": position[1], "z": position[2]},
             "size": {"x": size[0], "y": size[1], "z": size[2]},
             "orientation_deg": orientation_deg}

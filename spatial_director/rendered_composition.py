@@ -244,7 +244,7 @@ def _format_state(entity, state):
     if 'projected_pixels' in state:
         label += f'; pixels={state["visible_pixels"]}/{state["projected_pixels"]} visible'
     if 'reference_visibility' in state:
-        label += f'; reference-visibility={state["reference_visibility"]} (box-ray sampling)'
+        label += f'; reference-visibility={state["reference_visibility"]} (bounds and mesh-ray sampling)'
     if state.get('occluders'):
         label += '; occluded-by IDs=' + ','.join(_quoted(x) for x in state['occluders'])
     if state.get('occluded_by_floor'):

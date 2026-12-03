@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.10.0. Versions follow Semantic Versioning.
+Version 1.11.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -291,3 +291,52 @@ skip when that file is absent.
 
 One acceptance test imports the node package, so it needs an interpreter where ComfyUI's `comfy_api` is
 importable, for example ComfyUI's bundled Python with the ComfyUI root on `sys.path`.
+
+### Placement bounds and opaque geometry
+
+`position`, `size`, `orientation_deg`, and `primitive_type` describe placement bounds: where the
+object is, how large it is, and how it relates to the rest of the scene. They do not decide what
+blocks the view. `occlusion_geometry` does, and the previs mesh, the visibility rays, the ID buffer
+and the sampled reports all read that one geometry.
+
+Three modes:
+
+- `{"mode": "solid"}` — the bounding primitive is opaque. It is drawn as a solid surface and blocks
+  visibility. An object whose `primitive_type` is not `box`, `cylinder` or `sphere` (a door or a
+  window, for example) occupies its bounds as a box.
+- `{"mode": "open"}` — the bounds take part in spatial projection, placement and relations but never
+  occlude and are not drawn as a solid surface. Use it for a manipulator, gantry, frame or cable run
+  whose bounding box is mostly empty air.
+- `{"mode": "components"}` (also accepted as `"custom"`) — only the listed primitives are opaque.
+
+An object without `occlusion_geometry` is treated as `solid`: older packets keep the shape their
+bounds describe. Walls and character mannequins are always opaque. Openings and placeholders are
+always transparent. A door explicitly marked `state: "open"` stays transparent; `state: "closed"`
+or no state is solid.
+
+For compound equipment use `"mode": "components"` with a `components` array. Each component has
+`primitive_type` (`box`, `cylinder`, or `sphere`), `center` and `size` objects with metre-valued
+`x`, `y`, `z`, and optional `orientation_deg`. Component centers are offsets from the center of the
+placement bounds in the object's local axes; component rotation is relative to the object. For
+example:
+
+```json
+"occlusion_geometry": {
+  "mode": "components",
+  "components": [
+    {"primitive_type": "box", "center": {"x": -0.8, "y": 0, "z": 0}, "size": {"x": 0.1, "y": 2, "z": 0.3}},
+    {"primitive_type": "box", "center": {"x": 0.8, "y": 0, "z": 0}, "size": {"x": 0.1, "y": 2, "z": 0.3}}
+  ]
+}
+```
+
+Previs and visibility rays use the same component meshes, so a component that stands in front of a
+body hides exactly that part of it and the open middle does not. Unsupported or incomplete
+components do not become solid bounds. Visibility remains sampled and is not proof of the real
+scene's appearance.
+
+In SceneForge the same field is the **OCCLUSION TYPE** control of every Blocking Map object:
+SOLID, OPEN or CUSTOM, with a component editor for positions, sizes and rotations. The saved map and
+the TAKE PACKET carry the mode per object; walls, mannequins and non-physical markers show their
+fixed mode and are not switchable.
+

@@ -3,7 +3,7 @@
 Visibility is a finite box-surface ray sample, not an exact hidden-surface solution.
 """
 from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _dict, _items, _entity,
-                         _ray_box, _screen, _sub, _to_camera)
+                         _ray_box, _ray_opaque, _screen, _sub, _to_camera)
 
 SCHEMA = "spatialdirector.scene_projection/2"
 BBOX_CHANGE = 0.1  # fraction of frame width or height
@@ -45,7 +45,7 @@ def _visibility(pose, entity, entities, aspect):
         for other in entities:
             if other is entity or other.kind in ("opening", "placeholder"):
                 continue
-            hit = _ray_box(pose.position, direction, other)
+            hit = _ray_opaque(pose.position, direction, other)
             if hit is not None and hit < nearest:
                 nearest, blocker = hit, other
         if blocker is not None:
@@ -167,13 +167,13 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
               "object_occlusion": "reported" if report_object_occlusion else "suppressed",
               "changes": "every frame is evaluated; categorical changes are immediate; bbox changes at >= 0.1 frame fraction and depth at >= 0.5 m since last reported value; values rounded to 0.001; unchanged fields retain their previous values; time_s is take time"}
     if report_object_occlusion:
-        method["visibility"] = ("sampled oriented box surfaces and box-ray blockers; openings and placeholders do "
+        method["visibility"] = ("sampled oriented bounds and previs mesh blockers; openings and placeholders do "
                                 "not block; placeholder visibility describes its reference bounds, not a physical "
                                 "surface; not exact visibility")
     else:
         method["visibility"] = ("interior object occlusion is not evaluated; every object whose projected bounds "
                                 "intersect the frame is reported with its projected bounds, screen region and "
-                                "camera depth. Character visibility is still sampled against oriented box surfaces.")
+                                "camera depth. Character visibility is still sampled against previs mesh surfaces.")
     return {"schema": SCHEMA, "fps": analysis["fps"],
             "method": method,
             "unresolved_objects": unresolved, "shots": shots}

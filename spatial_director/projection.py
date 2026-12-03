@@ -143,9 +143,9 @@ def project_point(pose, point, aspect):
 
 class Entity:
     __slots__ = ("key", "name", "label", "kind", "primitive", "picture", "present", "center", "half", "right",
-                 "forward", "eye_height", "description")
+                 "forward", "eye_height", "description", "occlusion_geometry")
 
-    def __init__(self, key, name, kind, primitive, picture, present, center, half, right, forward, eye_height, description=""):
+    def __init__(self, key, name, kind, primitive, picture, present, center, half, right, forward, eye_height, description="", occlusion_geometry=None):
         self.key = key
         self.name = name
         self.label = name
@@ -159,6 +159,7 @@ class Entity:
         self.forward = forward
         self.eye_height = eye_height
         self.description = description
+        self.occlusion_geometry = occlusion_geometry
 
     @property
     def is_character(self):
@@ -177,6 +178,39 @@ def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     return float(value)
+
+
+def _occlusion_geometry(item, kind, label, notes):
+    """Opaque shape of an entity: explicit occlusion_geometry or the documented default.
+
+    Placement bounds always stay the entity's position, size and relations. Only the
+    visibility geometry changes: SOLID is the whole bound, OPEN is nothing, and
+    COMPONENTS is the list of primitives. Walls, character mannequins and non-physical
+    markers keep their established behaviour; older objects without the field are solid.
+    """
+    raw = item.get("occlusion_geometry")
+    mode = raw.get("mode") if isinstance(raw, dict) else None
+    if isinstance(mode, str):
+        mode = mode.strip().lower()
+    if mode in ("custom", "compound", "parts"):
+        mode = "components"
+    explicit = mode in ("solid", "open", "components")
+    if raw is not None and not explicit:
+        notes.append(f"{label}: unrecognised occlusion geometry; the placement bounds are treated as solid.")
+    if kind in ("opening", "placeholder"):
+        return {"mode": "open"}
+    if kind == "character":
+        return {"mode": "solid"}
+    if explicit:
+        if mode == "components":
+            components = raw.get("components")
+            return {"mode": "components", "components": components if isinstance(components, list) else []}
+        return {"mode": mode}
+    # Packets saved before OCCLUSION TYPE: an ordinary object fills its bounds. A door
+    # that declares itself open keeps the old transparent behaviour.
+    if kind == "object" and item.get("type") == "door" and item.get("state") == "open":
+        return {"mode": "open"}
+    return {"mode": "solid"}
 
 
 def _entity(item, kind, notes):
@@ -221,8 +255,8 @@ def _entity(item, kind, notes):
     primitive = item.get("primitive_type") if isinstance(item.get("primitive_type"), str) else "box"
     if kind == "character":
         primitive = "mannequin"
-    elif kind != "placeholder" and primitive not in ("box", "cylinder", "sphere"):
-        notes.append(f"{label}: primitive_type '{primitive}' is measured as a bounding box and rendered as a box.")
+    elif kind not in ("placeholder", "wall") and primitive not in ("box", "cylinder", "sphere"):
+        notes.append(f"{label}: primitive_type '{primitive}' is measured as a bounding box; its solid shape is that box.")
     center_y = y if kind == "placeholder" else y + height / 2
     if kind == "placeholder":
         base, top = _number(item.get("base_y")), _number(item.get("top_y"))
@@ -234,8 +268,9 @@ def _entity(item, kind, notes):
             if abs(center_y - y) > 1e-6 or abs(height - size["y"]) > 1e-6:
                 notes.append(f"{label}: base_y/top_y disagree with position.y/size.y; vertical bounds are used.")
     description = item.get("description") if isinstance(item.get("description"), str) else ""
+    geometry = _occlusion_geometry(item, kind, label, notes)
     return Entity(str(key), name or str(key), kind, primitive, picture, present,
-                  (x, center_y, z), (width / 2, height / 2, depth / 2), right, forward, eye_height, description)
+                  (x, center_y, z), (width / 2, height / 2, depth / 2), right, forward, eye_height, description, geometry)
 
 
 def scene_entities(scene, notes):
@@ -445,6 +480,37 @@ def _ray_box(origin, direction, entity):
     return max(enter, 0.0)
 
 
+def _ray_opaque(origin, direction, entity):
+    """Intersect the exact triangle mesh used by the previs, including mannequins."""
+    if entity.kind in ("opening", "placeholder"):
+        return None
+    import numpy as np
+    from .render import occlusion_mode, opaque_triangles
+    if not entity.is_character:
+        mode = occlusion_mode(entity.occlusion_geometry)
+        if mode not in ("solid", "components"):
+            return None
+        if mode == "solid" and _ray_box(origin, direction, entity) is None:
+            return None
+    triangles = opaque_triangles(entity)
+    if not len(triangles):
+        return None
+    edge1 = triangles[:, 1] - triangles[:, 0]
+    edge2 = triangles[:, 2] - triangles[:, 0]
+    ray = np.asarray(direction, dtype=np.float64)
+    h = np.cross(ray, edge2)
+    det = np.einsum('ij,ij->i', edge1, h)
+    valid = det > 1e-10  # Match the previs back-face culling.
+    inverse = np.divide(1.0, det, out=np.zeros_like(det), where=valid)
+    offset = np.asarray(origin, dtype=np.float64) - triangles[:, 0]
+    u = inverse * np.einsum('ij,ij->i', offset, h)
+    q = np.cross(offset, edge1)
+    v = inverse * (q @ ray)
+    distance = inverse * np.einsum('ij,ij->i', edge2, q)
+    valid &= (u >= -1e-7) & (v >= -1e-7) & (u + v <= 1 + 1e-7) & (distance >= 0)
+    return float(distance[valid].min()) if valid.any() else None
+
+
 def _occlusion(pose, entity, aspect, entities):
     samples = character_samples(entity)
     in_frame = blocked = 0
@@ -463,7 +529,7 @@ def _occlusion(pose, entity, aspect, entities):
         for other in entities:
             if other.key == entity.key or other.kind in ("opening", "placeholder"):
                 continue
-            hit = _ray_box(pose.position, direction, other)
+            hit = _ray_opaque(pose.position, direction, other)
             if hit is not None and hit < best:
                 best = hit
                 blocker = other.label

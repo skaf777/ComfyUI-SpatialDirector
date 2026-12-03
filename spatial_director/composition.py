@@ -198,7 +198,7 @@ def spatial_text(analysis, report_object_occlusion=True, full_spatial_context=Tr
         f"frames: {analysis['frame_count']} at {FPS} fps | shots: {len(shots)}",
         "screen coordinates are frame fractions from the top-left corner; ranges cover every frame of the shot "
         "and may leave 0-1 past a frame edge",
-        "character visibility accounts for full occlusion by scene primitives; static boxes are reported by "
+        "character visibility samples opaque previs geometry; static boxes are reported by "
         "frame coverage",
         ("interior objects: every object whose projected bounds intersect the camera frame is reported with its "
          "projected screen bounds and camera depth; object occlusion is reported."

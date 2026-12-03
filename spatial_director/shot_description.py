@@ -72,7 +72,9 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
                 'bounds': bounds, 'depth': state['depth_m'], 'coverage': state}
         if report_object_occlusion:
             mask = ids == index + 1
-            info['visibility'] = 'visible' if mask.any() else 'fully_occluded'
+            info['visibility'] = ('visible' if mask.any() else 'unknown'
+                                  if state['status'] == 'projected_but_unresolved_at_render_resolution'
+                                  else 'fully_occluded')
         values[entity.key] = info
     through = set()
     for entity, shape in landmarks:

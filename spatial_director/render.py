@@ -208,6 +208,57 @@ def _entity_color(entity, index):
     return (shade, shade * 0.985, shade * 0.95)
 
 
+def occlusion_mode(geometry):
+    """Canonical occlusion mode: solid, open, components or None when unspecified."""
+    mode = geometry.get("mode") if isinstance(geometry, dict) else None
+    if isinstance(mode, str):
+        mode = mode.strip().lower()
+    if mode in ("custom", "compound", "parts"):
+        return "components"
+    return mode if mode in ("solid", "open", "components") else None
+
+
+def opaque_components(entity):
+    """Opaque solids in world coordinates; placement bounds are never implicit object solids."""
+    geometry = entity.occlusion_geometry
+    mode = occlusion_mode(geometry)
+    if mode == "solid":
+        # Any primitive without its own surface (door, window, untyped object) occupies
+        # its bounds as a box; box, cylinder and sphere keep their measured shape.
+        primitive = entity.primitive if entity.primitive in ("box", "cylinder", "sphere") else "box"
+        return [(primitive, entity.center, entity.half, entity.right, entity.forward)]
+    if mode != "components" or not isinstance(geometry.get("components"), list):
+        return []
+    result = []
+    for component in geometry["components"]:
+        if not isinstance(component, dict) or component.get("primitive_type") not in ("box", "cylinder", "sphere"):
+            continue
+        offset, size = component.get("center"), component.get("size")
+        if not isinstance(offset, dict) or not isinstance(size, dict):
+            continue
+        values = [offset.get(a) for a in "xyz"] + [size.get(a) for a in "xyz"]
+        angle = component.get("orientation_deg", 0)
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in values + [angle]) or min(values[3:]) <= 0:
+            continue
+        x, y, z = values[:3]
+        center = (entity.center[0] + x * entity.right[0] + z * entity.forward[0],
+                  entity.center[1] + y,
+                  entity.center[2] + x * entity.right[2] + z * entity.forward[2])
+        yaw = math.radians(angle)
+        right = (math.cos(yaw) * entity.right[0] - math.sin(yaw) * entity.forward[0], 0,
+                 math.cos(yaw) * entity.right[2] - math.sin(yaw) * entity.forward[2])
+        forward = (math.sin(yaw) * entity.right[0] + math.cos(yaw) * entity.forward[0], 0,
+                   math.sin(yaw) * entity.right[2] + math.cos(yaw) * entity.forward[2])
+        result.append((component["primitive_type"], center, tuple(v / 2 for v in values[3:]), right, forward))
+    return result
+
+
+@lru_cache(maxsize=512)
+def opaque_triangles(entity):
+    mesh = build_mesh([entity])
+    return mesh.vertices[mesh.triangles].astype(np.float64)
+
+
 def build_mesh(entities, with_ranges=False):
     out = ([], [], [])
     palette = character_palette(entities)
@@ -231,14 +282,14 @@ def build_mesh(entities, with_ranges=False):
             continue
         start = len(out[1])
         color = _entity_color(entity, index)
-        size = (entity.half[0] * 2, entity.half[1] * 2, entity.half[2] * 2)
-        if entity.primitive == "cylinder":
-            _append_cylinder(out, entity.center, entity.right, entity.forward,
-                             entity.half[0], entity.half[1], entity.half[2], color)
-        elif entity.primitive == "sphere":
-            _append_sphere(out, entity.center, entity.half, color, right=entity.right, forward=entity.forward)
-        else:
-            _append_box(out, entity.center, entity.right, entity.forward, size, color)
+        for primitive, center, half, right, forward in opaque_components(entity):
+            size = tuple(2 * value for value in half)
+            if primitive == "cylinder":
+                _append_cylinder(out, center, right, forward, *half, color)
+            elif primitive == "sphere":
+                _append_sphere(out, center, half, color, right=right, forward=forward)
+            else:
+                _append_box(out, center, right, forward, size, color)
         parts.extend([part_id] * (len(out[1]) - start))
         part_id += 1
         ranges.append((entity, first, len(out[1])))
