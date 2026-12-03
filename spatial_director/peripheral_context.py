@@ -4,25 +4,30 @@ import numpy as np
 
 from .projection import CameraPose, _to_camera
 from .render import WIDTH, HEIGHT, _warp_indices
-from .scene_projection import _registered
+from .scene_projection import _registered, BBOX_CHANGE, DEPTH_CHANGE_M
 
 
-def _cardinal(vector, axes):
-    # Only use cardinal labels actually specified in the Blocking Map.
+def _cardinal(vector, cardinal_directions):
+    """Map a world vector to compass points using only explicit map directions."""
     directions = {'east': (1, 0), 'west': (-1, 0), 'north': (0, 1), 'south': (0, -1)}
-    values = []
+    east = north = 0.0
     for component, axis in ((vector[0], 'x'), (vector[2], 'z')):
-        text = str(axes.get(axis, '')).lower().strip()
-        found = [name for name in directions if name in text]
-        if len(found) > 1:
-            import re
-            match = re.search(r'(?:toward|towards|to)\s+(?:the\s+)?(north|south|east|west)', text)
-            found = [match.group(1)] if match else []
-        if len(found) != 1:
+        if abs(component) < 1e-9:
+            continue
+        sign = 'positive' if component > 0 else 'negative'
+        opposite = 'negative' if component > 0 else 'positive'
+        label = str(cardinal_directions.get(sign + '_' + axis, '')).strip().lower()
+        inverse = str(cardinal_directions.get(opposite + '_' + axis, '')).strip().lower()
+        direction = directions.get(label)
+        reverse = directions.get(inverse)
+        if direction is None and reverse is not None:
+            direction = (-reverse[0], -reverse[1])
+        elif direction is not None and reverse is not None and direction != (-reverse[0], -reverse[1]):
             return None
-        values.append((component, directions[found[0]]))
-    east = sum(a * b[0] for a, b in values)
-    north = sum(a * b[1] for a, b in values)
+        if direction is None:
+            return None
+        east += abs(component) * direction[0]
+        north += abs(component) * direction[1]
     if math.hypot(east, north) < 1e-9:
         return None
     names = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
@@ -79,20 +84,96 @@ def _nearby_wall(entity, walls):
     return matches[0] if len(matches) == 1 else None
 
 
+# Categorical changes are immediate; numeric values are compared to the last emitted value.
+# Bounding boxes and depth use scene_projection's established thresholds.
+WALL_BOUNDS_CHANGE_M = 0.1
+CAMERA_POSITION_CHANGE_M = 0.1
+CAMERA_FORWARD_CHANGE = 0.05
+
+
+def _difference(old, new, field=''):
+    """Return a sparse recursive patch relative to the last emitted state."""
+    if isinstance(new, dict) and isinstance(old, dict):
+        changes = {}
+        removed = sorted(old.keys() - new.keys())
+        if removed:
+            changes['$remove'] = removed
+        for key, value in new.items():
+            if key not in old:
+                changes[key] = value
+            else:
+                changed, delta = _difference(old[key], value, key)
+                if changed:
+                    changes[key] = delta
+        return bool(changes), changes
+    if isinstance(new, list) and isinstance(old, list):
+        thresholds = {'bbox': BBOX_CHANGE, 'camera_space_m': DEPTH_CHANGE_M,
+                      'world_delta_m': DEPTH_CHANGE_M, 'horizontal_m': WALL_BOUNDS_CHANGE_M,
+                      'vertical_m': WALL_BOUNDS_CHANGE_M, 'position_m': CAMERA_POSITION_CHANGE_M,
+                      'forward_world': CAMERA_FORWARD_CHANGE}
+        threshold = thresholds.get(field)
+        if threshold is not None and len(old) == len(new) and all(isinstance(v, (int, float)) for v in old + new):
+            return any(abs(a - b) >= threshold for a, b in zip(old, new)), new
+    if field == 'depth_m' and isinstance(old, (int, float)) and isinstance(new, (int, float)):
+        return abs(old - new) >= DEPTH_CHANGE_M, new
+    return old != new, new
+
+
+def _apply_patch(target, patch):
+    for key in patch.get('$remove', []):
+        target.pop(key, None)
+    for key, value in patch.items():
+        if key == '$remove':
+            continue
+        if isinstance(value, dict) and isinstance(target.get(key), dict):
+            _apply_patch(target[key], value)
+        else:
+            target[key] = value
+
+
 def peripheral_context(analysis, context):
+    import copy
     source = {key: item for _, item, key in _registered(analysis['scene']) if key}
-    axes = analysis['scene'].get('coordinate_system', {}).get('axes', {}) or {}
+    coordinate_system = analysis['scene'].get('coordinate_system') or {}
+    axes = coordinate_system.get('axes') or {}
+    cardinal = coordinate_system.get('cardinal_directions') or {}
+    entities = analysis['entities']
+    walls = [e for e in entities if e.kind == 'wall']
+    catalog = {}
+    characters_catalog = {}
+    for e in entities:
+        raw = source.get(e.key, {})
+        if e.is_character:
+            characters_catalog[e.key] = {'name': e.name, 'picture': raw.get('picture'),
+                                          'reference_ref_id': raw.get('reference_ref_id')}
+            continue
+        if not e.present:
+            continue
+        item = {'name': e.name, 'kind': e.kind, 'position': raw.get('position'), 'size': raw.get('size'),
+                'orientation_deg': raw.get('orientation_deg'), 'world_center_m': list(e.center),
+                'world_position_cardinal': _cardinal(e.center, cardinal),
+                'world_forward': list(e.forward), 'orientation_cardinal': _cardinal(e.forward, cardinal),
+                'reference_ref_id': raw.get('reference_ref_id'), 'picture': raw.get('picture')}
+        if e.kind in ('object', 'opening'):
+            wall_id = _nearby_wall(e, walls)
+            if wall_id:
+                item['near_wall_id'] = wall_id
+        for field in ('wall_id', 'parent_wall_id', 'host_wall_id'):
+            if raw.get(field) is not None:
+                item[field] = raw[field]
+        catalog[e.key] = item
+
     shots = []
     for view in analysis['shots']:
-        frames_out = []
-        last_key = last_value = None
+        initial = None
+        changes = []
+        previous = None
+        last_key = None
         for frame in view['frames']:
             if not view['evaluated'] or frame['position'] is None:
                 continue
             key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             if key == last_key:
-                last_value['end_frame_exclusive'] = frame['frame_index'] + 1
-                last_value['end_time_s_exclusive'] = round((frame['frame_index'] + 1) / analysis['fps'], 6)
                 continue
             pose = CameraPose(*key[:3])
             entities, physical, _, _ = context.geometry(frame)
@@ -100,56 +181,58 @@ def peripheral_context(analysis, context):
             labels = {e.key: i + 1 for i, e in enumerate(physical)}
             visible_labels = set(int(i) for i in np.unique(ids) if i)
             characters = [e for e in entities if e.is_character and e.present]
-            walls = [e for e in entities if e.kind == 'wall']
-            values = []
+            values = {}
             for e in entities:
                 if e.is_character or not e.present:
                     continue
                 record = frame['entities'][e.key]
                 box = record.get('bbox')
                 is_visible = labels.get(e.key) in visible_labels
-                # Openings and placeholders have no raster surface: use their existing landmark projection.
                 if e.kind in ('opening', 'placeholder'):
                     is_visible = record.get('state') in ('visible', 'occluded') and box is not None
                 is_peripheral = (record.get('state') == 'outside' and box is not None and record.get('depth', 0) > 0
                                  and all(math.isfinite(v) for v in box)
                                  and box[0] <= 1.5 and box[2] >= -.5 and box[1] <= 1.5 and box[3] >= -.5)
                 category = 'VISIBLE' if is_visible else 'PERIPHERAL' if is_peripheral else 'OFFSCREEN'
-                item = {'id': e.key, 'name': e.name, 'kind': e.kind, 'category': category}
+                item = {'category': category}
                 if category != 'OFFSCREEN':
-                    raw = source.get(e.key, {})
                     camera = _to_camera(pose, e.center)
-                    item.update(position=raw.get('position'), size=raw.get('size'), orientation_deg=raw.get('orientation_deg'),
-                                world_center_m=list(e.center), world_forward=list(e.forward), world_cardinal=_cardinal(e.forward, axes),
-                                reference_ref_id=raw.get('reference_ref_id'), picture=raw.get('picture'),
-                                bbox=[round(v, 4) for v in box] if box else None,
+                    item.update(bbox=[round(v, 4) for v in box] if box else None,
                                 screen=_screen(box) if box else None, frame_edges=_sides(box) if box else [],
                                 camera_space_m=[round(v, 3) for v in camera], depth_m=round(camera[2], 3),
                                 depth_band=('foreground' if camera[2] < 2.5 else 'background' if camera[2] > 6 else 'midground'),
-                                relative_to_characters=[{'id': c.key, 'name': c.name,
+                                relative_to_characters={c.key: {
                                     'world_delta_m':[round(e.center[i]-c.center[i],3) for i in range(3)],
-                                    'camera_depth_relation': 'in_front_of' if camera[2] < _to_camera(pose,c.center)[2]-1e-9 else 'behind' if camera[2] > _to_camera(pose,c.center)[2]+1e-9 else 'same_depth'} for c in characters])
-                    if e.kind in ('object', 'opening'):
-                        wall_id = _nearby_wall(e, walls)
-                        if wall_id:
-                            item['near_wall_id'] = wall_id
-                            item['near_wall_basis'] = 'unique wall within 0.3m and spanning object'
+                                    'camera_depth_relation': 'in_front_of' if camera[2] < _to_camera(pose,c.center)[2]-1e-9 else 'behind' if camera[2] > _to_camera(pose,c.center)[2]+1e-9 else 'same_depth'} for c in characters})
                     if e.kind == 'wall' and box:
                         item['virtual_peripheral_edges'] = [side for side, condition in (('left', box[0] < 0 and box[2] >= -.5), ('right', box[2] > 1 and box[0] <= 1.5), ('top', box[1] < 0 and box[3] >= -.5), ('bottom', box[3] > 1 and box[1] <= 1.5)) if condition]
-                        item['virtual_peripheral_edges_basis'] = 'projected bounding box; virtual extent, not an occlusion test'
                     if e.kind == 'wall' and is_visible:
-                        item['visible_wall_local_bounds'] = _wall_bounds(e, pose, ids, depth, labels[e.key])
-                    # Only explicit associations are carried through; no proximity inference.
-                    for field in ('wall_id', 'parent_wall_id', 'host_wall_id'):
-                        if raw.get(field) is not None:
-                            item[field] = raw[field]
-                values.append(item)
-            value = {'start_frame':frame['frame_index'], 'end_frame_exclusive':frame['frame_index']+1,
-                     'start_time_s':frame['time_s'], 'end_time_s_exclusive':round((frame['frame_index']+1)/analysis['fps'],6),
-                     'camera':{'position_m':list(pose.position), 'forward_world':list(pose.forward),
-                               'look_cardinal':_cardinal(pose.forward, axes)}, 'entities':values}
-            frames_out.append(value)
-            last_key, last_value = key, value
-        shots.append({'shot_id':view['shot'].shot_id, 'intervals':frames_out})
-    return {'schema':'spatialdirector.peripheral_context/1', 'virtual_frame':[-.5,-.5,1.5,1.5],
-            'coordinate_axes':axes, 'instructions':'VISIBLE uses the actual ID buffer (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when map axes do not define them.', 'shots':shots}
+                        bounds = _wall_bounds(e, pose, ids, depth, labels[e.key])
+                        item['visible_wall_local_bounds'] = {k: bounds[k] for k in ('horizontal_m', 'vertical_m')} if bounds else None
+                values[e.key] = item
+            current = {'camera': {'position_m':list(pose.position), 'forward_world':list(pose.forward),
+                                  'look_cardinal':_cardinal(pose.forward, cardinal)}, 'entities':values}
+            when = {'frame_index': frame['frame_index'], 'time_s': frame['time_s']}
+            if initial is None:
+                initial = {**when, **copy.deepcopy(current)}
+                previous = copy.deepcopy(current)
+            else:
+                changed, delta = _difference(previous, current)
+                if changed:
+                    changes.append({**when, **delta})
+                    _apply_patch(previous, copy.deepcopy(delta))
+            last_key = key
+        shot = view['shot']
+        shots.append({'shot_id':shot.shot_id, 'start_s':shot.start_s, 'end_s':shot.end_s,
+                      'initial':initial, 'changes':changes})
+    return {'schema':'spatialdirector.peripheral_context/2', 'virtual_frame':[-.5,-.5,1.5,1.5],
+            'coordinate_axes':axes, 'cardinal_directions':cardinal,
+            'method': {'changes': 'Each shot starts with initial state; apply changes in order. Dictionary patches merge recursively; $remove lists deleted keys, while null is a value. Unchanged fields retain their last reported values; times are take time. Changes apply until the next change or shot end.',
+                       'thresholds': {'bbox_frame_fraction':BBOX_CHANGE, 'camera_space_and_character_delta_m':DEPTH_CHANGE_M,
+                                      'depth_m':DEPTH_CHANGE_M, 'wall_bounds_m':WALL_BOUNDS_CHANGE_M,
+                                      'camera_position_m':CAMERA_POSITION_CHANGE_M, 'camera_forward_component':CAMERA_FORWARD_CHANGE},
+                       'wall_bounds': 'Visible ID-buffer pixels, inverse-depth and calibrated raster rays; bounds may include gaps. Local origin is wall box centre; horizontal along longer local horizontal axis, vertical +Y.',
+                       'wall_association': 'near_wall_id only for a unique wall within 0.3 m spanning the object',
+                       'virtual_peripheral_edges': 'projected bounding box; virtual extent, not an occlusion test'},
+            'instructions':'VISIBLE uses the actual ID buffer (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when not specified by the map. World position, orientation, camera look and screen location are distinct.',
+            'objects':catalog, 'characters':characters_catalog, 'shots':shots}

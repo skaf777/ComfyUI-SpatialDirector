@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.8.0. Versions follow Semantic Versioning.
+Version 1.9.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -48,15 +48,18 @@ surfaces.
   objects outside the frame. OFF filters the compiler scene to objects entering the field of view.
 - `OBJECT OCCLUSION` (OFF by default) adds occlusion states, visible and isolated pixel counts, occluder IDs
   and sampled reference visibility when ON. OFF suppresses these object occlusion details.
-- `PERIPHERAL VISION` (ON by default) adds a `[PERIPHERAL SPATIAL CONTEXT]` section to `COMPILER_INPUT`. It
-  describes the area around the real frame without changing it: every non-character entity is sorted into
-  `VISIBLE` (pixels in the scene ID buffer), `PERIPHERAL` (outside the frame but inside a virtual frame that
-  extends half a frame on each side) or `OFFSCREEN`. `VISIBLE` and `PERIPHERAL` entries carry world position,
-  size, orientation, a cardinal direction when the map axes define one, camera-space depth, screen side,
-  depth relations to the characters, explicit wall associations and, for walls, the local bounds measured
-  from the ID buffer. A wall that spans the object and lies within 0.3 m is named when exactly one qualifies.
-  `OFFSCREEN` entries list only the identity. Intervals are repeated only when the camera pose or the
-  character state changes.
+- `PERIPHERAL VISION` (ON by default) adds a `[PERIPHERAL SPATIAL CONTEXT]` section (schema
+  `spatialdirector.peripheral_context/2`) to `COMPILER_INPUT` without changing the frame. Static data for
+  every non-character entity and every character sits in the `objects` and `characters` catalogs, including
+  explicit wall associations and a single spanning wall within 0.3 m when exactly one qualifies. Each shot
+  starts with an `initial` state and then lists sparse `changes` that merge over it in order: every
+  non-character entity is sorted into `VISIBLE` (pixels in the scene ID buffer), `PERIPHERAL` (outside the
+  frame but inside a virtual frame extending half a frame on each side) or `OFFSCREEN`. Per-frame entries
+  carry category, screen bounds and side, camera-space depth and band, depth relations to the characters,
+  virtual peripheral edges for walls and, for visible walls, local bounds measured from the ID buffer.
+  Cardinal labels for world position and facing come only from the explicit `cardinal_directions` of the
+  scene map. The section's `method` block states the thresholds used for bounds, depth, wall bounds, camera
+  position and camera forward; categorical changes apply immediately.
 
 The switches do not change PREVIS frames, geometry, navigation or camera placement. Each is part of the text
 result cache key; analysis and PREVIS frames use a shared base cache.
