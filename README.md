@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.11.0. Versions follow Semantic Versioning.
+Version 1.12.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -72,6 +72,15 @@ surfaces.
   along that side. Defaults approximate the previous fixed 2x frame for a 50° vertical FOV; no fixed angle
   reproduces it for every FOV. The Debug Map draws the current horizontal virtual boundaries in orange and
   labels the vertical angle; its top-down view cannot display the vertical extent.
+
+When `PERIPHERAL VISION` is OFF and the scene contains characters, Render still emits a compact
+`[CHARACTER VISIBILITY]` section (schema `spatialdirector.character_visibility/1`). It carries the character
+catalog with proxy colour, position and orientation, plus each shot's `initial` states and the `changes` that
+alter them. Without virtual angles the categories are `VISIBLE` (ID-buffer pixels, including partial),
+`OCCLUDED` (fully blocked in the real frame), `UNKNOWN` (missing geometry or an unresolved raster) and
+`OUTSIDE` (not in the frame or explicitly absent), each with an optional reason. The catalog also records the
+take-wide `take_status` and `observed_states`. With `PERIPHERAL VISION` ON the same states ride inside the
+peripheral section, where `PERIPHERAL` can also appear.
 
 The switches do not change PREVIS frames, geometry, navigation or camera placement. The enabled peripheral angles are part of the text
 result cache key. Analysis and PREVIS frames use a shared base cache; angle-independent compiler descriptions

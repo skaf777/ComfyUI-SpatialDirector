@@ -2,8 +2,9 @@
 import math
 import numpy as np
 
-from .projection import CameraPose, _to_camera, _box_screen
-from .render import WIDTH, HEIGHT, _warp_indices
+from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _to_camera, _box_screen,
+                         _ray_opaque, _sub, _screen as _project_screen, character_samples)
+from .render import WIDTH, HEIGHT, _warp_indices, character_colors, CHARACTER_PALETTE
 from .scene_projection import _registered, BBOX_CHANGE, DEPTH_CHANGE_M
 
 
@@ -110,7 +111,8 @@ def _difference(old, new, field=''):
         thresholds = {'bbox': BBOX_CHANGE, 'camera_space_m': DEPTH_CHANGE_M,
                       'world_delta_m': DEPTH_CHANGE_M, 'horizontal_m': WALL_BOUNDS_CHANGE_M,
                       'vertical_m': WALL_BOUNDS_CHANGE_M, 'position_m': CAMERA_POSITION_CHANGE_M,
-                      'forward_world': CAMERA_FORWARD_CHANGE}
+                      'forward_world': CAMERA_FORWARD_CHANGE, 'world_center_m': CAMERA_POSITION_CHANGE_M,
+                      'world_forward': CAMERA_FORWARD_CHANGE}
         threshold = thresholds.get(field)
         if threshold is not None and len(old) == len(new) and all(isinstance(v, (int, float)) for v in old + new):
             return any(abs(a - b) >= threshold for a, b in zip(old, new)), new
@@ -146,8 +148,32 @@ def _virtual_limits(pose, aspect, horizontal, vertical):
     return limit(pose.tan_half * aspect, horizontal), limit(pose.tan_half, vertical)
 
 
+def _character_sample_visibility(pose, character, entities, left_limit, right_limit, vertical_limit,
+                                 peripheral_only=False, aspect=16/9, enabled_edges=(True, True, True)):
+    """Use the renderer's opaque meshes and character samples within the virtual frustum."""
+    samples = blocked = 0
+    for point in character_samples(character):
+        x, y, z = _to_camera(pose, point)
+        if z <= NEAR_CLIP or not (-left_limit <= x / z <= right_limit and abs(y / z) <= vertical_limit):
+            continue
+        sx, sy = _project_screen(pose, (x, y, z), aspect)
+        if ((sx < 0 and not enabled_edges[0]) or (sx > 1 and not enabled_edges[1])
+                or ((sy < 0 or sy > 1) and not enabled_edges[2])):
+            continue
+        if peripheral_only and 0 <= sx <= 1 and 0 <= sy <= 1:
+            continue
+        samples += 1
+        direction = _sub(point, pose.position)
+        if any((hit is not None and hit < 1.0 - HIT_EPSILON)
+               for other in entities if other.key != character.key
+               for hit in [_ray_opaque(pose.position, direction, other)]):
+            blocked += 1
+    return samples, blocked
+
+
 def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL,
-                       peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None):
+                       peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None,
+                       character_only=False, peripheral_enabled=True):
     import copy
     left = min(90, peripheral_horizontal + (peripheral_left or 0))
     right = min(90, peripheral_horizontal + (peripheral_right or 0))
@@ -159,11 +185,15 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
     walls = [e for e in entities if e.kind == 'wall']
     catalog = {}
     characters_catalog = {}
+    colors = character_colors(entities)
     for e in entities:
         raw = source.get(e.key, {})
         if e.is_character:
+            color_name, color_rgb = colors.get(e.key, CHARACTER_PALETTE[-1])
             characters_catalog[e.key] = {'name': e.name, 'picture': raw.get('picture'),
-                                          'reference_ref_id': raw.get('reference_ref_id')}
+                'reference_ref_id': raw.get('reference_ref_id'), 'color_name': color_name, 'rgb': list(color_rgb),
+                'position': raw.get('position'), 'size': raw.get('size'), 'orientation_deg': raw.get('orientation_deg'),
+                'present_in_take': e.present, 'world_center_m': list(e.center), 'world_forward': list(e.forward)}
             continue
         if not e.present:
             continue
@@ -181,6 +211,15 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                 item[field] = raw[field]
         catalog[e.key] = item
 
+    unresolved_characters = {}
+    for kind, raw, key in _registered(analysis['scene']):
+        if kind == 'character' and key and key not in characters_catalog:
+            unresolved_characters[key] = {'category': 'UNKNOWN', 'reason': 'invalid_or_missing_geometry'}
+            characters_catalog[key] = {'name': raw.get('name') or key, 'picture': raw.get('picture'),
+                'reference_ref_id': raw.get('reference_ref_id'), 'color_name': None, 'rgb': None,
+                'position': raw.get('position'), 'size': raw.get('size'),
+                'orientation_deg': raw.get('orientation_deg'), 'present_in_take': raw.get('present_in_take') is not False}
+    observed = {key: set() for key in characters_catalog}
     shots = []
     for view in analysis['shots']:
         initial = None
@@ -204,9 +243,69 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
             labels = {e.key: i + 1 for i, e in enumerate(physical)}
             visible_labels = set(int(i) for i in np.unique(ids) if i)
             values = {}
+            character_states = copy.deepcopy(unresolved_characters)
+            for char_id in unresolved_characters:
+                observed[char_id].add('UNKNOWN')
             composition = None
             for e in entities:
-                if e.is_character or not e.present:
+                if e.is_character:
+                    if not e.present:
+                        character_states[e.key] = {'category': 'OUTSIDE', 'reason': 'not_present_in_take',
+                                                   'world_center_m': list(e.center), 'world_forward': list(e.forward)}
+                        observed[e.key].add('OUTSIDE')
+                        continue
+                    record = frame['entities'][e.key]
+                    box = record.get('bbox')
+                    visible = labels.get(e.key) in visible_labels
+                    virtual_projection = _box_screen(virtual_pose, e, 1.0) if peripheral_enabled else None
+                    virtual_box = virtual_projection[0] if virtual_projection else None
+                    limits = ((1-left_limit)/2, (1-vertical_limit)/2,
+                              (1+right_limit)/2, (1+vertical_limit)/2)
+                    in_virtual = (virtual_box is not None and all(math.isfinite(v) for v in virtual_box)
+                                  and virtual_box[0] <= limits[2] and virtual_box[2] >= limits[0]
+                                  and virtual_box[1] <= limits[3] and virtual_box[3] >= limits[1])
+                    if visible:
+                        category, reason = 'VISIBLE', None
+                    elif record.get('state') in ('visible', 'occluded'):
+                        saved = context.peripheral_status.get(key) if context.peripheral_status is not None else None
+                        status = saved.get(e.key) if saved is not None else None
+                        if status is None:
+                            if composition is None:
+                                composition = context.composition_state(frame)
+                            status = composition.get(e.key, {}).get('status')
+                        edge_samples = edge_blocked = 0
+                        if (peripheral_enabled and (left > 0 or right > 0 or peripheral_vertical > 0)
+                                and in_virtual and box is not None
+                                and (box[0] < 0 or box[2] > 1 or box[1] < 0 or box[3] > 1)):
+                            edge_samples, edge_blocked = _character_sample_visibility(
+                                pose, e, entities, left_limit, right_limit, vertical_limit,
+                                peripheral_only=True, aspect=analysis['aspect'],
+                                enabled_edges=(left > 0, right > 0, peripheral_vertical > 0))
+                        if edge_samples > edge_blocked:
+                            category, reason = 'PERIPHERAL', 'visible_virtual_samples_outside_real_frame'
+                        elif status == 'fully_occluded':
+                            category, reason = 'OCCLUDED', 'real_frame_id_buffer'
+                        else:
+                            category, reason = 'UNKNOWN', 'projection_unresolved_at_raster_resolution'
+                    elif (peripheral_enabled and (left > 0 or right > 0 or peripheral_vertical > 0)
+                          and in_virtual and box is not None
+                          and ((left > 0 or box[2] >= 0) and (right > 0 or box[0] <= 1))
+                          and (peripheral_vertical > 0 or (box[3] >= 0 and box[1] <= 1))):
+                        count, blocked = _character_sample_visibility(
+                            pose, e, entities, left_limit, right_limit, vertical_limit,
+                            aspect=analysis['aspect'], enabled_edges=(left > 0, right > 0, peripheral_vertical > 0))
+                        category = 'OCCLUDED' if count and count == blocked else 'PERIPHERAL'
+                        reason = 'virtual_samples_fully_occluded' if category == 'OCCLUDED' else ('virtual_bounds_only' if not count else None)
+                    else:
+                        category, reason = 'OUTSIDE', None
+                    state = {'category': category, 'world_center_m': [round(v, 3) for v in e.center],
+                             'world_forward': [round(v, 4) for v in e.forward]}
+                    if reason:
+                        state['reason'] = reason
+                    character_states[e.key] = state
+                    observed[e.key].add(category)
+                    continue
+                if not e.present or character_only:
                     continue
                 record = frame['entities'][e.key]
                 box = record.get('bbox')
@@ -260,7 +359,7 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                 values[e.key] = item
             current = {'camera': {'position_m':list(pose.position), 'forward_world':list(pose.forward),
                                   'look_cardinal':_cardinal(pose.forward, cardinal),
-                                  'virtual_tangent_limits': [round(left_limit, 6), round(right_limit, 6), round(vertical_limit, 6)]}, 'entities':values}
+                                  'virtual_tangent_limits': [round(left_limit, 6), round(right_limit, 6), round(vertical_limit, 6)]}, 'entities':values, 'characters': character_states}
             when = {'frame_index': frame['frame_index'], 'time_s': frame['time_s']}
             if initial is None:
                 initial = {**when, **copy.deepcopy(current)}
@@ -274,6 +373,10 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
         shot = view['shot']
         shots.append({'shot_id':shot.shot_id, 'start_s':shot.start_s, 'end_s':shot.end_s,
                       'initial':initial, 'changes':changes})
+    for key, item in characters_catalog.items():
+        seen = observed[key]
+        item['take_status'] = next((value for value in ('VISIBLE', 'PERIPHERAL', 'OCCLUDED', 'UNKNOWN', 'OUTSIDE') if value in seen), 'UNKNOWN')
+        item['observed_states'] = [value for value in ('VISIBLE', 'PERIPHERAL', 'OCCLUDED', 'UNKNOWN', 'OUTSIDE') if value in seen]
     return {'schema':'spatialdirector.peripheral_context/2', 'peripheral_horizontal_deg': peripheral_horizontal, 'peripheral_left_deg': left, 'peripheral_right_deg': right, 'peripheral_vertical_deg': peripheral_vertical,
             'coordinate_axes':axes, 'cardinal_directions':cardinal,
             'method': {'changes': 'Each shot starts with initial state; apply changes in order. Dictionary patches merge recursively; $remove lists deleted keys, while null is a value. Unchanged fields retain their last reported values; times are take time. Changes apply until the next change or shot end.',
@@ -284,6 +387,7 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                        'wall_association': 'near_wall_id only for a unique wall within 0.3 m spanning the object',
                        'virtual_peripheral_edges': 'wall extends beyond the real frame on an enabled axis; not an occlusion test',
                        'virtual_area': 'rectilinear camera-space tangent limits per frame; calibrated axis edge rays expanded by the specified angle, clamped to 89.5 degrees per side',
+                       'character_visibility': 'VISIBLE uses actual ID-buffer pixels, including partial visibility. OCCLUDED uses isolated raster in frame or fully blocked character samples in the virtual frustum; virtual samples use the same opaque meshes as SOLID, OPEN and CUSTOM previs. PERIPHERAL has no real pixels and intersects the virtual frustum, with sample-free bounds marked as uncertain. OUTSIDE is outside active frusta or explicitly absent. UNKNOWN means missing geometry, no evaluated frames, or an unresolved projected raster. Take status prioritizes VISIBLE, PERIPHERAL, OCCLUDED, UNKNOWN, OUTSIDE.',
                        'relations': 'Object-character depth relations are in SCENE PROJECTION JSON; anatomical relations and screen directions are in SHOT COMPOSITION DESCRIPTION.'},
             'instructions':'VISIBLE uses the actual ID buffer (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when not specified by the map. World position, orientation, camera look and screen location are distinct.',
             'objects':catalog, 'characters':characters_catalog, 'shots':shots}

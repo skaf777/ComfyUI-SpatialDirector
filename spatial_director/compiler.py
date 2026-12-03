@@ -145,12 +145,27 @@ def finish_compiler_input(prepared, analysis, peripheral_vision=False,
             peripheral_context(analysis, prepared["context"], peripheral_horizontal, peripheral_vertical,
                                peripheral_left, peripheral_right), ensure_ascii=False, separators=(",", ":"))
             + "\n\n[/PERIPHERAL SPATIAL CONTEXT]\n\n") if peripheral_vision else ""
+        if not peripheral_vision and analysis['scene'].get('characters'):
+            visibility = peripheral_context(analysis, prepared['context'], 0, 0, 0, 0,
+                                            character_only=True, peripheral_enabled=False)
+            visibility = {'schema': 'spatialdirector.character_visibility/1',
+                          'peripheral_enabled': False, 'characters': visibility['characters'],
+                          'shots': [{'shot_id': shot['shot_id'], 'start_s': shot['start_s'], 'end_s': shot['end_s'],
+                                     'initial': ({'frame_index': shot['initial']['frame_index'],
+                                                  'time_s': shot['initial']['time_s'],
+                                                  'characters': shot['initial']['characters']} if shot['initial'] else None),
+                                     'changes': [{k: v for k, v in change.items() if k in ('frame_index', 'time_s', 'characters')}
+                                                 for change in shot['changes'] if 'characters' in change]}
+                                    for shot in visibility['shots']],
+                          'method': visibility['method']['character_visibility']}
+            peripheral = '[CHARACTER VISIBILITY]\n\n' + json.dumps(visibility, ensure_ascii=False, separators=(',', ':')) + '\n\n[/CHARACTER VISIBILITY]\n\n'
         return prepared["prefix"] + peripheral + prepared["suffix"]
 
 
 def compiler_input(prompt, analysis, spatial=None, context=None, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, peripheral_vision=False, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None):
     prepared = prepare_compiler_input(prompt, analysis, spatial, context, report_object_occlusion,
-                                      full_spatial_context, strict_visibility, peripheral_vision)
+                                      full_spatial_context, strict_visibility,
+                                      peripheral_vision or bool(analysis["scene"].get("characters")))
     try:
         return finish_compiler_input(prepared, analysis, peripheral_vision, peripheral_horizontal,
                                      peripheral_vertical, peripheral_left, peripheral_right)

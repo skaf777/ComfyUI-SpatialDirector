@@ -32,7 +32,9 @@ class PeripheralVision(unittest.TestCase):
                 off = compiler_input(prompt, analysis, report_object_occlusion=occ, full_spatial_context=full, peripheral_vision=False)
                 on = compiler_input(prompt, analysis, report_object_occlusion=occ, full_spatial_context=full, peripheral_vision=True)
                 extra = on.split('[PERIPHERAL SPATIAL CONTEXT]\n\n',1)[1].split('[/PERIPHERAL SPATIAL CONTEXT]\n\n',1)[0]
-                self.assertEqual(on.replace('[PERIPHERAL SPATIAL CONTEXT]\n\n'+extra+'[/PERIPHERAL SPATIAL CONTEXT]\n\n',''), off)
+                char_extra = off.split('[CHARACTER VISIBILITY]\n\n', 1)[1].split('[/CHARACTER VISIBILITY]\n\n', 1)[0]
+                self.assertEqual(on.replace('[PERIPHERAL SPATIAL CONTEXT]\n\n'+extra+'[/PERIPHERAL SPATIAL CONTEXT]\n\n',''),
+                                 off.replace('[CHARACTER VISIBILITY]\n\n'+char_extra+'[/CHARACTER VISIBILITY]\n\n',''))
                 self.assertIn('cabinet', extra)
     def test_moving_camera_intervals(self):
         self.cam['shots'][0]['keyframes'] = [keyframe(0, (0,1.5,0), (0,1.5,3), 50), keyframe(.25, (-2,1.5,0), (-2,1.5,3), 50)]
