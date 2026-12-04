@@ -14,7 +14,7 @@ import zlib
 import numpy as np
 import torch
 
-from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts)
+from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts, _to_camera)
 from .parallel import ordered_map
 
 WIDTH = 640
@@ -264,19 +264,55 @@ def visual_proxy_mesh(entity):
     """Approximate visual surface from placement bounds; never used as an occluder."""
     out = ([], [], [])
     _append_box(out, entity.center, entity.right, entity.forward,
-                tuple(2 * value for value in entity.half), (0.6, 0.7, 0.8))
+                tuple(2 * value for value in entity.half), (0.65, 0.65, 0.65))
     return Mesh(out[0], out[1], out[2], [0] * len(out[1]))
 
 
-def visual_proxy_masks(pose, entity, width, height, background, depth, ids=None, owner=None):
-    """Isolated proxy and its visible part, depth-tested only against physical geometry."""
-    _, proxy_depth, proxy_ids, _ = _render_buffers(
+def _visual_proxy_layer(pose, entity, width, height, background, depth, ids=None, owner=None):
+    """Depth-tested decorative bounds; these never write to the physical buffers."""
+    color, proxy_depth, proxy_ids, normals = _render_buffers(
         pose, visual_proxy_mesh(entity), width, height, background, floor=False)
     isolated = proxy_ids != 0
     unobstructed = proxy_depth >= depth - 1e-6
     if ids is not None and owner is not None:
         unobstructed |= ids == owner
-    return isolated, isolated & unobstructed
+    return isolated, isolated & unobstructed, color, normals
+
+
+def visual_proxy_masks(pose, entity, width, height, background, depth, ids=None, owner=None):
+    """Isolated proxy and its visible part, depth-tested only against physical geometry."""
+    isolated, visible, _, _ = _visual_proxy_layer(pose, entity, width, height, background, depth, ids, owner)
+    return isolated, visible
+
+
+def _proxy_edges(mask, normals, width):
+    """Draw silhouette and face creases at the requested width inside the proxy."""
+    silhouette = np.zeros(mask.shape, dtype=bool)
+    creases = np.zeros(mask.shape, dtype=bool)
+    for a, b in ((np.s_[:, :-1], np.s_[:, 1:]), (np.s_[:-1, :], np.s_[1:, :])):
+        boundary = mask[a] != mask[b]
+        silhouette[a] |= boundary & mask[a]
+        silhouette[b] |= boundary & mask[b]
+        crease = mask[a] & mask[b] & (np.sum(normals[a] * normals[b], axis=-1) < .9)
+        creases[a] |= crease
+
+    def expand(edge, offsets):
+        horizontal = np.zeros_like(edge)
+        expanded = np.zeros_like(edge)
+        for dx in offsets:
+            xa, xb = max(0, dx), min(mask.shape[1], mask.shape[1] + dx)
+            if xa < xb:
+                horizontal[:, xa:xb] |= edge[:, xa-dx:xb-dx]
+        for dy in offsets:
+            ya, yb = max(0, dy), min(mask.shape[0], mask.shape[0] + dy)
+            if ya < yb:
+                expanded[ya:yb, :] |= horizontal[ya-dy:yb-dy, :]
+        return expanded
+
+    width = max(1, int(width))
+    before = (width - 1) // 2
+    return (expand(silhouette, range(1-width, width)) |
+            expand(creases, range(-before, width-before))) & mask
 
 
 @lru_cache(maxsize=512)
@@ -580,30 +616,34 @@ def _fog(image, depth):
     image += fog_color * amount
 
 
-def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=()):
+def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=(),
+                 proxy_opacity=75, proxy_edge_width=4):
     if frame["position"] is None:
         return background.copy()
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
     image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
     _fog(image, depth)
     _outline(image, depth, surface, normals)
-    # Dashed translucent bounds indicate approximate presence, without changing depth or IDs.
-    for entity, owner in visual_proxies:
-        isolated, visible = visual_proxy_masks(pose, entity, width, height, background, depth, surface, owner)
+    # Composite decorative proxies back-to-front, without changing physical depth or IDs.
+    opacity = max(0.0, min(1.0, float(proxy_opacity) / 100.0))
+    character_mask = np.isin(surface, character_ids) if character_ids else None
+    ordered_proxies = sorted(visual_proxies, key=lambda item: _to_camera(pose, item[0].center)[2], reverse=True)
+    for entity, owner in ordered_proxies:
+        isolated, visible, proxy_color, proxy_normals = _visual_proxy_layer(
+            pose, entity, width, height, background, depth, surface, owner)
+        if character_mask is not None:
+            visible &= ~character_mask
         if not visible.any():
             continue
-        edge = np.zeros_like(isolated)
-        edge[1:, :] |= isolated[1:, :] != isolated[:-1, :]
-        edge[:, 1:] |= isolated[:, 1:] != isolated[:, :-1]
-        yy, xx = np.indices(isolated.shape)
-        overlay = visible & (edge | ((xx + yy) % 23 == 0))
-        if character_ids:
-            overlay &= ~np.isin(surface, character_ids)
-        image[overlay] = image[overlay] * 0.55 + np.array((0.3, 0.65, 0.8), dtype=np.float32) * 0.45
+        edges = _proxy_edges(isolated, proxy_normals, proxy_edge_width) & visible
+        faces = visible & ~edges
+        image[faces] = image[faces] * (1.0 - opacity) + proxy_color[faces] * opacity
+        image[edges] = (0.0, 0.0, 0.0)
     return np.clip(image, 0.0, 1.0)
 
 
-def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False):
+def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False,
+                  proxy_opacity=75, proxy_edge_width=4):
     """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1."""
     frames = analysis["frames"]
     if context is not None:
@@ -638,7 +678,8 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         if visual_proxies:
             return index, render_frame(frame, frame_mesh, width, height, background,
                                        contrast_previs=contrast_previs, visual_proxies=visual_proxies,
-                                       character_ids=character_ids)
+                                       character_ids=character_ids, proxy_opacity=proxy_opacity,
+                                       proxy_edge_width=proxy_edge_width)
         if contrast_previs:
             return index, render_frame(frame, frame_mesh, width, height, background, contrast_previs=True)
         return index, render_frame(frame, frame_mesh, width, height, background)

@@ -123,6 +123,12 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Int.Input("peripheral_vertical", display_name="PERIPHERAL VERTICAL (°)", optional=True,
                              default=DEFAULT_PERIPHERAL_VERTICAL, min=0, max=90, step=1,
                              tooltip="Additional analysis angle on each vertical side of the calibrated camera frame."),
+                io.Int.Input("proxy_opacity", display_name="PROXY OPACITY (%)", optional=True,
+                             default=75, min=0, max=100, step=1,
+                             tooltip="Opacity of approximate OPEN and CUSTOM proxy faces in PREVIS only."),
+                io.Int.Input("proxy_edge_width", display_name="PROXY EDGE WIDTH (px)", optional=True,
+                             default=4, min=1, max=12, step=1,
+                             tooltip="Width of black OPEN and CUSTOM proxy edges in PREVIS pixels."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -142,15 +148,16 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
             return cached
         trace.cache_miss(cache_key)
-        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True)
+        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
+                                   proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
         base = PREVIS_BASE.get(base_key)
         if base is None:
             camera, prompt = read_camera(storyboard_result)
@@ -161,7 +168,8 @@ class SpatialDirectorRender(io.ComfyNode):
             camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
             report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
             context = RenderContext(analysis)
-            frames = render_frames(analysis, context=context, contrast_previs=contrast_previs)
+            frames = render_frames(analysis, context=context, contrast_previs=contrast_previs,
+                                   proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
             base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
                     "frames": frames, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)

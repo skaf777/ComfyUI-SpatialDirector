@@ -9,7 +9,7 @@ previous frames instead of rendering the take again. One entry only: a new input
 import hashlib
 import threading
 
-VERSION = 7
+VERSION = 8
 
 
 class ResultCache:
@@ -21,7 +21,7 @@ class ResultCache:
         self._result = None
 
     @staticmethod
-    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None):
+    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4):
         digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
         for text in (storyboard_result, scene_json):
             digest.update((text or "").encode("utf-8", "surrogatepass"))
@@ -31,6 +31,8 @@ class ResultCache:
         digest.update(b"1" if report_object_occlusion else b"0")
         digest.update(b"\0contrast_previs=")
         digest.update(b"1" if contrast_previs else b"0")
+        digest.update(b"\0proxy_style=")
+        digest.update(repr((int(proxy_opacity), int(proxy_edge_width))).encode("ascii"))
         digest.update(b"\0full_spatial_context=")
         digest.update(b"1" if full_spatial_context else b"0")
         digest.update(b"\0peripheral_vision=")
