@@ -8,7 +8,7 @@ import threading
 import numpy as np
 
 from .parallel import ordered_map
-from .projection import CameraPose
+from .projection import pose_from_frame
 from .render import HEIGHT, WIDTH, Mesh, _background, build_mesh, transform_character_mesh
 from .rendered_composition import IsolatedMaskCache, _frame_state, _rendered_shot_composition_steps
 from .shot_description import _buffers, _landmark_mesh, _shot_state, _shot_composition_description_steps
@@ -70,6 +70,7 @@ class RenderContext:
         self.isolated_cache = IsolatedMaskCache()
         self.report_object_occlusion = True
         self.strict_visibility = True
+        self.frame_extras = None
 
     def _view(self, start, end):
         view = Mesh.__new__(Mesh)
@@ -104,7 +105,7 @@ class RenderContext:
     def buffers(self, frame):
         key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
         if key != self._key:
-            pose = CameraPose(*key[:3])
+            pose = pose_from_frame(frame)
             _, _, full, _ = self.geometry(frame)
             saved = self.saved_buffers.get(key) if self.saved_buffers is not None else None
             if saved is None:
@@ -155,7 +156,13 @@ def _requested_frames(analysis):
             yield frame
 
 
-def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False):
+def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False, state_observer=None):
+    """Build both reports, optionally exposing their shared structured frame results.
+
+    The observer runs in frame-request order on the caller's thread, once for each
+    requested frame. A pose reused by the report generators need not be requested
+    again; consumers can key states by pose and character signature.
+    """
     context.report_object_occlusion = report_object_occlusion
     context.strict_visibility = strict_visibility
     generators = [_rendered_shot_composition_steps(analysis, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=compact_camera),
@@ -172,7 +179,7 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
 
     def calculate(group):
         frame = group[0]
-        pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
+        pose = pose_from_frame(frame)
         entities, physical, full, pieces = context.geometry(frame)
         buffers = _buffers(pose, full, context.background)
         key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
@@ -187,13 +194,20 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
         shot = _shot_state(frame, entities, physical, full,
                            context.landmarks, context.background, buffers,
                            context.report_object_occlusion, composition, strict_visibility)
-        return group, (composition, shot)
+        extras = (context.frame_extras(frame, entities, physical, buffers, composition, shot)
+                  if context.frame_extras is not None else None)
+        return group, (composition, shot, extras)
 
     frames = _requested_frames(analysis) if all(active) else ()
     groups = (list(group) for _, group in groupby(
         frames, key=lambda frame: (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))))
     for group, states in ordered_map(calculate, groups, context.workers):
         for frame in group:
+            if state_observer is not None:
+                if context.frame_extras is None:
+                    state_observer(frame, states[0], states[1])
+                else:
+                    state_observer(frame, states[0], states[1], states[2])
             for i in range(2):
                 if not active[i] or pending[i] is not frame:
                     raise RuntimeError('SpatialDirector description states are out of order')

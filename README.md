@@ -9,7 +9,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 
-Version 1.12.0. Versions follow Semantic Versioning.
+Version 1.13.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -34,6 +34,30 @@ Restart ComfyUI.
 `SpatialDirector Render` reads the `[CAMERA JSON]` block of the storyboard result plus `SCENE_JSON` and
 `DURATION` from the packet node. It applies the optional `character_actions` timeline, projects the scene at
 24 fps and writes the computed composition of each shot. No video file is written.
+
+## Render outputs
+
+`PROMPT` is Semantic Compiler Input V4. It has five readable blocks: `[REFERENCE BINDINGS]`,
+`[WORLD LAYOUT]`, `[CHARACTER STAGING]`, `[SHOT COMPOSITIONS]`, and
+`[APPEARANCE AND PERFORMANCE]`. The first four are built directly from the resolved scene,
+camera and rendered visibility; the last is the original artistic prompt. `COMPILER_INPUT`
+remains the original full diagnostic package. `CAMERA_JSON`, `SPATIAL_TEXT`, `DIAGNOSTICS`,
+`PREVIS_FRAMES`, and `DEBUG_DATA` retain their existing roles.
+
+V4 gives each permanent fact once in `[WORLD LAYOUT]`, states character stations and body
+directions in `[CHARACTER STAGING]`, and gives each rendered shot a camera, character,
+foreground/midground/background, offscreen, and movement section. Group orientation statements are
+start-of-take and only claim worktop or mutual facing when every member's actual body vector supports
+it; later turns are reported as timed intervals. Equipment order keeps world order separate from
+projected screen groups, and overlapping screen spans are grouped rather than forced into a
+left-to-right sequence. V4 does not send per-frame `set`/`remove` patches, technical entity IDs or
+rejected camera variants. Screen directions, world directions and anatomical directions are named
+separately. Screen bounds are normalized frame coordinates. Physical visibility uses ID-buffer pixels,
+while OPEN and CUSTOM visibility is based on approximate depth-tested proxies. An opening is a projected
+reference plane, not a visible physical surface; surfaces observed behind it are named as observed, not
+as a surface. Character body direction does not represent gaze. Camera centre depth is not a wall
+surface distance. Station, on-surface and containment wording is derived from oriented bounds and does
+not assert physical contact unless the source data does.
 
 ## Spatial context and visibility reporting
 
@@ -82,7 +106,14 @@ alter them. Without virtual angles the categories are `VISIBLE` (ID-buffer pixel
 take-wide `take_status` and `observed_states`. With `PERIPHERAL VISION` ON the same states ride inside the
 peripheral section, where `PERIPHERAL` can also appear.
 
-The switches do not change PREVIS frames, geometry, navigation or camera placement. The enabled peripheral angles are part of the text
+`PERSPECTIVE` (0–100, default 31.25) sets the lens character of the projection and the maximum
+vertical FOV Smart Camera Placement may use. 0 is rectilinear, 100 is an extreme fisheye. It maps
+linearly to an FOV cap of 30–110°, tangent scale 1.00–1.15 and barrel distortion 0.00–0.03; the
+default gives a 55° cap. The selected projection is used by PREVIS, the ID buffers, the spatial
+analysis and `COMPILER_INPUT`, and is part of the Render result cache.
+
+The three switches do not change PREVIS frames, geometry, navigation or camera placement.
+`PERSPECTIVE` changes the lens projection, not the geometry, navigation or authored cameras. The enabled peripheral angles are part of the text
 result cache key. Analysis and PREVIS frames use a shared base cache; angle-independent compiler descriptions
 have a separate cache, so changing only the peripheral angles recomputes the peripheral section and Debug Map data.
 The description cache retains compressed per-frame buffers up to 64 MiB, evicting older buffers as needed; an
@@ -197,7 +228,8 @@ world-space keyframes, including a fallback.
 
 `SpatialDirector Render` appends a `CAMERA-RELATIVE ORIENTATION` block to the shot composition description.
 The block is carried inside `[SHOT COMPOSITION DESCRIPTION]` in `COMPILER_INPUT`; `SPATIAL_TEXT`,
-`CAMERA_JSON`, `PREVIS_FRAMES` and the other outputs are unchanged.
+`CAMERA_JSON` and `PREVIS_FRAMES` are unchanged by this block. PREVIS projection itself follows
+`PERSPECTIVE`.
 
 Every value is read from `SCENE_JSON` and from the camera that was actually rendered, that is the keyframes
 after Smart Camera Placement projected at each frame time. Only body orientation is used: the previs models
@@ -294,8 +326,9 @@ python -m unittest discover -s tests
 ```
 
 The suite covers the camera contract, projection, previs rendering, composition, DEBUG_DATA, the
-camera-relative orientation block, character actions and navigation, and object occlusion reporting. Five
-Lab-03 integration tests read the packet named by the `SPATIALDIRECTOR_TAKE_PACKET` environment variable and
+camera-relative orientation block, character actions and navigation, object occlusion reporting, and
+the Semantic Compiler Input V4 serializer. Five Lab-03 integration tests read the packet named by the
+`SPATIALDIRECTOR_TAKE_PACKET` environment variable and
 skip when that file is absent.
 
 One acceptance test imports the node package, so it needs an interpreter where ComfyUI's `comfy_api` is

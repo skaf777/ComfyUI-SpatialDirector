@@ -3,8 +3,8 @@
 Visibility is a finite box-surface ray sample, not an exact hidden-surface solution.
 """
 from .render import uses_visual_proxy
-from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _dict, _items, _entity,
-                         _ray_box, _ray_opaque, _screen, _sub, _to_camera)
+from .projection import (NEAR_CLIP, HIT_EPSILON, _dict, _items, _entity,
+                         _ray_box, _ray_opaque, _screen, _sub, _to_camera, pose_from_frame)
 
 SCHEMA = "spatialdirector.scene_projection/2"
 BBOX_CHANGE = 0.1  # fraction of frame width or height
@@ -98,7 +98,7 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
             if not view["evaluated"] or frame["position"] is None:
                 continue
             evaluated_frames += 1
-            pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+            pose = pose_from_frame(frame)
             current_entities = frame.get("scene_entities", entities)
             current_by_id = {e.key: e for e in current_entities}
             key = (frame["position"], frame["target"], frame["fov_y_deg"], frame.get("character_signature"))

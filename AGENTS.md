@@ -1,0 +1,256 @@
+# AGENTS.md
+
+Project-specific notes for agents working on `ComfyUI-SpatialDirector`. Read this together with
+the ComfyUI root `AGENTS.md`; the root file outranks this one.
+
+Publication status: **pending — not pushed**. The pending tree contains V4/V4.1 and the
+`PERSPECTIVE` slider. See `GITHUB_PENDING.md` before committing or publishing. The exact file
+list, test commands, commit message and push checklist are in `PUBLISH_V4_1.md`.
+
+## Current state
+
+The `PROMPT` output is **Semantic Compiler Input V4**. It is built in
+`spatial_director/spatial_facts.py` and connected through `nodes.py`. The old V2/V3 compact
+serializer (`compact_compiler.py`) was removed; do not reintroduce a second compiler input path.
+
+V4 is a serializer, not a second spatial engine. It consumes the existing structured analysis:
+
+```text
+Blocking Map
+  -> existing mathematical engine
+  -> existing structured analysis
+     -> PREVIS
+     -> CAMERA_JSON
+     -> full COMPILER_INPUT
+     -> spatial_facts.serialize(...) -> PROMPT
+```
+
+It must not re-project the scene, re-render frames, build new ID buffers, or parse V3 text back
+into geometry.
+
+`SpatialDirectorRender` also exposes **`PERSPECTIVE`**, a 0-100 slider with no degrees in the UI.
+At `0` the projection is rectilinear, at `100` it is an extreme fisheye. It maps to a Smart Camera
+vertical FOV cap of 30-110 degrees, tangent scale 1.00-1.15 and barrel distortion 0.00-0.03. The
+default is 31.25 for a 55-degree FOV cap. The selected profile is stored in
+`analysis["projection"]` and in `frame["projection"]`; use `pose_from_frame(frame)` for every
+frame-derived `CameraPose`, not `CameraPose(frame[...])` without the profile.
+
+## Non-negotiable constraints
+
+- Do not change the mathematical engine, Blocking Map geometry, camera solving, visibility or
+  occlusion math.
+- Do not change `PREVIS_FRAMES`, `CAMERA_JSON`, `SPATIAL_TEXT`, `DIAGNOSTICS`, `DEBUG_DATA`, or
+  the full `COMPILER_INPUT`.
+- Exception: the `PERSPECTIVE` input intentionally changes projection-dependent PREVIS,
+  `SPATIAL_TEXT`, `COMPILER_INPUT` and projection metadata. Do not extend that exception to any
+  other output.
+- Do not change Compiler SKILL or SceneForge.
+- Do not add LLM calls, semantic prompt validators, automatic script rewriting, or scene-specific
+  rules.
+- Do not add new node outputs, buttons or switches without asking.
+- Do not publish to GitHub.
+- Never use git write commands unless the maintainer explicitly asks.
+
+## Where the pieces live
+
+- `spatial_director/spatial_facts.py` — V4 serializer, frame-state collector, group orientation,
+  shot intervals, screen/world equipment grouping, author-text cleanup.
+- `spatial_director/spatial_relationships.py` — pure footprint, axis, camera-side, screen-interval
+  and visible-surface depth geometry used by the serializer. It does not render or move anything.
+- `spatial_director/compiler.py` — `prepare_compiler_input(..., collect_compact=True)` stores the
+  shared frame states; `finish_compiler_input` remains the full diagnostic package.
+- `spatial_director/render_context.py` — `descriptions(..., state_observer=...)` exposes the
+  already calculated `_frame_state` / `_shot_state` results without recomputing them.
+- `spatial_director/nodes.py` — wires V4 to `PROMPT`; defines the `PERSPECTIVE` input and cache keys.
+- `spatial_director/projection.py` — `ProjectionProfile`, `projection_profile()`,
+  `pose_from_frame()` and the Smart Camera FOV cap.
+- `spatial_director/render.py`, `render_context.py` — previs and ID-buffer projection.
+- `spatial_director/compiler.py` — `COMPILER_INPUT` projection metadata.
+- `web/spatial_director_render.js` — perspective slider icons.
+- `tests/test_perspective.py` — slider scale, default, cache key and projection propagation tests.
+- `spatial_director/character_motion.py` — applied turn/move timeline used by PREVIS and V4.
+- `spatial_director/peripheral_context.py` — peripheral/offscreen states.
+- `tests/test_spatial_facts.py` — V4 behavior tests.
+- `tests/test_spatial_relationships.py` — pure geometry tests for rotated axes, footprint sides,
+  screen intervals, projection and visible-surface depth.
+
+## V4 rules that are easy to break
+
+### Group orientation
+
+- A shared furniture side does **not** imply a shared body direction.
+- Opposite sides of furniture do **not** imply the characters face each other.
+- Group statements are start-of-take only and must be supported by every member's actual body
+  vector. Valid summaries are mutual along-axis facing, all facing the worktop, all facing away,
+  or no summary.
+- Do not compute "toward the worktop" from the vector to the furniture centre. Use the side normal
+  from `_station`.
+- Individual body direction must come from the resolved entity used by the renderer.
+
+### Director turns and movement
+
+- Blocking Map is the initial state.
+- Successfully applied Storyboard turns/moves define later states.
+- `analysis["character_motion"]` and per-frame `scene_entities` are authoritative.
+- Describe changes as time intervals, including the state before and after a turn.
+- If a Storyboard change was not applied, keep the Blocking Map state and state the reason
+  (`sync` on the character, or a failed `character_action`).
+- Do not substitute the script's literary wording for the resolved orientation.
+
+### Equipment order
+
+- World order along the furniture is separate from screen order.
+- Compute screen spans for the actual shot camera.
+- Group overlapping screen intervals; do not invent a left-to-right order inside an overlap.
+- Only visible objects enter the shot equipment order. Offscreen objects stay in `WORLD LAYOUT`
+  or the offscreen section.
+
+### Character staging
+
+- State each spatial fact once: station, position, body relation, equipment offsets.
+- Centre-to-centre is not surface distance; say so once.
+- Do not repeat percentages, coordinates and body direction in group lines.
+
+## Tests
+
+Run V4 tests from the custom node folder:
+
+```powershell
+python -m unittest discover -s tests -p "test_spatial_facts.py"
+```
+
+Node integration tests need ComfyUI's bundled Python. `python_embeded` ignores `PYTHONPATH`, so
+insert paths with a small launcher or `-c`:
+
+```powershell
+& "D:\ComfyUI-torch2.9-cu130-cp313-v1.2\python_embeded\python.exe" -c "import sys,unittest; R=r'D:/ComfyUI-torch2.9-cu130-cp313-v1.2/ComfyUI'; N=R+'/custom_nodes/ComfyUI-SpatialDirector'; sys.path[:0]=[N,N+'/tests',R]; s=unittest.TestLoader().loadTestsFromName('test_stage_cache'); r=unittest.TextTestRunner(verbosity=2).run(s); raise SystemExit(0 if r.wasSuccessful() else 1)"
+```
+
+Known environment issue: five tests in `test_packet.py`, `test_debug_map.py` and `test_render.py`
+read the external `J:\SceneForge\runtime\take-packet-lab03.txt` and expect `16 objects / 0 walls`;
+that file currently contains `14 objects / 5 walls`. Those failures are external fixture
+mismatches, not V4 regressions.
+
+## Verification artifacts
+
+Generated and ignored by git:
+
+- `artifacts/lab03_semantic_input_v4.txt` — V4 from the saved LAB-03 analysis.
+- `artifacts/lab03_semantic_input_v4_facing.txt` — saved geometry/cameras with the reported
+  Chara-west / Tair-east / Niza+Irma-north orientations.
+
+Hash checks on the saved LAB-03 input:
+
+- `CAMERA_JSON`: `010735c4d416b45c2072dc32225a7473eafc65cf431a80d01dfc10da17863dac`
+- full `COMPILER_INPUT`: `cdb632d8ab10da4b6d4dc096c186b50eb3ff38c98d7ea84330d29e558e3d7e39`
+- `PREVIS_FRAMES`: `c632bea11a4d289822e7d33f21f39a8a03b04943eb72f6db130b29427ae164db`
+- `SPATIAL_TEXT`: `e243c4a16ffee4313b749a40a7666d1c2eb0bfe85a180039183bc882a44ebcaf`
+
+## `coordinate_frame_unverified` audit
+
+The saved failing packets show:
+
+- `frame_check.verified = false`
+- `numeric_anchors = 0`
+- `x_axis_samples = 0`
+- `z_axis_samples = 0`
+- `units_match`, `facing_convention_match`, `vertical_axis_match` are true
+- `sync.applied = false`, `orientation_applied = false`
+- `fallback = blocking_map_initial_placement`
+
+SceneForge requires numeric anchor matches to confirm the coordinate frame. With zero anchors the
+sync gate fails closed for both position and orientation, so a valid orientation-only turn is
+also rejected.
+
+Recommended future fix, not implemented yet and not to be added without approval: allow
+orientation-only sync when units/facing/vertical checks pass, take-start `x/z` equal the Blocking
+Map, and only `facing` changes; or reuse a previously verified frame-check token for the same
+Blocking Map revision. Position changes with zero anchors should still be rejected.
+
+Do not disable or weaken the sync gate as part of serialization work.
+
+## Work log
+
+### Semantic Compiler Input V4
+
+- Added the five-block V4 package: `REFERENCE BINDINGS`, `WORLD LAYOUT`, `CHARACTER STAGING`,
+  `SHOT COMPOSITIONS`, `APPEARANCE AND PERFORMANCE`.
+- Connected it to the existing `PROMPT`; left `COMPILER_INPUT` and the other outputs unchanged.
+- Removed per-frame `set`/`remove` logs, UUIDs, repeated static coordinates, rejected camera
+  variants and duplicated generated WORLD SPATIAL RELATIONS.
+
+### Semantic Compiler Input V4.1
+
+- Added `spatial_relationships.py` for pure footprint, axis, camera-side, screen-interval and
+  visible-surface-depth geometry. No new render pass and no new spatial engine.
+- `WORLD LAYOUT` now states wall groups, parallel/perpendicular relations, face gaps, shorter wall
+  segments and stable axis/cardinal descriptors with the authored name and picture.
+- `CHARACTER STAGING` now states the nearest wall ahead, behind, left and right, the furniture
+  footprint edge in the body frame, the nearest other character and the nearest footprint distance.
+- `SHOT COMPOSITIONS` now states camera/furniture side relations, whether the furniture stands
+  between camera and subject, the projected top-surface axis, visible architectural background,
+  opening-depth ranges, 2D screen bounds and screen-interval relations.
+- `render_context.descriptions(..., state_observer=...)` can pass compact buffer-derived extras
+  computed from the buffers already in memory. Full ID/depth buffers are not retained.
+- Visibility is split into raster-confirmed, proxy-confirmed, projected-unconfirmed and occluded.
+  The single occlusion-off note no longer contradicts confirmed raster objects.
+- World equipment order is stated once in `WORLD LAYOUT`; shot blocks keep only screen order.
+- Repeated Storyboard sync reasons are aggregated into one statement for the affected characters.
+
+### V4.1 defect fixes
+
+- The projected furniture axis is ordered by camera depth before its screen direction is stated,
+  and the visible part is clipped to the real frame. Fully off-frame axes are labelled as
+  off-frame geometry, not visible edges.
+- Wall-to-wall gaps use the minimum boundary distance between oriented footprints, with the
+  matched wall and distance kept as one value.
+- Wall descriptors keep orientation, role and room assignment separate. Room assignment is not
+  inferred; descriptors are neutral orientation + long/short segment labels.
+- Camera and subject positions are classified separately; a subject along a long side is no
+  longer reported as an unrelated corner sector.
+- The duplicated coordinate-frame warning was removed from `WORLD LAYOUT`; the compact
+  `CHARACTER STAGING` statement is the only one.
+
+### Spatial contradiction fixes
+
+- Replaced centre-vector group facing with actual individual body relations.
+- Added start-of-take scope to group statements.
+- Added timed orientation intervals inside shots and actual per-shot body direction.
+- Added explicit sync fallback notes for unapplied Storyboard changes.
+- Split world equipment order from projected screen groups and made overlaps explicit.
+- Reduced CHARACTER STAGING duplication: station, position and body are stated once.
+
+### Perspective slider
+
+- Added `PERSPECTIVE` to `SpatialDirectorRender`: 0-100, no degrees in the UI, default 31.25.
+- Scale: `0` = FOV cap 30, tangent 1.00, barrel 0.00; `100` = FOV cap 110, tangent 1.15,
+  barrel 0.03. Intermediate values are linear. The default is a 55-degree FOV cap.
+- `projection_profile()` builds the profile; `analysis["projection"]` and every
+  `frame["projection"]` carry it.
+- Smart Camera placement respects the FOV cap through `_apply_correction`; the actual corrected
+  camera is still what PREVIS, ID buffers, spatial analysis and `COMPILER_INPUT` use.
+- All frame-derived poses go through `pose_from_frame()`. Do not construct `CameraPose` from a
+  frame without passing the frame's tangent scale and barrel distortion.
+- `PERSPECTIVE` is part of `PREVIS_RESULT`, `PREVIS_BASE` and `PREVIS_DESCRIPTION` cache keys.
+- Added `web/spatial_director_render.js` with rectilinear and fisheye icons at the slider ends.
+- `tests/test_perspective.py` covers endpoints, default, node input, cache key, frame/compiler
+  propagation and the FOV cap.
+- Full suite: 394 tests, only the five known external LAB-03 fixture failures.
+- `analyze_scene()` without a `perspective` argument keeps the legacy full calibration for
+  compatibility; the Render node always passes its slider value.
+
+### Tests added
+
+- Same-side pair facing each other along the furniture.
+- Opposite sides with different body directions.
+- Turn inside a shot.
+- Orientation change between shots.
+- Rotated furniture.
+- Camera reversal.
+- Overlapping and non-overlapping equipment screen spans.
+- Unapplied Storyboard sync.
+- Same-side camera and subject do not put the furniture between them.
+- Wall descriptors with declared cardinal directions and picture binding.
+- Overlapping screen ranges are not declared occlusion.
+- Character rotation changes anatomical relations but not the physical footprint.
+- Rotated worktop projection and inverse depth-buffer sampling.

@@ -5,7 +5,7 @@ import math
 
 from .camera import FPS
 from .projection import (BAND_ORDER, DEPTH_BANDS, NEAR_CLIP, REGION_ORDER, SAMPLE_COLUMNS, SAMPLE_ROWS,
-                         summarize_shot, _entity, _items, _dict, CameraPose)
+                         summarize_shot, _entity, _items, _dict, pose_from_frame)
 from .scene_projection import _visibility
 
 
@@ -166,7 +166,7 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
                     record = frame["entities"][entity.key]
                     if record["state"] not in ("visible", "occluded"):
                         continue
-                    pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+                    pose = pose_from_frame(frame)
                     result = _visibility(pose, entity, frame.get("scene_entities", analysis["entities"]), aspect)
                     state = result["state"]
                     visibility_counts[state] = visibility_counts.get(state, 0) + 1

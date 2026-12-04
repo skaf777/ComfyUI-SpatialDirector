@@ -220,6 +220,7 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                 'position': raw.get('position'), 'size': raw.get('size'),
                 'orientation_deg': raw.get('orientation_deg'), 'present_in_take': raw.get('present_in_take') is not False}
     observed = {key: set() for key in characters_catalog}
+    projection = analysis.get('projection') or {}
     shots = []
     for view in analysis['shots']:
         initial = None
@@ -232,7 +233,8 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
             key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
             if key == last_key:
                 continue
-            pose = CameraPose(*key[:3])
+            pose = CameraPose(*key[:3], tangent_scale=projection.get('fov_tangent_scale'),
+                              distortion=projection.get('barrel_distortion'))
             left_limit, vertical_limit = _virtual_limits(pose, analysis['aspect'], left, peripheral_vertical)
             right_limit, _ = _virtual_limits(pose, analysis['aspect'], right, peripheral_vertical)
             virtual_pose = copy.copy(pose)

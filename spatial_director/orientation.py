@@ -8,7 +8,7 @@ Only body orientation is used; the previs models no head turn, gaze or expressio
 
 import math
 
-from .projection import CameraPose, _band, _length, _sub, _to_camera
+from .projection import pose_from_frame, _band, _length, _sub, _to_camera
 from .rendered_composition import _quoted, _time
 
 FRONTAL_LIMIT = 22.5
@@ -235,9 +235,11 @@ def _body_signature(orientation):
 
 
 def _pose(frame, cache):
-    key = (frame["position"], frame["target"], frame["fov_y_deg"])
+    projection = frame.get("projection") or {}
+    key = (frame["position"], frame["target"], frame["fov_y_deg"],
+           projection.get("fov_tangent_scale"), projection.get("barrel_distortion"))
     if key not in cache:
-        cache[key] = CameraPose(*key)
+        cache[key] = pose_from_frame(frame)
     return cache[key]
 
 

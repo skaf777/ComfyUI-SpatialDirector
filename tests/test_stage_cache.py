@@ -41,8 +41,9 @@ class StageCacheTests(unittest.TestCase):
             self.assertEqual(peripheral.call_count, 2)
         self.assertEqual(first.args[1], second.args[1])
         np.testing.assert_array_equal(first.args[4].numpy(), second.args[4].numpy())
-        for i in (0, 2, 3):
+        for i in (2, 3):
             self.assertEqual(first.args[i], second.args[i])
+        self.assertNotEqual(first.args[0], second.args[0])
         def without_peripheral(value):
             return value.split('[PERIPHERAL SPATIAL CONTEXT]\n\n', 1)[0] + value.split('[/PERIPHERAL SPATIAL CONTEXT]\n\n', 1)[1]
         self.assertEqual(without_peripheral(first.args[5]), without_peripheral(second.args[5]))

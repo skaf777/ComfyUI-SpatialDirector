@@ -10,7 +10,8 @@ import json
 from comfy_api.latest import ComfyExtension, io, ui
 
 from .camera import read_camera
-from .compiler import prepare_compiler_input, finish_compiler_input
+from .compiler import prepare_compiler_input, finish_compiler_input, compact_peripheral_data
+from .spatial_facts import serialize as semantic_compiler_input
 from .composition import diagnostics, spatial_text
 from .debug_log import begin_render
 from .debug_map import debug_json, read_debug_data
@@ -18,7 +19,7 @@ from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_
                      resolved_scene_json, spatial_brief, storyboard_input)
 from .previs_cache import ResultCache
 from .peripheral_context import DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
-from .projection import analyze_scene, read_scene
+from .projection import PERSPECTIVE_DEFAULT, analyze_scene, read_scene
 from .render import render_frames
 from .render_context import RenderContext
 
@@ -44,7 +45,7 @@ class SpatialDirectorPacket(io.ComfyNode):
                                         "take prompt and take packet JSON."),
             ],
             outputs=[
-                io.String.Output(display_name="PROMPT"),
+                io.String.Output(display_name="PROMPT", tooltip="Semantic Compiler Input V4, including the original artistic prompt."),
                 io.String.Output(display_name="SCENE_JSON"),
                 io.String.Output(display_name="SPATIAL_BRIEF"),
                 io.Float.Output(display_name="DURATION"),
@@ -108,6 +109,10 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Boolean.Input("contrast_previs", display_name="CONTRAST PREVIS", optional=True, default=False,
                                  label_on="ON", label_off="OFF",
                                  tooltip="High-contrast spatial visualization for video reference conditioning."),
+                io.Float.Input("perspective", display_name="PERSPECTIVE", optional=True,
+                               default=PERSPECTIVE_DEFAULT, min=0.0, max=100.0, step=0.25,
+                               tooltip="0 is a rectilinear perspective, 100 an extreme wide-angle fisheye. "
+                                       "Limits the field of view of Smart Camera Placement."),
                 io.Boolean.Input("peripheral_vision", display_name="PERIPHERAL VISION",
                                  optional=True, default=True, label_on="ON", label_off="OFF",
                                  tooltip="ON adds virtual off-frame spatial context to COMPILER_INPUT; the real camera and previs stay unchanged."),
@@ -148,20 +153,20 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
-        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
+        trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
             return cached
         trace.cache_miss(cache_key)
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
-                                   proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+                                   perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
         base = PREVIS_BASE.get(base_key)
         if base is None:
             camera, prompt = read_camera(storyboard_result)
-            analysis = analyze_scene(read_scene(scene_json), camera, duration)
+            analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective)
             if analysis["frame_count"] == 0:
                 raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
                                  "to render.")
@@ -176,20 +181,29 @@ class SpatialDirectorRender(io.ComfyNode):
         analysis = base["analysis"]
         description_key = PREVIS_DESCRIPTION.key(storyboard_result, scene_json, duration,
                                                  report_object_occlusion, False,
-                                                 full_spatial_context, peripheral_vision=False)
+                                                 full_spatial_context, peripheral_vision=False,
+                                                 perspective=perspective)
         prepared = PREVIS_DESCRIPTION.get(description_key)
         if prepared is None:
             text = spatial_text(analysis, report_object_occlusion, full_spatial_context)
             prepared = prepare_compiler_input(base["prompt"], analysis, text,
                                               report_object_occlusion=report_object_occlusion,
                                               full_spatial_context=full_spatial_context,
-                                              strict_visibility=True, cache_peripheral_data=True)
+                                              strict_visibility=True, cache_peripheral_data=True, collect_compact=True)
             PREVIS_DESCRIPTION.put(description_key, prepared)
         text = prepared["spatial"]
-        output = io.NodeOutput(base["prompt"], base["camera_json"], text, base["report"], base["frames"],
-                               finish_compiler_input(prepared, analysis, peripheral_vision,
-                                                     peripheral_horizontal, peripheral_vertical,
-                                                     peripheral_left, peripheral_right),
+        with prepared['lock']:
+            peripheral = compact_peripheral_data(prepared, analysis, peripheral_vision,
+                                                 peripheral_horizontal, peripheral_vertical,
+                                                 peripheral_left, peripheral_right)
+            compact = semantic_compiler_input(base['prompt'], analysis, prepared['compact'], peripheral,
+                                             full_spatial_context, peripheral_vision,
+                                             report_object_occlusion=report_object_occlusion)
+            full = finish_compiler_input(prepared, analysis, peripheral_vision,
+                                         peripheral_horizontal, peripheral_vertical,
+                                         peripheral_left, peripheral_right, peripheral_data=peripheral)
+        output = io.NodeOutput(compact, base["camera_json"], text, base["report"], base["frames"],
+                               full,
                                json.dumps({**json.loads(base["debug_data"]), "peripheral_vision": {
                                    "enabled": True,
                                    "left_deg": min(90, peripheral_horizontal + (peripheral_left or 0)),

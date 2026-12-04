@@ -66,6 +66,27 @@ class SharedRenderContextTests(unittest.TestCase):
         self.assertEqual(len(full_calls), len(keys))
         self.assertIsNone(context._buffers)
 
+    def test_observer_receives_structured_states_without_changing_reports(self):
+        expected = descriptions(self.analysis, RenderContext(self.analysis, workers=1))
+        captured = []
+        context = RenderContext(self.analysis, workers=2)
+        with patch('spatial_director.render_context._buffers', wraps=_buffers) as draw:
+            actual = descriptions(self.analysis, context, state_observer=lambda frame, composition, shot_state:
+                                  captured.append((frame, composition, shot_state)))
+        self.assertEqual(actual, expected)
+        self.assertTrue(captured)
+        self.assertEqual([x[0]['frame_index'] for x in captured],
+                         sorted(x[0]['frame_index'] for x in captured))
+        frame, composition, (values, through, relations) = captured[0]
+        self.assertIn('person', composition)
+        self.assertIn('opening_coverage', composition['opening'])
+        self.assertIsInstance(values, dict)
+        self.assertIsInstance(through, set)
+        self.assertIsInstance(relations, set)
+        full = [call for call in draw.call_args_list if call.args[1] is context.full]
+        keys = {(f['position'], f['target'], f['fov_y_deg']) for f in self.analysis['frames']}
+        self.assertEqual(len(full), len(keys))
+
 
     def test_worker_count_preserves_frames_and_descriptions(self):
         serial = RenderContext(self.analysis, workers=1)

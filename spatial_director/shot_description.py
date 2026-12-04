@@ -5,7 +5,7 @@ from collections import OrderedDict
 import numpy as np
 
 from .orientation import orientation_lines
-from .projection import CameraPose, _to_camera, project_entity, _corners
+from .projection import pose_from_frame, _to_camera, project_entity, _corners
 from .render import (WIDTH, HEIGHT, Mesh, _append_box, _render_buffers)
 from .rendered_composition import _quoted, _region, _screen_bounds, _time
 
@@ -40,7 +40,7 @@ def _details(entity):
 
 def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=None,
                 report_object_occlusion=True, composition=None, strict_visibility=True):
-    pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
+    pose = pose_from_frame(frame)
     ids, depth = _buffers(pose, mesh, background) if buffers is None else buffers
     if composition is None:
         from .rendered_composition import _meshes, _frame_state

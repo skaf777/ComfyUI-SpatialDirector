@@ -5,7 +5,7 @@ import math
 import threading
 import numpy as np
 
-from .projection import CameraPose, _to_camera, _view_angle, project_entity
+from .projection import pose_from_frame, _to_camera, _view_angle, project_entity
 from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh,
                      uses_visual_proxy, visual_proxy_masks)
 from .scene_projection import _visibility, _registered
@@ -96,7 +96,7 @@ def _band(depth):
 
 def _frame_state(frame, entities, physical, full, pieces, background, aspect, buffers=None,
                  isolated_cache=None, report_object_occlusion=True, peripheral_status=None):
-    pose = CameraPose(frame['position'], frame['target'], frame['fov_y_deg'])
+    pose = pose_from_frame(frame)
     pose_key = (frame['position'], frame['target'], frame['fov_y_deg'])
     if buffers is None:
         _, depth_buffer, ids, _ = _render_buffers(pose, full, WIDTH, HEIGHT, background)

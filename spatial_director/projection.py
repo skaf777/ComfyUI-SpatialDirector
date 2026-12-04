@@ -8,6 +8,7 @@ box that reaches past the frame edge.
 
 import json
 import math
+from collections import namedtuple
 from copy import deepcopy
 
 from .camera import DEFAULT_ASPECT, FPS, SUPPORTED_MODES, Camera, CameraError, CameraShot, Keyframe, SubjectKeyframe
@@ -16,6 +17,20 @@ from .packet import SCENE_SCHEMA
 # Optical calibration applies only to the final projection, not camera placement.
 FOV_TANGENT_SCALE = 1.15
 BARREL_DISTORTION = 0.03
+PERSPECTIVE_FOV_RANGE = (30.0, 110.0)
+PERSPECTIVE_DEFAULT = round((55.0 - PERSPECTIVE_FOV_RANGE[0])
+                            / (PERSPECTIVE_FOV_RANGE[1] - PERSPECTIVE_FOV_RANGE[0]) * 100, 2)
+
+ProjectionProfile = namedtuple("ProjectionProfile", ("fov_limit_deg", "fov_tangent_scale", "barrel_distortion"))
+
+
+def projection_profile(perspective):
+    """Optical calibration for a 0-100 perspective slider value."""
+    ratio = max(0.0, min(1.0, float(perspective) / 100.0))
+    low, high = PERSPECTIVE_FOV_RANGE
+    return ProjectionProfile(low + (high - low) * ratio,
+                             1.0 + (FOV_TANGENT_SCALE - 1.0) * ratio,
+                             BARREL_DISTORTION * ratio)
 
 NEAR_CLIP = 0.05
 REGION_SPLIT = (1 / 3, 2 / 3)
@@ -47,6 +62,7 @@ LATERAL_STEPS = (0.03, 0.06, 0.10, 0.15, 0.22, 0.30, 0.40, 0.50)
 HEIGHT_STEPS = (0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.35, 0.50)
 SEARCH_LATERALS = (0.0, 0.03, 0.10, 0.22, 0.40)
 FOV_LIMITS = (5.0, 120.0)
+LEGACY_PROJECTION = ProjectionProfile(FOV_LIMITS[1], FOV_TANGENT_SCALE, BARREL_DISTORTION)
 SAMPLE_LIMIT = 12
 # Pairs of the eight box corners that differ in one axis, i.e. the box edges.
 EDGES = tuple((first, second) for first in range(8) for second in range(first + 1, 8)
@@ -90,7 +106,7 @@ def _length(vector):
 class CameraPose:
     __slots__ = ("position", "target", "fov_y_deg", "forward", "right", "up", "tan_half", "distortion")
 
-    def __init__(self, position, target, fov_y_deg, calibrated=True):
+    def __init__(self, position, target, fov_y_deg, calibrated=True, tangent_scale=None, distortion=None):
         self.position = position
         self.target = target
         self.fov_y_deg = fov_y_deg
@@ -107,8 +123,20 @@ class CameraPose:
             raise ProjectionError("camera looks straight up or down, so the frame has no defined rotation")
         self.right = _scale(right, 1 / right_length)
         self.up = _cross(self.right, self.forward)
-        self.tan_half = math.tan(math.radians(fov_y_deg) / 2) * (FOV_TANGENT_SCALE if calibrated else 1.0)
-        self.distortion = BARREL_DISTORTION if calibrated else 0.0
+        if tangent_scale is None:
+            tangent_scale = FOV_TANGENT_SCALE if calibrated else 1.0
+        if distortion is None:
+            distortion = BARREL_DISTORTION if calibrated else 0.0
+        self.tan_half = math.tan(math.radians(fov_y_deg) / 2) * tangent_scale
+        self.distortion = distortion
+
+
+def pose_from_frame(frame):
+    """The projection pose of a frame, using the optical calibration that produced it."""
+    projection = frame.get("projection") or {}
+    return CameraPose(frame["position"], frame["target"], frame["fov_y_deg"],
+                      tangent_scale=projection.get("fov_tangent_scale"),
+                      distortion=projection.get("barrel_distortion"))
 
 
 def _to_camera(pose, point):
@@ -693,10 +721,11 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
     return True
 
 
-def _apply_correction(entity, keyframes, scale, lateral, height):
+def _apply_correction(entity, keyframes, scale, lateral, height, fov_limit=None):
     eye = keyframes[0].look_at_m
     corrected = []
     clamped = False
+    max_fov = FOV_LIMITS[1] if fov_limit is None else fov_limit
     for key in keyframes:
         offset = _sub(key.position_m, eye)
         distance = math.sqrt(_dot(offset, offset))
@@ -711,14 +740,14 @@ def _apply_correction(entity, keyframes, scale, lateral, height):
                                  + (position[2] - eye[2]) ** 2)
         fov = (math.degrees(2 * math.atan(math.tan(math.radians(key.fov_y_deg) / 2)
                                           * distance / new_distance))
-               if new_distance > EPSILON else FOV_LIMITS[1])
+               if new_distance > EPSILON else max_fov)
         if new_distance <= EPSILON:
             clamped = True
         if fov < FOV_LIMITS[0]:
             fov = FOV_LIMITS[0]
             clamped = True
-        if fov > FOV_LIMITS[1]:
-            fov = FOV_LIMITS[1]
+        if fov > max_fov:
+            fov = max_fov
             clamped = True
         corrected.append(Keyframe(key.time_s, tuple(round(value, 3) for value in position), eye, round(fov, 2)))
     return corrected, clamped
@@ -759,14 +788,14 @@ def _shot_times(shot, duration_s):
     return [index / FPS for index in range(frame_count) if shot.start_s <= index / FPS < shot.end_s]
 
 
-def _search_correction(shot, entity, entities, keyframes, times, check_face, motion=None):
+def _search_correction(shot, entity, entities, keyframes, times, check_face, motion=None, fov_limit=None):
     eye = keyframes[0].look_at_m
     base_distance = sum(_length(_sub(key.position_m, eye)) for key in keyframes) / len(keyframes)
     sample = _sample_times(times)
     for candidates in _correction_candidates():
         for scale, lateral, height in candidates:
             corrected, clamped = _apply_correction(entity, keyframes, scale,
-                                                   lateral * base_distance, height * base_distance)
+                                                   lateral * base_distance, height * base_distance, fov_limit)
             if not _trajectory_valid(corrected, entity, entities, shot.subject, sample, check_face, motion):
                 continue
             if not _trajectory_valid(corrected, entity, entities, shot.subject, times, check_face, motion):
@@ -969,7 +998,7 @@ def _subject_follow_keyframes(shot, char_id, motion, duration_s):
     return keyframes or None
 
 
-def prepare_camera(camera, scene, duration_s, motion=None):
+def prepare_camera(camera, scene, duration_s, motion=None, projection=None):
     """Turn subject_relative shots into world keyframes and keep the target face reachable.
 
     Metric shots are checked and translated as a whole when needed. Subject shots that show the whole face
@@ -978,6 +1007,7 @@ def prepare_camera(camera, scene, duration_s, motion=None):
     every such shot and the keyframes it was authored with are kept in Camera.placement for the debug map.
     """
     notes = list(camera.notes)
+    fov_limit = projection.fov_limit_deg if projection is not None else None
     entities = scene_entities(scene, [])
     characters = {entity.key: entity for entity in entities if entity.is_character}
     placement = {}
@@ -1057,7 +1087,7 @@ def prepare_camera(camera, scene, duration_s, motion=None):
         if times:
             check_face = shot.subject["view"] in FACE_CHECK_VIEWS
             if not _trajectory_valid(keyframes, entity, entities, shot.subject, times, check_face, motion):
-                found = _search_correction(shot, entity, entities, keyframes, times, check_face, motion) if motion else _search_correction(shot, entity, entities, keyframes, times, check_face)
+                found = _search_correction(shot, entity, entities, keyframes, times, check_face, motion, fov_limit) if motion else _search_correction(shot, entity, entities, keyframes, times, check_face, fov_limit=fov_limit)
                 if found is None:
                     if motion and not _metric_positions_clear(keyframes,
                             sorted(set(times + [key.time_s for key in keyframes])),
@@ -1099,15 +1129,20 @@ def prepare_camera(camera, scene, duration_s, motion=None):
                   shots, notes, placement)
 
 
-def analyze_scene(scene, camera, duration_s):
+def analyze_scene(scene, camera, duration_s, perspective=None):
     from .character_motion import CharacterMotion
+    if perspective is None:
+        profile = LEGACY_PROJECTION
+    else:
+        profile = perspective if isinstance(perspective, ProjectionProfile) else projection_profile(perspective)
+    projection = profile._asdict()
     initial_entities = scene_entities(scene, [])
     try:
         motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
     except (ValueError, TypeError) as error:
         raise CameraError(f"SpatialDirector Render: invalid character_actions: {error}") from error
     active_motion = motion if any(track.segments for track in motion.timelines.values()) else None
-    camera = prepare_camera(camera, scene, duration_s, active_motion)
+    camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
     notes = list(camera.notes)
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])
@@ -1127,7 +1162,8 @@ def analyze_scene(scene, camera, duration_s):
         shot = shot_at(camera.shots, time_s)
         frame = {"frame_index": index, "time_s": time_s, "shot": shot,
                  "shot_id": shot.shot_id if shot is not None else None,
-                 "position": None, "target": None, "fov_y_deg": None, "entities": {}}
+                 "position": None, "target": None, "fov_y_deg": None, "entities": {},
+                 "projection": projection}
         actual_entities = active_motion.entities_at(time_s) if active_motion else entities
         if active_motion:
             frame["scene_entities"] = actual_entities
@@ -1135,7 +1171,8 @@ def analyze_scene(scene, camera, duration_s):
         if shot is not None and shot.mode in SUPPORTED_MODES:
             position, target, fov = interpolate(shot, time_s)
             try:
-                pose = CameraPose(position, target, fov)
+                pose = CameraPose(position, target, fov, tangent_scale=projection["fov_tangent_scale"],
+                                  distortion=projection["barrel_distortion"])
             except ProjectionError as error:
                 raise ProjectionError(f"SpatialDirector Render: {shot.shot_id} at {time_s:.2f} s: {error}.") from error
             pose_key = (position, target, fov, frame.get("character_signature"))
@@ -1161,6 +1198,7 @@ def analyze_scene(scene, camera, duration_s):
         "frame_count": frame_count,
         "aspect": DEFAULT_ASPECT,
         "aspect_text": "16:9",
+        "projection": projection,
         "camera_schema": camera.schema,
         "camera_duration_s": camera.duration_s,
         "camera_document": camera.document,

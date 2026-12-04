@@ -25,6 +25,8 @@ import time
 
 import torch
 
+from .projection import PERSPECTIVE_DEFAULT
+
 LOG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache_debug.log")
 
 OUTPUT_NAMES = ("PROMPT", "CAMERA_JSON", "SPATIAL_TEXT", "DIAGNOSTICS", "PREVIS_FRAMES", "COMPILER_INPUT",
@@ -117,13 +119,14 @@ class RenderTrace:
         self.started = time.perf_counter()
         self.key = ""
 
-    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, proxy_opacity=75, proxy_edge_width=4):
+    def opened(self, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, proxy_opacity=75, proxy_edge_width=4):
         fingerprints = (
             ("storyboard_result", _text_fingerprint(storyboard_result)),
             ("scene_json", _text_fingerprint(scene_json)),
             ("duration", _duration_fingerprint(duration)),
             ("report_object_occlusion", _text_fingerprint(repr(bool(report_object_occlusion)))),
             ("contrast_previs", _text_fingerprint(repr(bool(contrast_previs)))),
+            ("perspective", _text_fingerprint(repr(perspective))),
             ("full_spatial_context", _text_fingerprint(repr(bool(full_spatial_context)))),
             ("peripheral_vision", _text_fingerprint(repr(bool(peripheral_vision)))),
             ("proxy_opacity", _text_fingerprint(repr(proxy_opacity))),
@@ -239,13 +242,13 @@ class _NoTrace:
 _OFF = _NoTrace()
 
 
-def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, proxy_opacity=75, proxy_edge_width=4):
+def begin_render(enabled, node_class, storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, proxy_opacity=75, proxy_edge_width=4):
     """Open a trace for one execute call; with DEBUG LOG off the trace does nothing at all."""
     if not enabled:
         return _OFF
     trace = RenderTrace()
     try:
-        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
+        trace.opened(node_class, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
     except Exception:
         pass
     return trace

@@ -620,7 +620,10 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
                  proxy_opacity=75, proxy_edge_width=4):
     if frame["position"] is None:
         return background.copy()
-    pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
+    projection = frame.get("projection") or {}
+    pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"],
+                      tangent_scale=projection.get("fov_tangent_scale"),
+                      distortion=projection.get("barrel_distortion"))
     image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
     _fog(image, depth)
     _outline(image, depth, surface, normals)
