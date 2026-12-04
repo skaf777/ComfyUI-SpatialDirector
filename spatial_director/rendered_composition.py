@@ -6,7 +6,8 @@ import threading
 import numpy as np
 
 from .projection import CameraPose, _to_camera, _view_angle, project_entity
-from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh)
+from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh,
+                     uses_visual_proxy, visual_proxy_masks)
 from .scene_projection import _visibility, _registered
 from .projection import _entity
 from .screen_geometry import opening, body_coverage, rays
@@ -113,6 +114,37 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
             if entity.is_character:
                 state[entity.key]['world_facing'] = yaw
             continue
+        if uses_visual_proxy(entity):
+            isolated, proxy_visible = visual_proxy_masks(pose, entity, WIDTH, HEIGHT, background,
+                                                         depth_buffer, ids, index + 1)
+            # CUSTOM components may extend outside the reference bounds. Their real ID pixels remain visible.
+            isolated |= rendered
+            proxy_visible |= rendered
+            total, visible_count = int(isolated.sum()), int(proxy_visible.sum())
+            blocked = isolated & ~proxy_visible
+            status = ('fully_occluded' if not visible_count and total else
+                      'partly_occluded' if visible_count and blocked.any() else
+                      'visible' if visible_count else 'projected_but_unresolved_at_render_resolution')
+            if peripheral_status is not None:
+                peripheral_status[entity.key] = status
+            bounds_mask = proxy_visible if visible_count else isolated
+            bounds = (_screen_bounds(bounds_mask) if bounds_mask.any() else
+                      [round(max(0., min(1., x)), 3) for x in projection['bbox']])
+            depth = _to_camera(pose, entity.center)[2]
+            info = {'status': status, 'raster_visible': bool(count), 'camera_visible': bool(visible_count),
+                    'visibility_basis': 'approximate bounds proxy depth-tested against physical geometry',
+                    'bounds': bounds, 'bounds_type': 'approximate-visible' if visible_count else 'approximate-projected',
+                    'region': _region(bounds), 'depth_m': depth, 'band': _band(depth)}
+            if report_object_occlusion:
+                blockers = sorted({int(value) - 1 for value in np.unique(ids[blocked]) if value > 0 and value != index + 1})
+                info.update(visible_pixels=visible_count, projected_pixels=total,
+                            occluders=[physical[i].key for i in blockers], occluded_by_floor=bool((blocked & (ids == 0)).any()))
+            if visible_count:
+                info.update(_coverage(proxy_visible))
+                if total:
+                    info['visible_fraction_pct'] = round(100 * visible_count / total, 1)
+            state[entity.key] = info
+            continue
         need_isolated = not count or report_object_occlusion or entity.is_character
         isolated_depth = None
         if not need_isolated:
@@ -216,6 +248,8 @@ def _format_state(entity, state):
     if entity.picture:
         label += f'; picture={_quoted(entity.picture)}'
     label += f'; {state["status"]}'
+    if state.get('visibility_basis'):
+        label += '; visibility=' + state['visibility_basis']
     if 'bounds' in state:
         label += (f'; screen={state["region"]} {state.get("bounds_type", "projected")}-bbox={state["bounds"]}; '
                   f'camera-depth={state["depth_m"]:.2f}m ({state["band"]})')
@@ -242,7 +276,7 @@ def _format_state(entity, state):
         label += '; approximate mannequin body coverage: ' + ', '.join(
             f'{name}={status}' for name, status in state['body_coverage'].items())
     if 'projected_pixels' in state:
-        label += f'; pixels={state["visible_pixels"]}/{state["projected_pixels"]} visible'
+        label += f'; {"approximate proxy pixels" if state.get("visibility_basis") else "pixels"}={state["visible_pixels"]}/{state["projected_pixels"]} visible'
     if 'reference_visibility' in state:
         label += f'; reference-visibility={state["reference_visibility"]} (bounds and mesh-ray sampling)'
     if state.get('occluders'):
@@ -282,7 +316,7 @@ def _state_in_view(entity, state, report_object_occlusion, strict_visibility=Fal
     if entity.is_character or entity.kind in ('placeholder', 'opening'):
         return True
     if strict_visibility:
-        return state.get('raster_visible', False)
+        return state.get('camera_visible', state.get('raster_visible', False))
     return 'bounds' in state
 
 
@@ -301,7 +335,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                   'camera-space centres, with equal depths ordered by ID, not semantic room labels. '
                   'Values and changes are sampled at rendered frame times.')
     if strict_visibility:
-        method += ' Strict visibility selects objects with pixels in the scene ID buffer.'
+        method += ' Strict visibility uses scene ID-buffer pixels for physical surfaces and approximate bounds proxies depth-tested against physical geometry for OPEN and CUSTOM objects.'
     method += (' Composition changes are patches to the last emitted entity state: dictionaries merge recursively, '
                '$remove deletes keys; unchanged fields retain their values. Anatomical regions are approximate mannequin bands; '
                'opening_coverage is an approximate rectangular proxy plane.')

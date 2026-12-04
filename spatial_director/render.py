@@ -253,6 +253,32 @@ def opaque_components(entity):
     return result
 
 
+def uses_visual_proxy(entity):
+    """The object has placement bounds but no complete authored visual surface."""
+    return (not entity.is_character and entity.kind not in ('opening', 'placeholder')
+            and occlusion_mode(entity.occlusion_geometry) in ('open', 'components'))
+
+
+@lru_cache(maxsize=512)
+def visual_proxy_mesh(entity):
+    """Approximate visual surface from placement bounds; never used as an occluder."""
+    out = ([], [], [])
+    _append_box(out, entity.center, entity.right, entity.forward,
+                tuple(2 * value for value in entity.half), (0.6, 0.7, 0.8))
+    return Mesh(out[0], out[1], out[2], [0] * len(out[1]))
+
+
+def visual_proxy_masks(pose, entity, width, height, background, depth, ids=None, owner=None):
+    """Isolated proxy and its visible part, depth-tested only against physical geometry."""
+    _, proxy_depth, proxy_ids, _ = _render_buffers(
+        pose, visual_proxy_mesh(entity), width, height, background, floor=False)
+    isolated = proxy_ids != 0
+    unobstructed = proxy_depth >= depth - 1e-6
+    if ids is not None and owner is not None:
+        unobstructed |= ids == owner
+    return isolated, isolated & unobstructed
+
+
 @lru_cache(maxsize=512)
 def opaque_triangles(entity):
     mesh = build_mesh([entity])
@@ -554,13 +580,26 @@ def _fog(image, depth):
     image += fog_color * amount
 
 
-def render_frame(frame, mesh, width, height, background, contrast_previs=False):
+def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=()):
     if frame["position"] is None:
         return background.copy()
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"])
     image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
     _fog(image, depth)
     _outline(image, depth, surface, normals)
+    # Dashed translucent bounds indicate approximate presence, without changing depth or IDs.
+    for entity, owner in visual_proxies:
+        isolated, visible = visual_proxy_masks(pose, entity, width, height, background, depth, surface, owner)
+        if not visible.any():
+            continue
+        edge = np.zeros_like(isolated)
+        edge[1:, :] |= isolated[1:, :] != isolated[:-1, :]
+        edge[:, 1:] |= isolated[:, 1:] != isolated[:, :-1]
+        yy, xx = np.indices(isolated.shape)
+        overlay = visible & (edge | ((xx + yy) % 23 == 0))
+        if character_ids:
+            overlay &= ~np.isin(surface, character_ids)
+        image[overlay] = image[overlay] * 0.55 + np.array((0.3, 0.65, 0.8), dtype=np.float32) * 0.45
     return np.clip(image, 0.0, 1.0)
 
 
@@ -574,6 +613,10 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
     if contrast_previs:
         mesh = _contrast_mesh(mesh, ranges)
     background = _background(width, height)
+    visual_proxies = tuple((entity, int(mesh.parts[start]) + 1 if start < end else None)
+                           for entity, start, end in ranges if uses_visual_proxy(entity) and entity.present)
+    character_ids = tuple(int(value) + 1 for entity, start, end in ranges if entity.is_character
+                          for value in np.unique(mesh.parts[start:end])) if visual_proxies else ()
     batch = np.empty((len(frames), height, width, 3), dtype=np.float32)
     previous = OrderedDict()
     unique = []
@@ -592,6 +635,10 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
     def draw(item):
         index, frame = item
         frame_mesh = transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh
+        if visual_proxies:
+            return index, render_frame(frame, frame_mesh, width, height, background,
+                                       contrast_previs=contrast_previs, visual_proxies=visual_proxies,
+                                       character_ids=character_ids)
         if contrast_previs:
             return index, render_frame(frame, frame_mesh, width, height, background, contrast_previs=True)
         return index, render_frame(frame, frame_mesh, width, height, background)

@@ -4,7 +4,7 @@ import numpy as np
 
 from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _to_camera, _box_screen,
                          _ray_opaque, _sub, _screen as _project_screen, character_samples)
-from .render import WIDTH, HEIGHT, _warp_indices, character_colors, CHARACTER_PALETTE
+from .render import WIDTH, HEIGHT, _warp_indices, character_colors, CHARACTER_PALETTE, uses_visual_proxy
 from .scene_projection import _registered, BBOX_CHANGE, DEPTH_CHANGE_M
 
 
@@ -310,6 +310,15 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                 record = frame['entities'][e.key]
                 box = record.get('bbox')
                 is_visible = labels.get(e.key) in visible_labels
+                proxy_status = None
+                if uses_visual_proxy(e) and record.get('state') in ('visible', 'occluded'):
+                    cached = context.peripheral_status.get(key) if context.peripheral_status is not None else None
+                    proxy_status = cached.get(e.key) if cached is not None else None
+                    if proxy_status is None:
+                        if composition is None:
+                            composition = context.composition_state(frame)
+                        proxy_status = composition.get(e.key, {}).get('status')
+                    is_visible = proxy_status in ('visible', 'partly_occluded')
                 if e.kind in ('opening', 'placeholder'):
                     is_visible = record.get('state') in ('visible', 'occluded') and box is not None
                 virtual_projection = _box_screen(virtual_pose, e, 1.0)
@@ -326,6 +335,8 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                                  and virtual_box[1] <= limits[3] and virtual_box[3] >= limits[1])
                 category = 'VISIBLE' if is_visible else 'PERIPHERAL' if is_peripheral else 'OFFSCREEN'
                 item = {'category': category}
+                if uses_visual_proxy(e):
+                    item['visibility_basis'] = 'approximate bounds proxy depth-tested against physical geometry'
                 if category == 'OFFSCREEN':
                     if record.get('state') == 'behind':
                         item['reason'] = 'behind_camera'
@@ -389,5 +400,5 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                        'virtual_area': 'rectilinear camera-space tangent limits per frame; calibrated axis edge rays expanded by the specified angle, clamped to 89.5 degrees per side',
                        'character_visibility': 'VISIBLE uses actual ID-buffer pixels, including partial visibility. OCCLUDED uses isolated raster in frame or fully blocked character samples in the virtual frustum; virtual samples use the same opaque meshes as SOLID, OPEN and CUSTOM previs. PERIPHERAL has no real pixels and intersects the virtual frustum, with sample-free bounds marked as uncertain. OUTSIDE is outside active frusta or explicitly absent. UNKNOWN means missing geometry, no evaluated frames, or an unresolved projected raster. Take status prioritizes VISIBLE, PERIPHERAL, OCCLUDED, UNKNOWN, OUTSIDE.',
                        'relations': 'Object-character depth relations are in SCENE PROJECTION JSON; anatomical relations and screen directions are in SHOT COMPOSITION DESCRIPTION.'},
-            'instructions':'VISIBLE uses the actual ID buffer (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when not specified by the map. World position, orientation, camera look and screen location are distinct.',
+            'instructions':'VISIBLE uses the actual ID buffer for physical surfaces and approximate depth-tested bounds for OPEN and CUSTOM objects (openings and placeholders use landmark projection); PERIPHERAL is outside the actual frame and is not directly visible. Preserve physical positions when extending the scene. OFFSCREEN includes occluded and other unselected objects; it does not assert visibility. Cardinal directions are null when not specified by the map. World position, orientation, camera look and screen location are distinct.',
             'objects':catalog, 'characters':characters_catalog, 'shots':shots}

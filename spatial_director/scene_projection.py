@@ -2,6 +2,7 @@
 
 Visibility is a finite box-surface ray sample, not an exact hidden-surface solution.
 """
+from .render import uses_visual_proxy
 from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _dict, _items, _entity,
                          _ray_box, _ray_opaque, _screen, _sub, _to_camera)
 
@@ -84,6 +85,8 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
         for entity in entities:
             entry = {"id": entity.key, "name": entity.name, "kind": entity.kind,
                      "initial": None, "changes": []}
+            if uses_visual_proxy(entity):
+                entry["visual_visibility_basis"] = "approximate placement bounds tested against physical occluder meshes"
             if not entity.is_character and entity.description:
                 entry["description"] = entity.description
             objects.append(entry)

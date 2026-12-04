@@ -62,7 +62,7 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
                                   'coverage': composition[entity.key]}
             continue
         state = composition[entity.key]
-        if strict_visibility and not state.get('raster_visible', False):
+        if strict_visibility and not state.get('camera_visible', state.get('raster_visible', False)):
             continue
         if 'bounds' not in state:
             continue
@@ -72,7 +72,7 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
                 'bounds': bounds, 'depth': state['depth_m'], 'coverage': state}
         if report_object_occlusion:
             mask = ids == index + 1
-            info['visibility'] = ('visible' if mask.any() else 'unknown'
+            info['visibility'] = ('visible' if state.get('camera_visible', bool(mask.any())) else 'unknown'
                                   if state['status'] == 'projected_but_unresolved_at_render_resolution'
                                   else 'fully_occluded')
         values[entity.key] = info
@@ -157,6 +157,8 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True, 
                     name + ' ' + status for name, status in coverage['body_coverage'].items())
             if entity.kind in ('opening', 'placeholder'):
                 extra += '; approximate rectangular proxy plane'
+            elif coverage.get('visibility_basis'):
+                extra += '; visibility is approximate, based on depth-tested object bounds'
             lines.append('- ' + _label(entity) + ' ' + suffix + ' in the ' + values[key]['region'] +
                          ' of the frame' + extra + _details(entity) + '.')
         for obj, landmark in sorted(through):
@@ -183,7 +185,8 @@ def _shot_composition_description_steps(analysis, report_object_occlusion=True, 
                 elif entity.is_character:
                     events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] + _details(entity) + '.')
                 elif strict_visibility:
-                    events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] + _details(entity) + '.')
+                    events.append(_label(entity) + ' becomes visible in the ' + values[key]['region'] +
+                                  (' (approximate depth-tested bounds)' if values[key].get('coverage', {}).get('visibility_basis') else '') + _details(entity) + '.')
                 else:
                     events.append(_label(entity) + ' enters the frame in the ' + values[key]['region'] + _details(entity) + '.')
             for key in sorted(values.keys() & previous_values.keys()):
