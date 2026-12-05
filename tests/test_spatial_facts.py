@@ -7,8 +7,10 @@ from unittest.mock import patch
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
 from spatial_director.compiler import (compact_peripheral_data, finish_compiler_input,
                                        prepare_compiler_input)
-from spatial_director.projection import scene_entities
-from spatial_director.spatial_facts import serialize
+from spatial_director.projection import CameraPose, scene_entities
+from spatial_director.spatial_facts import (_architecture_background_lines, _furniture_body_line,
+                                            _layer_lines, _metres, _pct, serialize)
+from spatial_director.unified_spatial_facts import SpatialFact
 
 BLOCKS = ('[REFERENCE BINDINGS]', '[WORLD LAYOUT]', '[CHARACTER STAGING]',
           '[SHOT COMPOSITIONS]', '[APPEARANCE AND PERFORMANCE]')
@@ -31,6 +33,25 @@ def build(doc, cam, prompt='[SCENE LOCK]\n\nAppearance.\n\n[TAKE PROMPT]\nAlice:
 
 def tables(doc, cam):
     return camera_doc([shot('s', 0, .125, [keyframe(0, (0, 1.5, 0), (0, 1, 4), 60)])], .125)
+
+
+def depth_fact(key, near, far, frame='frame 0'):
+    return SpatialFact((key,), ('visible ID pixels',), 'camera Z', 'depth',
+                       'centre, bounds and visible surface depth', 'ID/depth buffer',
+                       {'centre_m': (near + far) / 2, 'bounds_near_m': near, 'bounds_far_m': far,
+                        'visible_surface': {'near_m': near, 'median_m': (near + far) / 2,
+                                            'far_m': far}},
+                       'm', frame, 'raster_confirmed')
+
+
+def layer_state(key, near, far, area=1.2):
+    return {'category': 'V', 'bounds': [.1, .2, .6, .9],
+            'depth_fact': depth_fact(key, near, far),
+            'surface_depth': {'near_m': near, 'median_m': (near + far) / 2, 'far_m': far},
+            'depth': (near + far) / 2, 'basis': 'raster_confirmed',
+            'raw': {'visible_frame_area_pct': area}, 'frame_edges': ['left'],
+            'occluders': [], 'visible_fraction': 100.0}
+
 
 class SemanticCompilerInputTests(unittest.TestCase):
     def test_both_outputs_share_sampled_surface_depth(self):
@@ -58,6 +79,69 @@ class SemanticCompilerInputTests(unittest.TestCase):
         self.assertTrue(any(key[0] == 'footprint_position' for key in memo))
         frame = analysis['shots'][0]['frames'][0]
         self.assertIn(frame['frame_index'], prepared['compact']['facts'].frames)
+
+    def test_nonzero_measurements_are_never_printed_as_zero(self):
+        self.assertEqual(_metres(0), '0 m')
+        self.assertEqual(_metres(.004), '<0.01 m')
+        self.assertEqual(_metres(-.004), '<0.01 m')
+        self.assertEqual(_metres(.006), '0.01 m')
+        self.assertEqual(_pct(0), '0%')
+        self.assertEqual(_pct(.04, 1), '<0.1%')
+        self.assertEqual(_pct(.4, 1), '0.4%')
+
+    def test_layer_lines_describe_each_entity_once_across_depth_zones(self):
+        doc = scene(objects=[box('span', 'Workstation', (0, 0, 4), (2, 1, 6)),
+                             box('near', 'Near panel', (-3, 0, 1), (.5, 1, .5)),
+                             box('far', 'Far panel', (3, 0, 7), (.5, 1, .5))],
+                    characters=[character('p', 'Person', (0, 0, 2))])
+        found = {entity.key: entity for entity in scene_entities(doc, [])}
+        names = {'span': 'Workstation', 'near': 'Near panel', 'far': 'Far panel', 'p': 'Person'}
+        states = {'span': layer_state('span', 1.9, 3.6, area=1.2),
+                  'near': layer_state('near', .5, 1.5),
+                  'far': layer_state('far', 7, 8),
+                  'p': layer_state('p', 1.8, 3.7)}
+        lines = _layer_lines(states, names, found, False)
+        text = '\n'.join(lines)
+        workstation = [line for line in lines if 'Workstation' in line]
+        self.assertEqual(len(workstation), 1)
+        self.assertIn('spans foreground and midground', workstation[0])
+        self.assertIn('visible surface camera-space depth 1.9–3.6 m', workstation[0])
+        self.assertIn('visible area 1.2% of frame', workstation[0])
+        foreground = text.split('FOREGROUND:', 1)[1].split('MIDGROUND:', 1)[0]
+        midground = text.split('MIDGROUND:', 1)[1].split('BACKGROUND:', 1)[0]
+        self.assertNotIn('Workstation', foreground)
+        self.assertNotIn('Workstation', midground)
+        self.assertIn('Near panel', foreground)
+        self.assertEqual(text.count('Person — spans foreground and midground'), 1)
+
+    def test_small_body_offset_is_a_bound_not_zero(self):
+        doc = scene(objects=[box('t', 'Table', (0, 0, 0), (4, 1, 1))],
+                    characters=[character('a', 'Alice', (0, 0, -.504))])
+        found = {entity.key: entity for entity in scene_entities(doc, [])}
+        line = _furniture_body_line(found['a'], found['t'])
+        self.assertIn('<0.01 m ahead', line)
+        self.assertNotIn('0 m ahead', line)
+        self.assertNotIn('0 m behind', line)
+        self.assertIn('nearest footprint distance <0.01 m', line)
+
+    def test_background_wall_uses_registry_identity_and_orientation_property(self):
+        doc = scene(walls=[box('w1', 'Wall', (0, 0, 6), (6, 3, .15)),
+                           box('w2', 'Wall', (-4, 0, 0), (.15, 3, 6), orientation_deg=90)],
+                    characters=[character('p', 'Person', (0, 0, 2))])
+        found = {entity.key: entity for entity in scene_entities(doc, [])}
+        names = {'w1': 'Wall (1)', 'w2': 'Wall (2)', 'p': 'Person'}
+        descriptors = {'w1': {'text': 'north-south normal-axis long wall segment'},
+                       'w2': {'text': 'east-west normal-axis long wall segment'}}
+        pose = CameraPose((0, 1.5, 0), (0, 1.4, 2), 55, distortion=0)
+        samples = {'w1': [6.0, 6.5, 10], 'w2': [6.2, 6.8, 5]}
+        lines = _architecture_background_lines(
+            found['p'], {'depth_fact': depth_fact('p', 1.0, 4.0)},
+            {'background': {'p': samples}}, found, pose, names, descriptors, [])
+        text = '\n'.join(lines)
+        self.assertIn('Wall (1) (north-south normal-axis long wall segment)', text)
+        self.assertIn('Wall (2) (east-west normal-axis long wall segment)', text)
+        self.assertNotIn('(Wall (1))', text)
+        self.assertNotIn('north-south normal-axis long wall segment (Wall', text)
 
     def test_full_compiler_input_preserves_centre_relation_values(self):
         doc = scene(objects=[box('table', 'Table', (0, 0, 4), (3, 1, 1)),
@@ -311,6 +395,16 @@ class SemanticCompilerInputTests(unittest.TestCase):
         self.assertEqual(text.count('Sync: Storyboard changes were not applied for Alice, Bob'), 1)
         self.assertIn('(coordinate frame unverified); the Blocking Map state above is used.', text)
         self.assertEqual(text.count('Sync: Storyboard change not applied'), 0)
+
+    def test_duplicate_character_names_keep_registry_identity_in_staging(self):
+        doc = scene(objects=[box('table', 'Table', (0, 0, 4), (3, 1, 1))],
+                    characters=[character('a', 'Person', (0, 0, 2)),
+                                character('b', 'Person', (1, 0, 2))])
+        _, _, _, text = build(doc, tables(doc, None))
+        staging = text.split('[CHARACTER STAGING]', 1)[1].split('[SHOT COMPOSITIONS]', 1)[0]
+        self.assertIn('Person (1):', staging)
+        self.assertIn('Person (2):', staging)
+        self.assertNotIn('\nPerson:', staging)
 
     def test_duplicate_names_are_stable_and_distinct(self):
         doc = scene(objects=[box('p1', 'Plant chamber', (1, 0, 4), (.5, 1.7, .5)),

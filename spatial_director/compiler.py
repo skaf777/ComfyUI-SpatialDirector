@@ -73,7 +73,7 @@ def rendered_edit(analysis):
         name, rgb = colors[entity.key]
         proxies.append({
             "char_id": entity.key,
-            "name": entity.name,
+            "name": entity.label or entity.name or entity.key,
             "picture_label": entity.picture or None,
             "color_name": name,
             "rgb": [rgb[0], rgb[1], rgb[2]],

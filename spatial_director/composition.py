@@ -4,17 +4,19 @@ import json
 
 from .camera import FPS
 from .projection import (BAND_ORDER, DEPTH_BANDS, NEAR_CLIP, REGION_ORDER, SAMPLE_COLUMNS, SAMPLE_ROWS,
-                         summarize_shot, _entity, _items, _dict, pose_from_frame)
-from .scene_projection import _visibility
+                         summarize_shot, _entity, pose_from_frame)
+from .scene_projection import _registered, _visibility
+from .text_numbers import metre_range as _metre_range_text, metres as _metres_text
+from .text_numbers import number as _text_number, percent as _percent
 from .unified_spatial_facts import anatomical_offset
 
 
 def _number(value):
-    return f"{value:.2f}"
+    return _text_number(value, 2)
 
 
 def _metres(value):
-    return ", ".join(f"{item:.2f}" for item in value)
+    return ", ".join(_text_number(item, 2) for item in value)
 
 
 def _point(value):
@@ -37,20 +39,24 @@ def _screen(box):
             f"y {_number(box[1])}-{_number(box[3])}")
 
 
-def _names(values):
-    return ", ".join(values) if values else "unknown"
+def _names(values, labels=None):
+    if not values:
+        return "unknown"
+    if labels:
+        values = [labels.get(value, value) for value in values]
+    return ", ".join(values)
 
 
 def _entity_text(entity):
     if entity.is_character and entity.picture:
-        return f"{entity.name} {entity.picture}"
+        return f"{entity.label} {entity.picture}"
     return entity.label
 
 
-def _absent(summary):
+def _absent(summary, labels=None):
     clauses = []
     if summary["occluded"]:
-        clauses.append(f"fully occluded by {_names(summary['occluders'])} "
+        clauses.append(f"fully occluded by {_names(summary['occluders'], labels)} "
                        f"in {summary['occluded']}/{summary['frames']} frames")
     if summary["outside"]:
         clauses.append(f"outside the frame in {summary['outside']}/{summary['frames']} frames")
@@ -61,23 +67,23 @@ def _absent(summary):
     return "; ".join(clauses) or "not projected"
 
 
-def _character_line(summary):
+def _character_line(summary, labels=None):
     entity = summary["entity"]
     label = _entity_text(entity)
     if not entity.present:
         return f"- {label}: not present in the take"
     total = summary["frames"]
     if not summary["visible"]:
-        return f"- {label}: not visible: {_absent(summary)}"
+        return f"- {label}: not visible: {_absent(summary, labels)}"
     line = (f"- {label}: {_sequence(summary['regions'], REGION_ORDER)}, "
             f"{_sequence(summary['bands'], BAND_ORDER)}, {_screen(summary['bbox'])}, "
             f"visible in {summary['visible']}/{total} frames")
     if summary["occluded"]:
         line += (f"; fully occluded in {summary['occluded']}/{total} frames "
-                 f"by {_names(summary['occluders'])}")
+                 f"by {_names(summary['occluders'], labels)}")
     elif summary["blocked"]:
         line += (f"; partly occluded in {summary['blocked']}/{total} frames "
-                 f"(up to {summary['max_blocked']:.0%} of the sampled body)")
+                 f"(up to {_percent(100 * summary['max_blocked'], 0)} of the sampled body)")
     return line
 
 
@@ -101,8 +107,8 @@ def _relations_not_in_view(entity, characters):
         if not character.present:
             continue
         position, forward, left, distance = _relation(entity, character)
-        relations.append(f"{_entity_text(character)} {position} forward {forward:.2f} left {left:.2f} "
-                         f"distance {distance:.2f}")
+        relations.append(f"{_entity_text(character)} {position} forward {_metres_text(forward)} "
+                         f"left {_metres_text(left)} distance {_metres_text(distance)}")
     return relations
 
 
@@ -127,6 +133,7 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
         lines.append("metric camera placement: " + placement.get("status", "not_checked") +
                      ("; " + placement["note"] if placement.get("note") else ""))
     summaries = summarize_shot(analysis)
+    labels = {entity.key: entity.label for entity in analysis["entities"]}
     characters = [summary for summary in summaries if summary["entity"].is_character]
     statics = [summary for summary in summaries if not summary["entity"].is_character]
     if not summaries:
@@ -134,7 +141,7 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
         return lines
     first_entities = first.get("scene_entities", analysis["entities"])
     first_characters = [entity for entity in first_entities if entity.is_character and entity.present]
-    lines.extend(_character_line(summary) for summary in characters)
+    lines.extend(_character_line(summary, labels) for summary in characters)
     visible_characters = {summary["entity"].key for summary in characters if summary["visible"]}
     hidden_keys = {entity.key for entity in first_characters if entity.key not in visible_characters}
     hidden_characters = [entity for entity in first_characters if entity.key in hidden_keys]
@@ -150,11 +157,11 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
         if summary["visible"]:
             line = _static_line(summary).replace(f"- {entity.label}:", f"- {label}:", 1)
             if entity.kind not in ("opening", "placeholder") and summary["depth_min"] is not None:
-                line += (f"; camera depth {summary['depth_min']:.2f}-{summary['depth_max']:.2f} m")
+                line += f"; camera depth {_metre_range_text(summary['depth_min'], summary['depth_max'])}"
             if summary["outside"] or summary["behind"] or summary["near_clip"]:
-                line += "; " + _absent(summary)
+                line += "; " + _absent(summary, labels)
         else:
-            line = f"- not in frame: {label}: {_absent(summary)}"
+            line = f"- not in frame: {label}: {_absent(summary, labels)}"
         if entity.kind == "placeholder":
             line += f"; id {entity.key}; description: {entity.description or 'unknown'}"
             if report_object_occlusion:
@@ -169,14 +176,14 @@ def _shot_lines(analysis, aspect, report_object_occlusion=True, full_spatial_con
                     result = _visibility(pose, entity, frame.get("scene_entities", analysis["entities"]), aspect)
                     state = result["state"]
                     visibility_counts[state] = visibility_counts.get(state, 0) + 1
-                    blockers.update(item["name"] + " (" + item["id"] + ")" for item in result["occluders"])
+                    blockers.update(item["name"] for item in result["occluders"])
                     depths.append(record["depth"])
                 if visibility_counts:
                     line += "; sampled visibility of reference bounds: " + ", ".join(
                         f"{state} {count}/{len(frames)} frames" for state, count in sorted(visibility_counts.items()))
                     if blockers:
                         line += "; occluders: " + ", ".join(sorted(blockers))
-                    line += f"; camera depth {min(depths):.2f}-{max(depths):.2f} m"
+                    line += f"; camera depth {_metre_range_text(min(depths), max(depths))}"
         actual = next((item for item in first_entities if item.key == entity.key), entity)
         hidden_relations = _relations_not_in_view(actual, hidden_characters)
         if hidden_relations:
@@ -226,18 +233,17 @@ def spatial_text(analysis, report_object_occlusion=True, full_spatial_context=Tr
             lines.append("")
         lines.extend(_shot_lines(shot, analysis["aspect"], report_object_occlusion, full_spatial_context))
     scene = analysis["scene"]
-    geometry = _dict(scene.get("geometry"))
+    registry = analysis.get("entity_registry")
     unresolved = []
-    for kind, key in (("wall", "walls"), ("opening", "openings"), ("placeholder", "placeholders"), ("object", "objects")):
-        for item in _items(geometry.get(key)):
-            if _entity(item, kind, []) is None:
-                unresolved.append((kind, item))
-    for item in _items(scene.get("characters")):
-        if _entity(item, "character", []) is None:
-            unresolved.append(("character", item))
+    for kind, item, key in _registered(scene):
+        if _entity(item, kind, []) is None:
+            name = (registry.label(key) if registry is not None
+                    else item.get("name") or key)
+            unresolved.append((kind, key, name, item))
     if unresolved:
         lines.extend(["", "UNPROJECTED SPATIAL DATA (original map; coordinates or size unavailable):"])
-        lines.extend(f"- {kind}: {json.dumps(item, ensure_ascii=False)}" for kind, item in unresolved)
+        lines.extend(f"- {name} ({kind}, id {key}): {json.dumps(item, ensure_ascii=False)}"
+                     for kind, key, name, item in unresolved)
     return "\n".join(lines)
 
 

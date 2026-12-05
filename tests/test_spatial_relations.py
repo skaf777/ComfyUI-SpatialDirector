@@ -70,7 +70,7 @@ class SpatialRelations(unittest.TestCase):
         person_line = next(line for line in lines if line.startswith("- Behind person:"))
         self.assertIn("in frame in 24/24", person_line)
         description = shot_composition_description(analysis, full_spatial_context=False)
-        self.assertIn('"Behind person" ["behind_person"]: below the character on screen', description)
+        self.assertIn('"Behind person": below the character on screen', description)
         self.assertIn("object centre behind the character", description)
         self.assertFalse(any("Behind camera" in line for line in lines))
         self.assertFalse(any("Outside" in line for line in lines))

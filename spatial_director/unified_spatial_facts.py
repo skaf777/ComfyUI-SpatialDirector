@@ -148,7 +148,8 @@ def sampled_box_visibility(pose, entity, entities, aspect, time_scope='sampled s
                             nearest, blocker = hit, other
                     if blocker is not None:
                         blocked += 1
-                        blockers.add((blocker.kind, blocker.key, blocker.name))
+                        blockers.add((blocker.kind, blocker.key,
+                                      blocker.label or blocker.name or blocker.key))
     value = {'state': ('unknown' if not count else 'fully_occluded_sampled' if count == blocked
                        else 'partly_occluded_sampled' if blocked else 'visible_sampled'),
              'samples_in_frame': count, 'samples_blocked': blocked,

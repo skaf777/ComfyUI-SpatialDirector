@@ -25,7 +25,7 @@ def _buffers(pose, mesh, background, floor=True):
 
 
 def _label(entity):
-    return _quoted(entity.name) + ' [' + _quoted(entity.key) + ']'
+    return _quoted(entity.label or entity.name or entity.key)
 
 
 def _details(entity):

@@ -459,7 +459,7 @@ class SceneInput(unittest.TestCase):
         self.assertTrue(any("Glass cone: primitive_type 'cone'" in note for note in analysis["notes"]))
         self.assertIn("Glass cone", spatial_text(analysis))
 
-    def test_duplicate_names_are_told_apart_by_id(self):
+    def test_duplicate_names_are_told_apart_by_registry(self):
         scene_doc = scene(objects=[
             box("obj_a", "Tall plant chamber", (-1, 0, 3), (0.5, 1.7, 0.5)),
             box("obj_b", "Tall plant chamber", (1, 0, 3), (0.5, 1.7, 0.5)),
@@ -467,8 +467,8 @@ class SceneInput(unittest.TestCase):
         camera = camera_doc([shot("shot_01", 0, 1, static_camera((0, 1.5, 0), (0, 1.5, 3)))])
         analysis, _ = analyze(scene_doc, camera)
         text = spatial_text(analysis)
-        self.assertIn("Tall plant chamber (obj_a)", text)
-        self.assertIn("Tall plant chamber (obj_b)", text)
+        self.assertIn("Tall plant chamber (1)", text)
+        self.assertIn("Tall plant chamber (2)", text)
 
 
 class Lab03Integration(unittest.TestCase):

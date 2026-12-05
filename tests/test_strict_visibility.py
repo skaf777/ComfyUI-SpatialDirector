@@ -54,9 +54,9 @@ class StrictVisibility(unittest.TestCase):
                 self.assertEqual('visibility' in micro, occ)
                 if occ:
                     self.assertEqual(micro['visibility']['state'], 'fully_occluded_sampled')
-                    self.assertIn('occluded-by IDs=', next(line for line in composition.splitlines() if '"Microscope"' in line))
+                    self.assertIn('occluded by', next(line for line in composition.splitlines() if '"Microscope"' in line))
                 else:
-                    self.assertNotIn('occluded-by IDs=', next(line for line in composition.splitlines() if '"Microscope"' in line))
+                    self.assertNotIn('occluded by', next(line for line in composition.splitlines() if '"Microscope"' in line))
         for full, occ in itertools.product((False, True), repeat=2):
             for name in ('SCENE JSON', 'SPATIAL_TEXT', 'SCENE PROJECTION JSON'):
                 self.assertEqual(section(results[full, occ, False], name), section(results[full, occ, True], name))
@@ -101,8 +101,8 @@ class StrictVisibility(unittest.TestCase):
         for occ in (False, True):
             text = compiler_input(prompt, analysis, report_object_occlusion=occ, strict_visibility=True)
             description = section(text, 'SHOT COMPOSITION DESCRIPTION').split('CAMERA-RELATIVE ORIENTATION:')[0]
-            self.assertIn('"Microscope" ["micro"] becomes visible', description)
-            self.assertNotIn('"Microscope" ["micro"] enters the frame', description)
+            self.assertIn('"Microscope" becomes visible', description)
+            self.assertNotIn('"Microscope" enters the frame', description)
 
 
 if __name__ == '__main__':

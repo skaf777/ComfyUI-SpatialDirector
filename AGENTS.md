@@ -287,3 +287,67 @@ Do not disable or weaken the sync gate as part of serialization work.
 - Still incomplete: the projected worktop axis has a sampled deviation check, not a proven global
   error bound; some raster facts keep the honest `sampled pose; frame membership stored separately`
   scope instead of a single frame index.
+
+### One entity, one description; unified numeric text
+
+Uncommitted work on top of `3ce072a`:
+
+- `_layer_lines()` emits one entry per entity per composition state. An object whose visible
+  surface spans several depth bands is listed once under `SPANS MULTIPLE DEPTH ZONES` with its
+  span and all measurements, not repeated in each band. Multi-zone characters are listed once
+  too; single-zone entities keep the band sections.
+- `rendered_composition` applies the same rule inside `RENDERED SHOT COMPOSITION`: a spanning
+  entity appears once with `spans ...`, and the empty span group is omitted.
+- V4 naming goes through the active `_registry()` names. `names_scope()` exposes the registry to
+  `parent_name()`, so characters, furniture, walls and equipment keep the same unique identity in
+  every block. `_architecture_background_lines()` now states the registry name first and the wall
+  orientation only as a parenthesised property. `display_names.unique_labels()` is the shared
+  suffix rule; see the EntityRegistry work below for the current single source of names.
+  `SPATIAL_TEXT` and the rendered composition use the same `entity.label` produced by
+  `scene_entities()`.
+- `spatial_director/text_numbers.py` is the shared numeric text layer. `_num`, `_metres`, `_pct`
+  and `_angle` delegate to it; `rendered_composition`, `composition` and `orientation` use the same
+  functions. A nonzero value that would round to zero is written as a bound (`<0.01 m`,
+  `<0.1%`); exact zero stays `0`. Ranges carry one unit (`1.93–3.63 m`).
+- Raster coverage keeps sub-display precision so a nonzero area is not stored or printed as zero.
+- Tests: `test_spatial_facts.py` 41, `test_rendered_composition.py` 9. New coverage includes
+  spanning-object deduplication, duplicate character names, background wall identity, tiny body
+  offsets, tiny visible percentages and rendered-composition zone deduplication.
+- Full suite on the current tree: 467 tests, the same five external LAB-03 fixture failures as the
+  baseline, no new failures.
+
+### Unified entity registry
+
+Uncommitted work on top of the one-entity stage:
+
+- `spatial_director/display_names.py` now defines `EntityRegistry`. `from_scene()` reads the
+  complete source scene in one canonical order (`scene_records()`), one entry per entity with the
+  immutable source ID, one unique readable label, kind, reference binding, picture, position,
+  size and orientation. The entry facts are what an ASCII Spatial Map will need; the map itself is
+  not implemented.
+- Naming rule: a unique authored name is kept; repeated names are numbered `(1)`, `(2)` in scene
+  order; a pre-numbered name is un-numbered only when its bare form is also present; empty names
+  fall back to a natural kind name with an ordinal. Different entities and different kinds are
+  never merged, and duplicate source IDs keep separate `entries` with `label_for(id, occurrence)`.
+- `analyze_scene()` builds the registry once from the full scene before any `scene_entities()`
+  call and stores it in `analysis["entity_registry"]`. Visibility filtering, shot changes and
+  peripheral angles do not rebuild it. `scene_entities(scene, notes, registry=None)` uses it;
+  `Entity.key` stays the source ID and `Entity.name` stays the authored text. Moving per-frame
+  entities are copies and keep the canonical `Entity.label`.
+- `serialize()` / `_registry()` only select relevant entities and read names from the registry.
+  `composition`, `rendered_composition`, `shot_description`, `orientation`, `scene_projection`,
+  `peripheral_context`, `compiler.rendered_edit`, the unresolved-map sections and the V4 blocks
+  all use the same readable label. Structured JSON keeps the source ID plus the canonical name.
+- Occlusion records identify participants by source ID internally: `_occlusion_legacy()`,
+  `ray_engine.occlusion()` and `sampled_box_visibility()` no longer store display text in the
+  relation. Names are substituted when the text is written; `RENDERED SHOT COMPOSITION` states
+  `occluded by "Name"` and the structured reports keep `occluders[].id/name`.
+- `composition` numeric helpers and `orientation` use the shared `text_numbers` layer; the body
+  screen-direction phrases come from one shared table.
+- `tests/test_entity_registry.py` covers repeated names, the same name on different kinds,
+  pre-numbered names, empty names, duplicate IDs, reference binding, identity across shots,
+  movement, FULL SPATIAL CONTEXT and PERIPHERAL VISION, PROMPT/COMPILER_INPUT/SPATIAL_TEXT
+  agreement, parent/wall/background/occluder names, and unchanged `CAMERA_JSON` and
+  `PREVIS_FRAMES` under renaming.
+- Full suite on the current tree: 482 tests, the same five external LAB-03 fixture failures as the
+  baseline, no new failures.

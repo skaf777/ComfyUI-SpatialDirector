@@ -69,8 +69,8 @@ class ObjectOcclusionReporting(unittest.TestCase):
             self.assertNotIn("occluded-by", line)
             self.assertNotIn("pixels=", line)
         description = section(text, "SHOT COMPOSITION DESCRIPTION")
-        self.assertIn('"Microscope" ["micro"] is in the camera field of view', description)
-        self.assertNotIn('"Microscope" ["micro"] is visible', description)
+        self.assertIn('"Microscope" is in the camera field of view', description)
+        self.assertNotIn('"Microscope" is visible', description)
         projection = json.loads(section(text, "SCENE PROJECTION JSON"))
         objects = {entry["id"]: entry for entry in projection["shots"][0]["objects"]}
         self.assertIn("micro", objects)
@@ -127,8 +127,8 @@ class ObjectOcclusionReporting(unittest.TestCase):
         self.assertEqual(centers[0], centers[1])
         for flag in (False, True):
             text = section(self.compile(analysis, prompt, flag), "SHOT COMPOSITION DESCRIPTION")
-            self.assertNotIn('"Microscope" ["micro"] enters the frame', text)
-            self.assertNotIn('"Microscope" ["micro"] moves to', text)
+            self.assertNotIn('"Microscope" enters the frame', text)
+            self.assertNotIn('"Microscope" moves to', text)
 
     def test_large_table_depth_and_landmark_relation(self):
         from spatial_director.render_context import RenderContext
@@ -159,11 +159,11 @@ class ObjectOcclusionReporting(unittest.TestCase):
         composition = section(text, "RENDERED SHOT COMPOSITION")
         micro = object_line(composition, "Microscope")
         self.assertIn("fully_occluded", micro)
-        self.assertIn("occluded-by IDs", micro)
+        self.assertIn("occluded by", micro)
         self.assertIn("pixels=0/", micro)
         table = object_line(composition, "Work table")
         self.assertIn("fully_occluded", table)
-        self.assertIn("occluded-by IDs", table)
+        self.assertIn("occluded by", table)
         description = section(text, "SHOT COMPOSITION DESCRIPTION")
         self.assertIn("is in the camera field of view but fully occluded", description)
         projection = json.loads(section(text, "SCENE PROJECTION JSON"))
@@ -205,7 +205,7 @@ class ObjectOcclusionReporting(unittest.TestCase):
                         composition = section(text, "RENDERED SHOT COMPOSITION")
                         self.assertIn('"Outside object"', composition.split("NOT VISIBLE:")[1].split("DEPTH ORDER")[0])
                         description = section(text, "SHOT COMPOSITION DESCRIPTION")
-                        self.assertIn('"Outside object" ["outside"]', description.split("CAMERA-RELATIVE ORIENTATION:")[1])
+                        self.assertIn('"Outside object"', description.split("CAMERA-RELATIVE ORIENTATION:")[1])
                         self.assertIn("object centre", object_line(description, "Outside object"))
                         self.assertIn("not in frame: Outside object", section(text, "SPATIAL_TEXT"))
                     else:

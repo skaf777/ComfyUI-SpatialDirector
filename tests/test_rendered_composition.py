@@ -2,9 +2,10 @@ import unittest
 from unittest.mock import patch
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
 from spatial_director.render import _background
-from spatial_director.rendered_composition import _meshes, _frame_state, rendered_shot_composition
+from spatial_director.rendered_composition import _format_state, _meshes, _frame_state, rendered_shot_composition
 from spatial_director.compiler import compiler_input
 from spatial_director.character_motion import yaw
+from spatial_director.projection import scene_entities
 from spatial_director.render_context import RenderContext
 
 
@@ -54,8 +55,8 @@ class RenderedComposition(unittest.TestCase):
         self.assertEqual(states['outside']['status'], 'outside')
         self.assertGreater(states['tiny']['visible_pixels'], 0)
         text = rendered_shot_composition(a)
-        self.assertIn('"Panel" [id="front"', text)
-        self.assertIn('"Panel" [id="hidden"', text)
+        self.assertIn('"Panel (1)" [kind=object]', text)
+        self.assertIn('"Panel (2)" [kind=object]', text)
         self.assertNotIn('np.float', text)
         self.assertIn('fully_occluded', text)
         self.assertIn('partly_occluded', text)
@@ -68,9 +69,9 @@ class RenderedComposition(unittest.TestCase):
         a = self.analyze_fixed(doc,[keyframe(0,(0,1,0),(0,1,5),60)])
         text = rendered_shot_composition(a)
         self.assertIn('description="Open passage to the far room."', text)
-        self.assertIn('"Far wall" [id="far"', text)
-        self.assertIn('no raster-confirmed surface depth: "passage"', text)
-        self.assertNotIn('"passage" nearer than "far"', text)
+        self.assertIn('"Far wall" [kind=wall]', text)
+        self.assertIn('no raster-confirmed surface depth: "Passage"', text)
+        self.assertNotIn('"Passage" nearer than "Far wall"', text)
         self.assertIn('reference-visibility=', text)
         self.assertEqual(self.state(a)['far']['status'], 'visible')
 
@@ -81,7 +82,7 @@ class RenderedComposition(unittest.TestCase):
         text = rendered_shot_composition(a)
         self.assertIn('COMPOSITION CHANGES:', text)
         self.assertIn('frame=', text)
-        self.assertIn('"Object" [id="x", kind=object]; visible', text)
+        self.assertIn('"Object" [kind=object]; visible', text)
         compiled = compiler_input('prompt', a, 'spatial')
         self.assertIn('[RENDERED SHOT COMPOSITION]', compiled)
         self.assertIn('[/RENDERED SHOT COMPOSITION]', compiled)
@@ -105,7 +106,32 @@ class RenderedComposition(unittest.TestCase):
         text = rendered_shot_composition(analysis)
         self.assertIn('placement=corrected',text)
         self.assertIn('position='+str(list(frame['position']))+'m',text)
-        self.assertIn('"Person" [id="p", kind=character]; visible',text)
+        self.assertIn('"Person" [kind=character]; visible',text)
+
+    def test_nonzero_visible_percentages_are_not_printed_as_zero(self):
+        entity = scene_entities(scene(objects=[box('tiny', 'Tiny', (0, 0, 0), (1, 1, 1))]), [])[0]
+        state = {'status': 'visible', 'bounds': [.4, .4, .6, .6], 'bounds_type': 'visible',
+                 'region': 'centre', 'depth_m': 1.0, 'band': 'foreground',
+                 'visible_width_pct': .04, 'visible_height_pct': .04,
+                 'visible_frame_area_pct': .004, 'frame_edges': [], 'visible_fraction_pct': .04}
+        text = _format_state(entity, state)
+        self.assertIn('visible_width_pct=<0.1%', text)
+        self.assertIn('visible_height_pct=<0.1%', text)
+        self.assertIn('visible_frame_area_pct=<0.01%', text)
+        self.assertIn('visible_fraction_pct=<0.1%', text)
+        self.assertNotIn('visible_frame_area_pct=0', text)
+        self.assertNotIn('visible_fraction_pct=0', text)
+
+    def test_object_spanning_depth_zones_is_listed_once(self):
+        doc = scene(objects=[box('bench', 'Long bench', (0, 0, 5.5), (2, 1, 7))],
+                    characters=[character('p', 'Person', (0, 0, .5))])
+        cam = camera_doc([shot('s', 0, .125, [keyframe(0, (0, 2, 0), (0, 1, 4.5), 60)])], .125)
+        with patch('spatial_director.projection._prepare_metric',
+                   side_effect=lambda shot, *args: (shot.keyframes, 'ok', None)):
+            analysis, _ = analyze(doc, cam, .125)
+        text = rendered_shot_composition(analysis)
+        self.assertEqual(text.count('- "Long bench"'), 1)
+        self.assertIn('spans ', text)
 
 
 if __name__ == '__main__':

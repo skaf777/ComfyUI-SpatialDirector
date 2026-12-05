@@ -313,8 +313,8 @@ class RaySession:
                pose.distortion, aspect, self.state_key(entity), self._states(entities))
         cached = self.query_cache.get(key, _MISSING)
         if cached is not _MISSING:
-            samples, blocked, labels, fully = cached
-            return {'samples': samples, 'blocked': blocked, 'occluders': set(labels),
+            samples, blocked, keys, fully = cached
+            return {'samples': samples, 'blocked': blocked, 'occluders': set(keys),
                     'fully_occluded': fully}
         samples = character_samples(entity)
         in_frame_points = []
@@ -338,11 +338,11 @@ class RaySession:
             best[mask] = hits[mask]
             blocker[mask] = column
         blocked = int(np.count_nonzero(blocker >= 0))
-        labels = sorted({selected[index].label for index in blocker[blocker >= 0]})
+        keys = sorted({selected[index].key for index in blocker[blocker >= 0]})
         fully = len(directions) > 0 and blocked == len(directions)
         result = {'samples': len(directions), 'blocked': blocked,
-                  'occluders': set(labels), 'fully_occluded': fully}
-        self.query_cache.put(key, (len(directions), blocked, tuple(labels), fully))
+                  'occluders': set(keys), 'fully_occluded': fully}
+        self.query_cache.put(key, (len(directions), blocked, tuple(keys), fully))
         return result
 
     def blocked_batch(self, origin, directions, entities, exclude_key=None,

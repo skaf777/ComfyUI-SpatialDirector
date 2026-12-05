@@ -11,6 +11,7 @@ from .render import (WIDTH, HEIGHT, Mesh, _background, _render_id_depth_buffers,
 from .scene_projection import _visibility, _registered
 from .projection import _entity
 from .screen_geometry import opening, body_coverage, rays
+from .text_numbers import metre_range as _metre_range, metres as _metres, percent as _percent
 from .unified_spatial_facts import frame_depth_measurements, screen_region, surface_depth_pairs
 
 
@@ -78,9 +79,10 @@ def _screen_bounds(mask):
 def _coverage(mask):
     bounds = _screen_bounds(mask)
     return {'screen_bounds': bounds,
-            'visible_width_pct': round(100 * (bounds[2] - bounds[0]), 1),
-            'visible_height_pct': round(100 * (bounds[3] - bounds[1]), 1),
-            'visible_frame_area_pct': round(100 * int(mask.sum()) / mask.size, 2),
+            # Keep sub-display precision so a nonzero area is not stored as zero.
+            'visible_width_pct': round(100 * (bounds[2] - bounds[0]), 3),
+            'visible_height_pct': round(100 * (bounds[3] - bounds[1]), 3),
+            'visible_frame_area_pct': round(100 * int(mask.sum()) / mask.size, 4),
             'frame_edges': [name for name, touched in (
                 ('left', mask[:, 0].any()), ('right', mask[:, -1].any()),
                 ('top', mask[0, :].any()), ('bottom', mask[-1, :].any())) if touched]}
@@ -141,7 +143,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
             if visible_count:
                 info.update(_coverage(proxy_visible))
                 if total:
-                    info['visible_fraction_pct'] = round(100 * visible_count / total, 1)
+                    info['visible_fraction_pct'] = round(100 * visible_count / total, 3)
             state[entity.key] = info
             continue
         need_isolated = not count or report_object_occlusion or entity.is_character
@@ -189,7 +191,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         if count:
             info.update(_coverage(rendered))
             if total:
-                info['visible_fraction_pct'] = round(100 * count / total, 1)
+                info['visible_fraction_pct'] = round(100 * count / total, 3)
             if entity.is_character:
                 info['visible_height_fraction'] = round(bounds[3] - bounds[1], 3)
                 info['view_angle_deg'] = round(_view_angle(pose.position, entity.center, entity.forward), 1)
@@ -240,8 +242,9 @@ def _quoted(value):
     return json.dumps(value, ensure_ascii=False)
 
 
-def _format_state(entity, state):
-    label = f'{_quoted(entity.name)} [id={_quoted(entity.key)}, kind={entity.kind}]'
+def _format_state(entity, state, labels=None):
+    name = entity.label or entity.name or entity.key
+    label = f'{_quoted(name)} [kind={entity.kind}]'
     if entity.description:
         label += f'; description={_quoted(entity.description)}'
     if entity.picture:
@@ -251,12 +254,12 @@ def _format_state(entity, state):
         label += '; visibility=' + state['visibility_basis']
     if 'bounds' in state:
         label += (f'; screen={state["region"]} {state.get("bounds_type", "projected")}-bbox={state["bounds"]}; '
-                  f'camera-depth={state["depth_m"]:.2f}m (geometric centre; centre band {state["band"]})')
+                  f'camera-depth={_metres(state["depth_m"])} (geometric centre; centre band {state["band"]})')
     measurement = state.get('surface_depth_measurement')
     if measurement and measurement['visible_surface']:
         surface = measurement['visible_surface']
-        label += (f'; raster-visible camera-Z={surface["near_m"]:.2f}–{surface["far_m"]:.2f}m '
-                  f'(median {surface["median_m"]:.2f}m; zones {", ".join(state["surface_depth_zones"])})')
+        label += (f'; raster-visible camera-Z={_metre_range(surface["near_m"], surface["far_m"])} '
+                  f'(median {_metres(surface["median_m"])}; zones {", ".join(state["surface_depth_zones"])})')
     if entity.is_character:
         yaw = state['world_facing']
         label += f'; world-facing={yaw:.1f}deg'
@@ -264,18 +267,21 @@ def _format_state(entity, state):
             label += (f'; view-angle={state["view_angle_deg"]:.1f}deg '
                       f'(0=front, 180=back); visible-height={state["visible_height_fraction"]:.3f} frame')
     if 'visible_frame_area_pct' in state:
-        label += (f'; visible_width_pct={state["visible_width_pct"]:.1f}; '
-                  f'visible_height_pct={state["visible_height_pct"]:.1f}; '
-                  f'visible_frame_area_pct={state["visible_frame_area_pct"]:.2f}; '
+        label += (f'; visible_width_pct={_percent(state["visible_width_pct"], 1)}; '
+                  f'visible_height_pct={_percent(state["visible_height_pct"], 1)}; '
+                  f'visible_frame_area_pct={_percent(state["visible_frame_area_pct"], 2)}; '
                   f'frame_edges={state["frame_edges"]}')
         if 'visible_fraction_pct' in state:
-            label += f'; visible_fraction_pct={state["visible_fraction_pct"]:.1f} (of in-frame isolated projection)'
+            label += f'; visible_fraction_pct={_percent(state["visible_fraction_pct"], 1)} (of in-frame isolated projection)'
     if 'opening_coverage' in state:
         item = state['opening_coverage']
+        observed = {((labels.get(key, key) if labels else key)): value
+                    for key, value in item['observed'].items()}
         label += (f'; approximate rectangular proxy plane: unclipped_bounds={item["unclipped_bounds"]}; '
-                  f'screen_bounds={item["bounds"]}; width={item["visible_width_pct"]:.1f}%; '
-                  f'height={item["visible_height_pct"]:.1f}%; area={item["visible_frame_area_pct"]:.2f}%; '
-                  f'frame_edges={item["frame_edges"]}; observed IDs and camera-depth behind plane in m={item["observed"]}')
+                  f'screen_bounds={item["bounds"]}; width={_percent(item["visible_width_pct"], 1)}; '
+                  f'height={_percent(item["visible_height_pct"], 1)}; '
+                  f'area={_percent(item["visible_frame_area_pct"], 2)}; '
+                  f'frame_edges={item["frame_edges"]}; observed entities and camera-depth behind plane in m={observed}')
     if 'body_coverage' in state:
         label += '; approximate mannequin body coverage: ' + ', '.join(
             f'{name}={status}' for name, status in state['body_coverage'].items())
@@ -284,7 +290,8 @@ def _format_state(entity, state):
     if 'reference_visibility' in state:
         label += f'; reference-visibility={state["reference_visibility"]} (bounds and mesh-ray sampling)'
     if state.get('occluders'):
-        label += '; occluded-by IDs=' + ','.join(_quoted(x) for x in state['occluders'])
+        names = [labels.get(key, key) if labels else key for key in state['occluders']]
+        label += '; occluded by ' + ', '.join(_quoted(value) for value in names)
     if state.get('occluded_by_floor'):
         label += '; occluded by rendered floor'
     return label
@@ -308,12 +315,12 @@ def _state_delta(previous, current):
     return delta
 
 
-def _format_delta(entity, previous, current):
+def _format_delta(entity, previous, current, labels=None):
     delta = _state_delta(previous, current)
     facing = (f"; world-facing={current['world_facing']:.1f}deg"
               if 'world_facing' in delta else '')
-    return 'id=' + _quoted(entity.key) + facing + '; changes=' + json.dumps(
-        delta, ensure_ascii=False, separators=(',', ':'))
+    return (_quoted(entity.label or entity.name or entity.key) + facing + '; changes=' +
+            json.dumps(delta, ensure_ascii=False, separators=(',', ':')))
 
 
 def _state_in_view(entity, state, report_object_occlusion, strict_visibility=False):
@@ -324,12 +331,25 @@ def _state_in_view(entity, state, report_object_occlusion, strict_visibility=Fal
     return 'bounds' in state
 
 
-def _depth_comparison_text(fact):
+def _join_zones(zones):
+    zones = list(zones)
+    if len(zones) < 2:
+        return zones[0] if zones else ''
+    return ', '.join(zones[:-1]) + ' and ' + zones[-1]
+
+
+def _depth_comparison_text(fact, labels=None):
     value = fact.value
-    parts = [f'{_quoted(a)} nearer than {_quoted(b)}' for a, b in value['nearer_farther']]
-    parts.extend(f'{_quoted(a)} and {_quoted(b)} depth ranges overlap' for a, b in value['overlapping_ranges'])
+
+    def name(key):
+        return labels.get(key, key) if labels else key
+
+    parts = [f'{_quoted(name(a))} nearer than {_quoted(name(b))}' for a, b in value['nearer_farther']]
+    parts.extend(f'{_quoted(name(a))} and {_quoted(name(b))} depth ranges overlap'
+                 for a, b in value['overlapping_ranges'])
     if value['unconfirmed']:
-        parts.append('no raster-confirmed surface depth: ' + ', '.join(_quoted(key) for key in value['unconfirmed']))
+        parts.append('no raster-confirmed surface depth: ' +
+                     ', '.join(_quoted(name(key)) for key in value['unconfirmed']))
     return '; '.join(parts) if parts else 'unknown'
 
 
@@ -349,19 +369,23 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                   'Values and changes are sampled at rendered frame times.')
     if strict_visibility:
         method += ' Strict visibility uses scene ID-buffer pixels for physical surfaces and approximate bounds proxies depth-tested against physical geometry for OPEN and CUSTOM objects.'
-    method += (' Composition changes are patches to the last emitted entity state: dictionaries merge recursively, '
+    method += (' An entity whose visible surface spans several depth bands is listed once with its span. '
+               'Composition changes are patches to the last emitted entity state: dictionaries merge recursively, '
                '$remove deletes keys; unchanged fields retain their values. Anatomical regions are approximate mannequin bands; '
                'opening_coverage is an approximate rectangular proxy plane.')
     lines = [method]
     ids = [e.key for e in entities]
     if len(set(ids)) != len(ids):
         return '\n'.join(lines + ['Unavailable: duplicate object IDs in Blocking Map.'])
+    labels = {entity.key: (entity.label or entity.name or entity.key) for entity in entities}
+    registry = analysis.get('entity_registry')
     unresolved = [(kind, item, key) for kind, item, key in _registered(analysis['scene'])
                   if _entity(item, kind, []) is None]
     if unresolved:
         lines.append('UNRESOLVED MAP ENTRIES:')
         for kind, item, key in unresolved:
-            lines.append('- id=' + _quoted(key) + '; name=' + _quoted(item.get('name')) +
+            name = registry.label(key) if registry is not None else item.get('name')
+            lines.append('- id=' + _quoted(key) + '; name=' + _quoted(name) +
                          '; kind=' + kind + '; description=' + _quoted(item.get('description')) +
                          '; geometry or ID unavailable; visibility and placement unknown')
     for view in analysis['shots']:
@@ -395,8 +419,8 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
             timeline.append(cache[key])
         initial = timeline[0]
         by_key = {entity.key: entity for entity in entities}
-        groups = {'CHARACTERS': [], 'FOREGROUND': [], 'MIDGROUND': [], 'BACKGROUND': [], 'UNCONFIRMED SURFACE DEPTH': [],
-                  'SPATIAL LANDMARKS': [], 'NOT VISIBLE': []}
+        groups = {'CHARACTERS': [], 'SPANS MULTIPLE DEPTH ZONES': [], 'FOREGROUND': [], 'MIDGROUND': [],
+                  'BACKGROUND': [], 'UNCONFIRMED SURFACE DEPTH': [], 'SPATIAL LANDMARKS': [], 'NOT VISIBLE': []}
         for entity in entities:
             state = initial[entity.key]
             if entity.kind in ('placeholder', 'opening'):
@@ -410,22 +434,29 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                     group = 'NOT VISIBLE'
                 else:
                     zones = state.get('surface_depth_zones') or ()
+                    if len(zones) > 1:
+                        # One entity, one entry: state the span instead of repeating every
+                        # measurement in each depth group.
+                        groups['SPANS MULTIPLE DEPTH ZONES'].append(
+                            '- ' + _format_state(entity, state, labels) + f'; spans {_join_zones(zones)}')
+                        continue
                     if zones:
-                        for zone in zones:
-                            groups[zone.upper()].append('- ' + _format_state(entity, state))
+                        groups[zones[0].upper()].append('- ' + _format_state(entity, state, labels))
                         continue
                     group = 'UNCONFIRMED SURFACE DEPTH'
             display_state = state
             if strict_visibility and group == 'NOT VISIBLE' and 'bounds' in state and not report_object_occlusion:
                 display_state = {**state, 'status': 'not_visible'}
-            groups[group].append('- ' + _format_state(entity, display_state))
+            groups[group].append('- ' + _format_state(entity, display_state, labels))
         for group, items in groups.items():
+            if group == 'SPANS MULTIPLE DEPTH ZONES' and not items:
+                continue
             lines.append(group + ':')
             lines.extend(items or ['- none'])
         visible_keys = [key for key, value in initial.items() if 'bounds' in value and
                         _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)]
         depth_fact = surface_depth_pairs(initial, visible_keys, f'frame {frames[0]["frame_index"]}')
-        lines.append('DEPTH ORDER (visible surface camera-Z ranges): ' + _depth_comparison_text(depth_fact))
+        lines.append('DEPTH ORDER (visible surface camera-Z ranges): ' + _depth_comparison_text(depth_fact, labels))
         lines.append('COMPOSITION CHANGES:')
         changes = []
         previous = {key: _signature(value) for key, value in initial.items()}
@@ -442,23 +473,23 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                 if entity.is_character or entity.kind in ('placeholder', 'opening'):
                     if signature != previous[key]:
                         changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                       + _format_delta(entity, emitted[key], value))
+                                       + _format_delta(entity, emitted[key], value, labels))
                         emitted[key] = value
                 elif in_view and not previous_view[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                   + _format_state(entity, value))
+                                   + _format_state(entity, value, labels))
                     emitted[key] = value
                 elif not in_view and previous_view[key]:
                     prefix = f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
                     if strict_visibility and report_object_occlusion and 'bounds' in value:
-                        changes.append(prefix + _format_delta(entity, emitted[key], value))
+                        changes.append(prefix + _format_delta(entity, emitted[key], value, labels))
                         emitted[key] = value
                     else:
-                        changes.append(prefix + _quoted(entity.name) + f' [id={_quoted(key)}] ' +
+                        changes.append(prefix + _quoted(entity.label or entity.name or key) + ' ' +
                                        ('is no longer visible.' if strict_visibility else 'leaves the camera field of view.'))
                 elif in_view and signature != previous[key]:
                     changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '
-                                   + _format_delta(entity, emitted[key], value))
+                                   + _format_delta(entity, emitted[key], value, labels))
                     emitted[key] = value
                 previous[key] = signature
                 previous_view[key] = in_view
@@ -467,7 +498,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
             depth_fact = surface_depth_pairs(states, visible_keys, f'frame {frame["frame_index"]}')
             if depth_fact.value != last_order:
                 changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '+
-                               'visible surface depth comparisons: ' + _depth_comparison_text(depth_fact))
+                               'visible surface depth comparisons: ' + _depth_comparison_text(depth_fact, labels))
                 last_order = depth_fact.value
         lines.extend(changes or ['- none at rendered frame times'])
     return '\n'.join(lines)

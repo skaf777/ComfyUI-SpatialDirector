@@ -2,8 +2,9 @@
 
 Visibility is a finite box-surface ray sample, not an exact hidden-surface solution.
 """
+from .display_names import entity_id, scene_records
 from .render import uses_visual_proxy
-from .projection import _dict, _items, _entity, pose_from_frame
+from .projection import _entity, pose_from_frame
 from .unified_spatial_facts import sampled_box_visibility
 
 SCHEMA = "spatialdirector.scene_projection/2"
@@ -16,21 +17,19 @@ def _visibility(pose, entity, entities, aspect):
 
 
 def _registered(scene):
-    geometry = _dict(scene.get("geometry"))
-    for kind, items in (("wall", geometry.get("walls")), ("opening", geometry.get("openings")),
-                        ("placeholder", geometry.get("placeholders")), ("object", geometry.get("objects")),
-                        ("character", scene.get("characters"))):
-        for item in _items(items):
-            key = (item.get("char_id") or item.get("object_id")) if kind == "character" else item.get("id")
-            yield kind, item, str(key) if key else None
+    for kind, item in scene_records(scene):
+        yield kind, item, entity_id(kind, item)
 
 
 def scene_projection(analysis, report_object_occlusion=True, full_spatial_context=True):
     entities = analysis["entities"]
+    registry = analysis.get("entity_registry")
     unresolved = []
     for kind, item, key in _registered(analysis["scene"]):
         if _entity(item, kind, []) is None:
-            unresolved.append({"id": key, "name": item.get("name") or key, "kind": kind,
+            unresolved.append({"id": key,
+                               "name": registry.label(key) if registry is not None else item.get("name") or key,
+                               "kind": kind,
                                "projection": "unknown", "visibility": "unknown",
                                "reason": "missing_id_or_invalid_position_size_or_bounds",
                                **({"description": item.get("description", "")} if kind == "placeholder" else {})})
@@ -40,7 +39,7 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
         objects = []
         by_entity = []
         for entity in entities:
-            entry = {"id": entity.key, "name": entity.name, "kind": entity.kind,
+            entry = {"id": entity.key, "name": entity.label, "kind": entity.kind,
                      "initial": None, "changes": []}
             if uses_visual_proxy(entity):
                 entry["visual_visibility_basis"] = "approximate placement bounds tested against physical occluder meshes"

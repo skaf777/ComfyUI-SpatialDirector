@@ -8,6 +8,7 @@ Only body orientation is used; the previs models no head turn, gaze or expressio
 
 from .projection import pose_from_frame
 from .rendered_composition import _quoted, _time
+from .text_numbers import metres as _metres, quantity as _quantity
 from .unified_spatial_facts import (camera_anatomical_side as anatomical_side,
                                     camera_body_orientation, camera_view_type as view_type,
                                     character_object_relation, projected_object_state,
@@ -36,8 +37,9 @@ SIDES = ("front", "left", "right", "rear")
 VIEW_TYPES = ("frontal", "front three-quarter", "profile", "rear three-quarter", "rear")
 BODY_DIRECTIONS = ("screen-left", "screen-right", "toward camera", "away from camera")
 
-_BODY_PHRASES = {"screen-left": "toward screen-left", "screen-right": "toward screen-right",
-                 "toward camera": "toward the camera", "away from camera": "away from the camera"}
+BODY_PHRASES = {"screen-left": "toward screen-left", "screen-right": "toward screen-right",
+                "toward camera": "toward the camera", "away from camera": "away from the camera"}
+_BODY_PHRASES = BODY_PHRASES
 
 
 # --- character orientation -------------------------------------------------------------------------------------------
@@ -206,14 +208,14 @@ def object_records(view, entities, timeline, report_object_occlusion=True, full_
 # --- text ------------------------------------------------------------------------------------------------------------
 
 def _label(entity):
-    return _quoted(entity.name) + " [" + _quoted(entity.key) + "]"
+    return _quoted(entity.label or entity.name or entity.key)
 
 
 def _camera_line(orientation):
     side = orientation["anatomical_side"]
     if side == 'unresolved':
         return (f"Camera side relative to the character is unresolved because the camera and eye "
-                f"have the same horizontal position; eye distance {orientation['camera_distance_m']:.2f} m.")
+                f"have the same horizontal position; eye distance {_metres(orientation['camera_distance_m'])}.")
     if side == "front":
         view = "Camera views the front"
     elif side == "rear":
@@ -224,7 +226,7 @@ def _camera_line(orientation):
     if abs(rise) < 0.005:
         height = "level with the eye"
     else:
-        height = f"{abs(rise):.2f} m {'above' if rise > 0 else 'below'} the eye"
+        height = f"{_metres(abs(rise))} {'above' if rise > 0 else 'below'} the eye"
     magnitude = abs(orientation["signed_view_angle_deg"])
     if magnitude < 1.0:
         label = "frontal view"
@@ -232,14 +234,15 @@ def _camera_line(orientation):
         label = "rear view"
     else:
         label = f"{magnitude:.0f}-degree {orientation['view_type']} view"
-    return (f"{view}; signed horizontal view angle {orientation['signed_view_angle_deg']:.1f} deg from the "
-            f"character facing; {label}; the camera is {orientation['camera_distance_m']:.2f} m from "
+    return (f"{view}; signed horizontal view angle "
+            f"{_quantity(orientation['signed_view_angle_deg'], 1, ' deg')} from the "
+            f"character facing; {label}; the camera is {_metres(orientation['camera_distance_m'])} from "
             f"the eye, {height}.")
 
 
 def _body_line(orientation):
     return (f"The body faces {_BODY_PHRASES[orientation['body_screen_direction']]}; the body axis is "
-            f"{abs(orientation['body_axis_angle_deg']):.1f} deg from the camera's view direction.")
+            f"{_quantity(abs(orientation['body_axis_angle_deg']), 1, ' deg')} from the camera's view direction.")
 
 
 def _screen_phrase(character_label, link):
@@ -267,8 +270,8 @@ def _character_phrase(link):
         parts.append("to the anatomical left of" if link["character_side"] == "left"
                      else "to the anatomical right of")
     phrase = " and ".join(parts) + " the character" if parts else "level with the character"
-    return (f"object centre {phrase} (anatomical left {link['character_left_m']:.2f} m, forward "
-            f"{link['character_forward_m']:.2f} m, {link['character_distance_m']:.2f} m away)")
+    return (f"object centre {phrase} (anatomical left {_metres(link['character_left_m'])}, forward "
+            f"{_metres(link['character_forward_m'])}, {_metres(link['character_distance_m'])} away)")
 
 
 def _link_line(entity, link, report_object_occlusion=True, strict_visibility=True):

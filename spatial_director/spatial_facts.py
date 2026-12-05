@@ -5,17 +5,21 @@ turns those resolved values into a compact, readable description for the prompt 
 layout, character staging and the actual shot compositions. It never re-projects the scene, never
 uses the old V3 text as input, and never invents an alternative spatial solution.
 """
+import contextvars
 import copy
 import math
 import re
 from collections import OrderedDict
+from contextlib import contextmanager
 
 from .compiler import compiler_scene, rendered_edit
-from .orientation import _link, _orientation
+from .orientation import BODY_PHRASES, _link, _orientation
 from .peripheral_context import _apply_patch, _cardinal
 from .projection import pose_from_frame
 from .render import HEIGHT, WIDTH
 from .scene_projection import _registered
+from .text_numbers import (degrees as _angle_text, metre_range as _metre_range,
+                           metres as _metres, number as _num, percent as _pct)
 from .spatial_relationships import (
     furniture_axes,
     screen_axis_direction,
@@ -36,8 +40,19 @@ SCHEMA = 'spatialdirector.semantic_compiler_input/4'
 
 _CARDINAL_WORDS = {'N': 'north', 'NE': 'north-east', 'E': 'east', 'SE': 'south-east',
                    'S': 'south', 'SW': 'south-west', 'W': 'west', 'NW': 'north-west'}
-_BODY_PHRASES = {'screen-left': 'screen-left', 'screen-right': 'screen-right',
-                 'toward camera': 'toward the camera', 'away from camera': 'away from the camera'}
+_BODY_PHRASES = BODY_PHRASES
+
+_DISPLAY_NAMES = contextvars.ContextVar('spatial_display_names', default=None)
+
+
+@contextmanager
+def names_scope(names):
+    """Expose one registry of display names for the duration of a serialization."""
+    token = _DISPLAY_NAMES.set(names)
+    try:
+        yield names
+    finally:
+        _DISPLAY_NAMES.reset(token)
 
 
 def pose_key(frame):
@@ -109,29 +124,12 @@ def collect_frame_extras(frame, entities, physical, buffers, composition, shot_s
 
 # --- small value helpers --------------------------------------------------------------------------------------------
 
-def _num(value, digits=2):
-    if value is None:
-        return None
-    text = f'{float(value):.{digits}f}'
-    if '.' in text:
-        text = text.rstrip('0').rstrip('.')
-    if text in ('-0', ''):
-        text = '0'
-    return text
-
-
-def _pct(value, digits=None):
-    if digits is None:
-        digits = 1 if abs(value) < 1 else 0
-    return _num(value, digits) + '%'
-
-
-def _metres(value):
-    return _num(value, 2) + ' m'
-
-
 def _angle(value):
-    return _num(value, 0) + '°'
+    return _angle_text(value)
+
+
+def _range_text(first, second):
+    return _metre_range(first, second)
 
 
 def _time(value):
@@ -140,15 +138,6 @@ def _time(value):
 
 def _sentence_case(text):
     return text[:1].upper() + text[1:] if text else text
-
-
-def _clean_name(kind, raw, index):
-    name = raw.get('name')
-    if isinstance(name, str) and name.strip() and '\ufffd' not in name:
-        return name.strip()
-    base = {'wall': 'Wall', 'object': 'Object', 'opening': 'Opening',
-            'placeholder': 'Landmark', 'character': 'Character'}.get(kind, kind.title())
-    return f'{base} {index}'
 
 
 def _picture(raw):
@@ -361,7 +350,11 @@ def _orientation_shape(entity, pose, cardinal_directions, time_scope='shot initi
 
 
 def parent_name(entity):
-    return entity.name or entity.key
+    """Canonical identity from the one scene registry, or the entity's own label."""
+    names = _DISPLAY_NAMES.get()
+    if names and entity.key in names:
+        return names[entity.key]
+    return entity.label or entity.name or entity.key
 
 
 def _visible_parts(coverage):
@@ -439,30 +432,19 @@ def _entity_missing(analysis, key):
 
 
 def _registry(analysis, full, peripheral):
+    """Select the relevant entities; names come only from the scene registry."""
     ids, raws = _relevant_ids(analysis, full, peripheral)
     entities = {entity.key: entity for entity in analysis['entities']}
-    indices = []
-    by_kind = {}
-    for kind, raw, key in raws:
-        by_kind[kind] = by_kind.get(kind, 0) + 1
-        indices.append(by_kind[kind])
-    base = {}
-    counts = {}
-    for (kind, raw, key), index in zip(raws, indices):
-        if key is None:
-            continue
-        name = _clean_name(kind, raw, index)
-        base[key] = name
-        counts[name] = counts.get(name, 0) + 1
-    names, seen = {}, {}
-    for (kind, raw, key), index in zip(raws, indices):
-        if key is None:
-            continue
-        name = base[key]
-        if counts[name] > 1:
-            seen[name] = seen.get(name, 0) + 1
-            name = f'{name} ({seen[name]})'
-        names[key] = name
+    registry = analysis.get('entity_registry')
+    if registry is None:
+        from .display_names import EntityRegistry
+        scene = analysis.get('scene')
+        registry = EntityRegistry.from_scene(scene if isinstance(scene, dict) else {})
+    names = registry.label_map()
+    # A projected entity must keep a readable identity even when it is not part of the
+    # source scene (for example a synthetic test entity).
+    for entity in analysis['entities']:
+        names.setdefault(entity.key, entity.label or entity.name or entity.key)
     return ids, raws, entities, names
 
 
@@ -1478,16 +1460,18 @@ def _architecture_background_lines(person, state, extras, entities, pose, names,
     for fact in facts:
         key = fact.participants[1]
         entity = entities[key]
-        name = (descriptors.get(key, {}).get('text', names.get(key, parent_name(entity)))
-                if entity.kind == 'wall' else names.get(key, parent_name(entity)))
+        identity = names.get(key, parent_name(entity))
+        descriptor = descriptors.get(key, {}).get('text') if entity.kind == 'wall' else None
+        # The registry name is the identity. Wall orientation is a property, never a substitute name.
+        name = f'{identity} ({descriptor})' if descriptor else identity
         if fact.relation == 'camera-subject ray wall':
             lines.append(f'The ray from the camera through {parent_name(person)}\'s body centre meets '
-                         f'{name} ({names.get(key, key)}) bounding geometry {_metres(fact.value)} beyond that centre.')
+                         f'{name} bounding geometry {_metres(fact.value)} beyond that centre.')
         else:
             visible.append((fact.value['pixels'], name, fact.value))
     if visible:
         visible.sort(key=lambda value: -value[0])
-        parts = [f'{name} ({_metres(value["near_m"])}–{_metres(value["far_m"])} camera-space depth)'
+        parts = [f'{name} ({_range_text(value["near_m"], value["far_m"])} camera-space depth)'
                  for _, name, value in visible[:3]]
         lines.append(f'Around {parent_name(person)}\'s visible position, the background contains ' + ', '.join(parts) + '.')
     return lines
@@ -1582,11 +1566,11 @@ def _group_camera_text(pose, people, all_entities, cardinal):
         return (f'Camera ground projection is {position}, '
                 f'{_metres(fact.value["centre_distance_m"])} from its centre in plan; '
                 f'{_metres(pose.position[1])} above the floor. '
-                f'Horizontal camera-to-character centre distances: {_metres(min(distances))}–{_metres(max(distances))}.')
+                f'Horizontal camera-to-character centre distances: {_range_text(min(distances), max(distances))}.')
     distances = [horizontal_distance(pose.position, person.center, ('camera', person.key),
                                      ('camera', 'character centre'), 'shot initial frame').value for person in people]
     return (f'Camera is {_metres(pose.position[1])} above the floor; character distances '
-            f'{_metres(min(distances))}–{_metres(max(distances))}.')
+            f'{_range_text(min(distances), max(distances))}.')
 
 
 def _common_parent(people, all_entities):
@@ -1654,7 +1638,7 @@ def _correction_text(placement, subject, people, cardinal, final_keyframes, name
     authored = placement.get('authored') or []
     if actual and actual != 'ots' and status == 'fallback':
         target = placement.get('target_id')
-        name = subject.name if subject else label(target)
+        name = parent_name(subject) if subject else label(target)
         actual = str(actual).replace('_', ' ')
         return f'The requested over-the-shoulder composition was unavailable; the rendered shot is a {actual} of {name}.'
     if actual == 'ots':
@@ -1705,8 +1689,7 @@ def _character_lines(states, names, entities, pose, cardinal):
                 f'camera centre depth {_metres(depth)}.')
         surface = state.get('surface_depth')
         if surface:
-            line += (f' Visible body surface depth {_metres(surface["near_m"])}–'
-                     f'{_metres(surface["far_m"])}.')
+            line += f' Visible body surface depth {_range_text(surface["near_m"], surface["far_m"])}.'
         if shape['angle'] is None:
             line += ' Camera side relative to the character is unresolved.'
         else:
@@ -1792,24 +1775,79 @@ def _equipment_order_lines(states, names, entities):
     return lines
 
 
+def _join_phrases(values):
+    values = list(values)
+    if not values:
+        return ''
+    if len(values) == 1:
+        return values[0]
+    return ', '.join(values[:-1]) + ' and ' + values[-1]
+
+
+def _layer_measurements(state, names, report_object_occlusion):
+    """Every measurement of one entity, without repeating the entity entry itself."""
+    parts = []
+    extent = _screen_extent(state.get('bounds'))
+    if extent:
+        parts.append(extent)
+    surface = state.get('surface_depth')
+    if surface:
+        parts.append(f'visible surface camera-space depth {_range_text(surface["near_m"], surface["far_m"])}')
+    elif state.get('depth') is not None:
+        parts.append(f'camera centre depth {_metres(state["depth"])}')
+    if state.get('basis') == 'proxy_visible':
+        parts.append('visible only as a depth-tested bounds proxy')
+    elif state.get('basis') == 'projected_unconfirmed':
+        parts.append('projected, not confirmed visible')
+    area = state['raw'].get('visible_frame_area_pct')
+    if area is not None:
+        parts.append(f'visible area {_pct(area, 1)} of frame')
+    edges = state.get('frame_edges') or []
+    if edges:
+        parts.append(_edge_text(edges))
+    if report_object_occlusion and state.get('occluders'):
+        occluders = ', '.join(names.get(item, item) for item in state['occluders'][:4])
+        if len(state['occluders']) > 4:
+            occluders += ', and others'
+        parts.append(f'partly hidden by {occluders}')
+    fraction = state.get('visible_fraction')
+    if report_object_occlusion and fraction is not None and fraction < 99:
+        parts.append(f'{_pct(fraction)} of projected area visible')
+    return '; '.join(parts)
+
+
 def _layer_lines(states, names, entities, report_object_occlusion):
-    layers = {'foreground': [], 'midground': [], 'background': [], 'unconfirmed': []}
-    characters = {'foreground': [], 'midground': [], 'background': [], 'unconfirmed': []}
+    zones_order = ('foreground', 'midground', 'background', 'unconfirmed')
+    layers = {band: [] for band in zones_order}
+    characters = {band: [] for band in zones_order}
+    spanning_objects, spanning_characters = [], []
     for key, state in states.items():
         if state['category'] != 'V' or key not in entities:
             continue
         entity = entities[key]
         zones = depth_zones(state.get('depth_fact')) or ('unconfirmed',)
         if entity.is_character:
-            for band in zones:
-                characters[band].append(names.get(key, key))
+            if len(zones) > 1:
+                spanning_characters.append((key, zones))
+            else:
+                characters[zones[0]].append(names.get(key, key))
             continue
         if entity.kind in ('opening', 'placeholder'):
             continue
-        for band in zones:
-            layers[band].append((state['depth'] or 0, key, state))
+        if len(zones) > 1:
+            spanning_objects.append((state.get('depth') or 0, key, state, zones))
+        else:
+            layers[zones[0]].append((state.get('depth') or 0, key, state))
     lines = []
-    for band in ('foreground', 'midground', 'background', 'unconfirmed'):
+    if spanning_objects or spanning_characters:
+        lines.append('SPANS MULTIPLE DEPTH ZONES:')
+        for _, key, state, zones in sorted(spanning_objects, key=lambda value: (value[0], value[1])):
+            measurements = _layer_measurements(state, names, report_object_occlusion)
+            line = f'- {names.get(key, key)} — spans {_join_phrases(zones)}'
+            lines.append(line + (f'; {measurements}.' if measurements else '.'))
+        for key, zones in sorted(spanning_characters, key=lambda value: names.get(value[0], value[0])):
+            lines.append(f'- {names.get(key, key)} — spans {_join_phrases(zones)}.')
+    for band in zones_order:
         if band == 'unconfirmed' and not layers[band] and not characters[band]:
             continue
         lines.append(('UNCONFIRMED SURFACE DEPTH' if band == 'unconfirmed' else band.upper()) + ':')
@@ -1819,36 +1857,11 @@ def _layer_lines(states, names, entities, report_object_occlusion):
             lines.append('- ' + description + ', '.join(characters[band]) + '.')
         items = sorted(layers.get(band, []), key=lambda value: value[0])
         if not items:
-            lines.append('- no non-character object in this layer.')
+            lines.append('- no non-character object confined to this layer.')
             continue
         for _, key, state in items:
-            entity = entities[key]
-            bounds = state['bounds']
-            text = f'- {names.get(key, key)}: {_screen_extent(bounds)}'
-            surface = state.get('surface_depth')
-            if surface:
-                text += (f'; visible surface camera-space depth {_metres(surface["near_m"])}–'
-                         f'{_metres(surface["far_m"])}')
-            else:
-                text += f'; camera centre depth {_metres(state["depth"])}'
-            if state['basis'] == 'proxy_visible':
-                text += '; visible only as a depth-tested bounds proxy'
-            elif state['basis'] == 'projected_unconfirmed':
-                text += '; projected, not confirmed visible'
-            if state['raw'].get('visible_frame_area_pct') is not None:
-                text += f'; visible area {_pct(state["raw"]["visible_frame_area_pct"], 1)} of frame'
-            edges = state['frame_edges']
-            if edges:
-                text += '; ' + _edge_text(edges)
-            if report_object_occlusion and state['occluders']:
-                occluders = ', '.join(names.get(item, item) for item in state['occluders'][:4])
-                if len(state['occluders']) > 4:
-                    occluders += ', and others'
-                text += f'; partly hidden by {occluders}'
-            fraction = state['visible_fraction']
-            if report_object_occlusion and fraction is not None and fraction < 99:
-                text += f'; {_pct(fraction)} of projected area visible'
-            lines.append(text + '.')
+            measurements = _layer_measurements(state, names, report_object_occlusion)
+            lines.append(f'- {names.get(key, key)}: {measurements}.')
     order = _equipment_order_lines(states, names, entities)
     if order:
         lines.append('EQUIPMENT ORDER IN THIS SHOT:')
@@ -1878,7 +1891,7 @@ def _layer_lines(states, names, entities, report_object_occlusion):
                     bucket = 'wall' if entity is not None and entity.kind == 'wall' else 'other'
                     depth_text = ''
                     if isinstance(depths, (list, tuple)) and len(depths) >= 2:
-                        depth_text = (f' ({_metres(depths[0])}–{_metres(depths[1])} deeper than the opening '
+                        depth_text = (f' ({_range_text(depths[0], depths[1])} deeper than the opening '
                                       f'plane in camera-space Z)')
                     groups[bucket].append(f'{names[item]}{depth_text}')
                 labels = []
@@ -2267,6 +2280,13 @@ def serialize(prompt, analysis, storage, peripheral, full=True, peripheral_enabl
 
 def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, report_object_occlusion):
     ids, raws, entities, names = _registry(analysis, full, peripheral)
+    with names_scope(names):
+        return _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
+                                report_object_occlusion, ids, raws, entities, names)
+
+
+def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
+                     report_object_occlusion, ids, raws, entities, names):
     cardinal, axes = _world_axes(analysis)
     lines = ['[REFERENCE BINDINGS]']
     lines.append('AUTHORITY | WORLD LAYOUT is the resolved physical scene; CHARACTER STAGING is the resolved start-of-take '

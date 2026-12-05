@@ -12,6 +12,7 @@ from collections import namedtuple
 from copy import deepcopy
 
 from .camera import DEFAULT_ASPECT, FPS, SUPPORTED_MODES, Camera, CameraError, CameraShot, Keyframe, SubjectKeyframe
+from .display_names import EntityRegistry, entity_id, scene_records
 from .packet import SCENE_SCHEMA
 
 # Optical calibration applies only to the final projection, not camera placement.
@@ -301,24 +302,28 @@ def _entity(item, kind, notes):
                   (x, center_y, z), (width / 2, height / 2, depth / 2), right, forward, eye_height, description, geometry)
 
 
-def scene_entities(scene, notes):
+def scene_entities(scene, notes, registry=None):
+    """Projected entities with the canonical label of the scene registry.
+
+    ``Entity.key`` stays the immutable source ID and ``Entity.name`` keeps the authored text.
+    ``Entity.label`` is the readable unique name from one registry built from the complete scene,
+    so filtering, shot changes and moving entities cannot rename anything.
+    """
+    if registry is None:
+        registry = EntityRegistry.from_scene(scene)
     entities = []
-    geometry = _dict(scene.get("geometry"))
-    for kind, key in (("wall", "walls"), ("opening", "openings"), ("placeholder", "placeholders"), ("object", "objects")):
-        for item in _items(geometry.get(key)):
-            entity = _entity(item, kind, notes)
-            if entity is not None:
-                entities.append(entity)
-    for item in _items(scene.get("characters")):
-        entity = _entity(item, "character", notes)
-        if entity is not None:
-            entities.append(entity)
-    counts = {}
-    for entity in entities:
-        counts[entity.name] = counts.get(entity.name, 0) + 1
-    for entity in entities:
-        if counts[entity.name] > 1:
-            entity.label = f"{entity.name} ({entity.key})"
+    occurrences = {}
+    for kind, item in scene_records(scene):
+        key = entity_id(kind, item)
+        occurrence = 0 if key is None else occurrences.get(key, 0)
+        if key is not None:
+            occurrences[key] = occurrence + 1
+        entity = _entity(item, kind, notes)
+        if entity is None:
+            continue
+        if key is not None:
+            entity.label = registry.label_for(key, occurrence)
+        entities.append(entity)
     return entities
 
 
@@ -576,7 +581,7 @@ def _occlusion_legacy(pose, entity, aspect, entities):
             hit = _ray_opaque(pose.position, direction, other)
             if hit is not None and hit < best:
                 best = hit
-                blocker = other.label
+                blocker = other.key
         if blocker is not None:
             blocked += 1
             occluders.add(blocker)
@@ -1074,7 +1079,7 @@ def _subject_follow_keyframes(shot, char_id, motion, duration_s):
     return keyframes or None
 
 
-def prepare_camera(camera, scene, duration_s, motion=None, projection=None):
+def prepare_camera(camera, scene, duration_s, motion=None, projection=None, registry=None):
     """Turn subject_relative shots into world keyframes and keep the target face reachable.
 
     Metric shots are checked and translated as a whole when needed. Subject shots that show the whole face
@@ -1084,7 +1089,7 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None):
     """
     notes = list(camera.notes)
     fov_limit = projection.fov_limit_deg if projection is not None else None
-    entities = scene_entities(scene, [])
+    entities = scene_entities(scene, [], registry)
     characters = {entity.key: entity for entity in entities if entity.is_character}
     placement = {}
     shots = []
@@ -1144,7 +1149,7 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None):
             raise CameraError(f"SpatialDirector Render: {shot.shot_id} looks at character '{char_id}', which is "
                               "not in SCENE_JSON with a position and a size.")
         if not entity.present:
-            notes.append(f"{shot.shot_id}: subject '{entity.name}' is not present in the take.")
+            notes.append(f"{shot.shot_id}: subject '{entity.label}' is not present in the take.")
         authored_world = []
         for key in shot.keyframes:
             actual_entity = next((e for e in motion.entities_at(key.time_s) if e.key == char_id), entity) if motion else entity
@@ -1212,7 +1217,8 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
     else:
         profile = perspective if isinstance(perspective, ProjectionProfile) else projection_profile(perspective)
     projection = profile._asdict()
-    initial_entities = scene_entities(scene, [])
+    registry = EntityRegistry.from_scene(scene)
+    initial_entities = scene_entities(scene, [], registry)
     try:
         motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
     except (ValueError, TypeError) as error:
@@ -1222,13 +1228,13 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
     performance = active_performance()
     if performance is not None:
         with performance.measure('SMART_CAMERA_TOTAL'):
-            camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
+            camera = prepare_camera(camera, scene, duration_s, active_motion, profile, registry)
     else:
-        camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
+        camera = prepare_camera(camera, scene, duration_s, active_motion, profile, registry)
     notes = list(camera.notes)
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])
-    entities = scene_entities(scene, notes)
+    entities = scene_entities(scene, notes, registry)
     if not entities:
         notes.append("scene: SCENE_JSON holds no box with a position and a size; nothing is projected.")
     if scene.get("schema") != SCENE_SCHEMA:
@@ -1288,6 +1294,7 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
         "frames": frames,
         "shots": shots,
         "entities": entities,
+        "entity_registry": registry,
         "character_motion": motion.results,
         "notes": notes,
     }

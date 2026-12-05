@@ -140,6 +140,7 @@ def _peripheral_context(analysis, context, peripheral_horizontal, peripheral_ver
     left = min(90, peripheral_horizontal + (peripheral_left or 0))
     right = min(90, peripheral_horizontal + (peripheral_right or 0))
     source = {key: item for _, item, key in _registered(analysis['scene']) if key}
+    registry = analysis.get('entity_registry')
     coordinate_system = analysis['scene'].get('coordinate_system') or {}
     axes = coordinate_system.get('axes') or {}
     cardinal = coordinate_system.get('cardinal_directions') or {}
@@ -150,16 +151,17 @@ def _peripheral_context(analysis, context, peripheral_horizontal, peripheral_ver
     colors = character_colors(entities)
     for e in entities:
         raw = source.get(e.key, {})
+        label = e.label or e.name or e.key
         if e.is_character:
             color_name, color_rgb = colors.get(e.key, CHARACTER_PALETTE[-1])
-            characters_catalog[e.key] = {'name': e.name, 'picture': raw.get('picture'),
+            characters_catalog[e.key] = {'id': e.key, 'name': label, 'picture': raw.get('picture'),
                 'reference_ref_id': raw.get('reference_ref_id'), 'color_name': color_name, 'rgb': list(color_rgb),
                 'position': raw.get('position'), 'size': raw.get('size'), 'orientation_deg': raw.get('orientation_deg'),
                 'present_in_take': e.present, 'world_center_m': list(e.center), 'world_forward': list(e.forward)}
             continue
         if not e.present:
             continue
-        item = {'name': e.name, 'kind': e.kind, 'position': raw.get('position'), 'size': raw.get('size'),
+        item = {'id': e.key, 'name': label, 'kind': e.kind, 'position': raw.get('position'), 'size': raw.get('size'),
                 'orientation_deg': raw.get('orientation_deg'), 'world_center_m': list(e.center),
                 'world_position_cardinal': _cardinal(e.center, cardinal),
                 'world_forward': list(e.forward), 'orientation_cardinal': _cardinal(e.forward, cardinal),
@@ -177,7 +179,9 @@ def _peripheral_context(analysis, context, peripheral_horizontal, peripheral_ver
     for kind, raw, key in _registered(analysis['scene']):
         if kind == 'character' and key and key not in characters_catalog:
             unresolved_characters[key] = {'category': 'UNKNOWN', 'reason': 'invalid_or_missing_geometry'}
-            characters_catalog[key] = {'name': raw.get('name') or key, 'picture': raw.get('picture'),
+            characters_catalog[key] = {'id': key, 'name': (registry.label(key) if registry is not None
+                                                           else raw.get('name') or key),
+                'picture': raw.get('picture'),
                 'reference_ref_id': raw.get('reference_ref_id'), 'color_name': None, 'rgb': None,
                 'position': raw.get('position'), 'size': raw.get('size'),
                 'orientation_deg': raw.get('orientation_deg'), 'present_in_take': raw.get('present_in_take') is not False}

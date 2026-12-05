@@ -40,7 +40,7 @@ class ShotDescription(unittest.TestCase):
         text=shot_composition_description(a)
         self.assertIn('A doorway to another room.',text)
         self.assertIn('visible through the projected area of "Passage"',text)
-        self.assertNotIn('"Front" ["front"] is visible through',text)
+        self.assertNotIn('"Front" is visible through',text)
         for forbidden in ('pixel', 'bbox', 'depth=', 'camera-depth=', 'sampled'):
             self.assertNotIn(forbidden,text)
         output=compiler_input('prompt',a,'spatial')
@@ -55,16 +55,16 @@ class ShotDescription(unittest.TestCase):
         keys=[keyframe(0,(0,1,0),(0,1,4),60),keyframe(.25,(1,1,0),(1,1,4),60)]
         a=self.analyze(doc,keys,.25)
         text=shot_composition_description(a)
-        self.assertNotIn('"Opening" ["door"] leaves the frame',text)
-        self.assertNotIn('"Opening" ["door"] is no longer visible',text)
+        self.assertNotIn('"Opening" leaves the frame',text)
+        self.assertNotIn('"Opening" is no longer visible',text)
         self.assertEqual(text,shot_composition_description(a))
 
     def test_non_intersection_and_duplicate_names(self):
         doc=scene(objects=[box('a','Lamp',(-1,0,3),(.2,1,.2)),box('b','Lamp',(1,0,3),(.2,1,.2))])
         a=self.analyze(doc,[keyframe(0,(0,1,0),(0,1,3),60)])
         text=shot_composition_description(a)
-        self.assertIn('"Lamp" ["a"]',text)
-        self.assertIn('"Lamp" ["b"]',text)
+        self.assertIn('"Lamp (1)"',text)
+        self.assertIn('"Lamp (2)"',text)
 
 
 if __name__ == '__main__':

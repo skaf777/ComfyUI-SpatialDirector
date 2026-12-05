@@ -47,9 +47,10 @@ def opening(pose, entity, ids, depth, physical, direction=None):
         distances = 1 / depth[select] - t[select]
         observed[physical[int(value)-1].key] = [round(float(distances.min()), 2), round(float(distances.max()), 2)]
     return {'bounds': bounds, 'unclipped_bounds': raw,
-            'visible_width_pct': round(100*(bounds[2]-bounds[0]), 1),
-            'visible_height_pct': round(100*(bounds[3]-bounds[1]), 1),
-            'visible_frame_area_pct': round(100*mask.sum()/mask.size, 2),
+            # Retain sub-display precision so a nonzero raster area is not stored as zero.
+            'visible_width_pct': round(100*(bounds[2]-bounds[0]), 3),
+            'visible_height_pct': round(100*(bounds[3]-bounds[1]), 3),
+            'visible_frame_area_pct': round(100*mask.sum()/mask.size, 4),
             'frame_edges': [n for n, hit in [('left', mask[:, 0].any()), ('right', mask[:, -1].any()),
                                              ('top', mask[0].any()), ('bottom', mask[-1].any())] if hit],
             'observed': observed}

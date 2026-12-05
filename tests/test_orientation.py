@@ -105,8 +105,8 @@ class CameraRelativeOrientation(unittest.TestCase):
         text = block(shot_composition_description(analysis, full_spatial_context=False))
         self.assertNotIn('"Terminal"', text)
         self.assertNotIn('"Behind"', text)
-        self.assertNotIn('"Terminal" ["out"]', text)
-        self.assertNotIn('"Behind" ["back"]', text)
+        self.assertNotIn('"Terminal":', text)
+        self.assertNotIn('"Behind":', text)
         full = {record['entity'].key: record for record in
                 object_records(analysis['shots'][0], analysis['entities'], timeline(analysis),
                                full_spatial_context=True)}
@@ -195,7 +195,7 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertIn('desk', records['a']['entries'][0]['links'])
         self.assertIn('desk', records['b']['entries'][0]['links'])
         text = block(shot_composition_description(analysis))
-        self.assertEqual(text.count('- "Desk" ["desk"]: to the screen'), 2)
+        self.assertEqual(text.count('- "Desk": to the screen'), 2)
 
     def test_objects_are_not_related_to_a_character_outside_the_shot(self):
         # Chara is outside the close-up of Irma, even with the wider projection.
@@ -210,11 +210,11 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertGreater(records['irma']['visible_frames'], 0)
         self.assertIn('desk', records['irma']['entries'][0]['links'])
         text = block(shot_composition_description(analysis))
-        self.assertIn('"Chara" ["chara"]: not visible in the shot', text)
-        self.assertNotIn('"Chara" ["chara"] (visible', text)
+        self.assertIn('"Chara": not visible in the shot', text)
+        self.assertNotIn('"Chara" (visible', text)
         self.assertFalse(any('"Chara"' in line and 'Central research workstation' in line
                              for line in text.splitlines()))
-        self.assertIn('- "Central research workstation" ["desk"]: to the screen-', text)
+        self.assertIn('- "Central research workstation": to the screen-', text)
 
     def test_entries_start_when_the_character_becomes_visible(self):
         doc = scene(characters=[character('irma', 'Irma', (-1.5, 0, 4)),
@@ -264,8 +264,8 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertEqual(record['entries'], [])
         text = shot_composition_description(analysis)
         self.assertIn('visible characters: 0 (none)', text)
-        self.assertIn('"Person" ["p"]: not visible in the shot', text)
-        self.assertNotIn('"Person" ["p"] is visible', text)
+        self.assertIn('"Person": not visible in the shot', text)
+        self.assertNotIn('"Person" is visible', text)
 
     def test_partial_occlusion_is_visible_and_hidden_object_keeps_relation(self):
         doc = scene(objects=[box('wall', 'Wall', (.5, 0, 2), (1, 3, .3)),
@@ -282,9 +282,9 @@ class CameraRelativeOrientation(unittest.TestCase):
         self.assertTrue(records['hidden']['entries'])
         self.assertEqual(records['back']['entries'], [])
         text = shot_composition_description(analysis, full_spatial_context=False)
-        self.assertIn('visible characters: 1 ("Person" ["p"])', text)
-        self.assertNotIn('"Behind" ["back"]', text)
-        hidden = next(line for line in text.splitlines() if '"Hidden" ["hidden"]: to the screen' in line)
+        self.assertIn('visible characters: 1 ("Person")', text)
+        self.assertNotIn('"Behind"', text)
+        hidden = next(line for line in text.splitlines() if '"Hidden": to the screen' in line)
         self.assertIn('(not visible; projected position)', hidden)
 
     def test_visibility_events_and_counts_follow_timeline(self):
@@ -316,7 +316,7 @@ class CameraRelativeOrientation(unittest.TestCase):
         analysis = self.analyze(doc, [keyframe(0, (0, 1.4, 0), (0, 1.4, 4), 60)])
         self.assertIn('door', timeline(analysis)[0][0])
         text = shot_composition_description(analysis)
-        self.assertIn('"Door" ["door"] is an in-frame spatial landmark', text)
+        self.assertIn('"Door" is an in-frame spatial landmark', text)
 
     def test_absent_character_has_no_orientation(self):
         doc = scene(characters=[character('irma', 'Irma', (0, 0, 4), present=False)])
