@@ -8,8 +8,9 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Packet` | Splits a `TAKE_PACKET` into the artistic prompt, the resolved scene JSON and a compact spatial brief. |
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
+| `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
 
-Version 1.13.0. Versions follow Semantic Versioning.
+Version 1.14.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -318,6 +319,25 @@ At 00:00.000:
 - "Table" ["table"]: to the screen-left of and below the character; object centre in front of and to the anatomical left of the character (anatomical left 0.85 m, forward 1.20 m, 1.47 m away).
 - "Lamp" ["lamp"]: to the screen-right of and above the character (not visible; projected position); object centre behind and to the anatomical right of the character (anatomical left -1.10 m, forward -0.80 m, 1.36 m away).
 ```
+
+## Unified spatial facts
+
+The serializers read their measurements from `spatial_director/unified_spatial_facts.py` instead of
+re-deriving them from coordinates. Each `SpatialFact` records its participants, coordinate frame,
+relation, measurement and geometry basis, the value with units, the time scope and the source, plus an
+uncertainty note where one applies. Sampled visibility, peripheral samples, raster wall bounds,
+projected axes and screen intervals state their evidence limits rather than presenting sampled or
+proxy values as exact.
+
+A `SpatialFactStore` shares the expensive per-pose measurements for the duration of one serialization
+or peripheral pass through `facts_scope()`; outside a scope the same functions measure directly, so
+callers and tests do not need a store. The store is execution-scoped: no rasters or device buffers
+survive the node. The Semantic Compiler Input serializer, the peripheral context and the full
+`COMPILER_INPUT` use the same helpers for depth bands, frame edges, screen regions and virtual-frustum
+tests.
+
+`tests/test_unified_invariance.py` checks that joint scene/camera rotation and translation, arbitrary
+body directions and every toggle combination leave `CAMERA_JSON` and `PREVIS_FRAMES` unchanged.
 
 ## Tests
 
