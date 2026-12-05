@@ -1,13 +1,14 @@
 # SpatialDirector working tree — GitHub publication handoff
 
-Status: **ready for maintainer review / not committed, not pushed**.
+Status: **PUBLISHED — pushed to `origin/main` in commit `3ce072a` on 2026-12-05.**
 
-Base commit: `7bb8fa0` (`Add Semantic Compiler Input V4 and perspective control`), which is also
-`origin/main`. Everything described here is the **uncommitted working tree** on top of that
-commit. Do not run git write commands, commit or push until the maintainer explicitly asks for it.
+Base commit was `7bb8fa0` (`Add Semantic Compiler Input V4 and perspective control`). The
+changes described here were committed as `3ce072a`. This file is retained as the publication
+record and as a guide for future agents.
 
-This file supersedes the file lists and test counts in `PUBLISH_V4_1.md` for the current tree.
-`git status --short` is the authoritative list. Read `AGENTS.md` before editing any spatial code.
+This file supersedes the file lists and test counts in `PUBLISH_V4_1.md` for that release.
+`git status --short` is authoritative for any later work. Read `AGENTS.md` before editing spatial
+code.
 
 ## 1. What the working tree contains
 

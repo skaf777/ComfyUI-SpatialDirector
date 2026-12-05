@@ -1,18 +1,16 @@
-# Pending GitHub publication
+# GitHub publication record
 
-Status: **PENDING — not published**
+Status: **PUBLISHED — pushed to `origin/main` in commit `3ce072a` on 2026-12-05.**
 
-> **Current tree (2026-12-05):** the working tree now contains the V4.1 serializer, the Unified
-> Spatial Facts stage, and the CUDA/ray acceleration modules. The authoritative handoff is
+> **This release:** the tree contains the V4.1 serializer, the Unified Spatial Facts stage, and
+> the CUDA/ray acceleration modules. The publication record is
 > **`PUBLISH_UNIFIED_FACTS.md`**. The file lists and test counts below describe the earlier V4.1
-> baseline and are incomplete; `git status --short` is authoritative.
+> baseline and are incomplete.
 
-This marker records the SpatialDirector V4/V4.1 work and the `PERSPECTIVE` slider so it is not
-lost between agent sessions. Do not push or open a pull request until the maintainer explicitly
-asks for it.
+This file records the SpatialDirector V4/V4.1 work and the `PERSPECTIVE` slider for history.
 
 Historical V4.1 handoff: **`PUBLISH_V4_1.md`**.
-Current handoff: **`PUBLISH_UNIFIED_FACTS.md`**.
+Published-tree handoff: **`PUBLISH_UNIFIED_FACTS.md`**.
 
 ## What must be published together
 

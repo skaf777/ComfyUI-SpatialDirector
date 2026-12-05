@@ -3,11 +3,10 @@
 Project-specific notes for agents working on `ComfyUI-SpatialDirector`. Read this together with
 the ComfyUI root `AGENTS.md`; the root file outranks this one.
 
-Publication status: **pending — not pushed**. The pending tree contains V4/V4.1, the
-`PERSPECTIVE` slider, the Unified Spatial Facts stage and the CUDA/ray acceleration modules.
-See `GITHUB_PENDING.md` before committing or publishing. The exact file list, test commands,
-commit message and push checklist for the current tree are in `PUBLISH_UNIFIED_FACTS.md`;
-`PUBLISH_V4_1.md` is the earlier V4.1 baseline.
+Publication status: **published**. `origin/main` is at commit `3ce072a` (2026-12-05), which
+contains V4/V4.1, the `PERSPECTIVE` slider, the Unified Spatial Facts stage and the CUDA/ray
+acceleration modules. `PUBLISH_UNIFIED_FACTS.md` is the published-tree handoff;
+`PUBLISH_V4_1.md` is the earlier V4.1 baseline; `GITHUB_PENDING.md` is the publication record.
 
 ## Current state
 
