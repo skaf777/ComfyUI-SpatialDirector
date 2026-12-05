@@ -109,6 +109,11 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Boolean.Input("full_spatial_context", display_name="FULL SPATIAL CONTEXT",
                                  optional=True, default=True, label_on="ON", label_off="OFF",
                                  tooltip="Preserve complete scene geometry and spatial relationships, including off-frame objects."),
+                io.Boolean.Input("ascii_spatial_map", display_name="ASCII SPATIAL MAP",
+                                 optional=True, default=False, label_on="ON", label_off="OFF",
+                                 tooltip="ON adds the symbolic world map, entity registry, relation graph and per-shot "
+                                         "screen maps to PROMPT. It does not change the render, the cameras or the "
+                                         "spatial analysis."),
                 io.Boolean.Input("contrast_previs", display_name="CONTRAST PREVIS", optional=True, default=False,
                                  label_on="ON", label_off="OFF",
                                  tooltip="High-contrast spatial visualization for video reference conditioning."),
@@ -156,7 +161,7 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False) -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False) -> io.NodeOutput:
         arguments = dict(locals())
         arguments.pop('cls')
         arguments.pop('gpu_acceleration')
@@ -184,11 +189,11 @@ class SpatialDirectorRender(io.ComfyNode):
                         rays.report()
 
     @classmethod
-    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
+    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False) -> io.NodeOutput:
         from .raster_backend import active_performance, track_cache
         performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map)
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
@@ -245,7 +250,8 @@ class SpatialDirectorRender(io.ComfyNode):
             with performance.measure('Prompt serialization'):
                 compact = semantic_compiler_input(base['prompt'], analysis, prepared['compact'], peripheral,
                                                  full_spatial_context, peripheral_vision,
-                                                 report_object_occlusion=report_object_occlusion)
+                                                 report_object_occlusion=report_object_occlusion,
+                                                 ascii_spatial_map=ascii_spatial_map)
             full = finish_compiler_input(prepared, analysis, peripheral_vision,
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)

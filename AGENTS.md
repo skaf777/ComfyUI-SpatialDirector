@@ -3,16 +3,23 @@
 Project-specific notes for agents working on `ComfyUI-SpatialDirector`. Read this together with
 the ComfyUI root `AGENTS.md`; the root file outranks this one.
 
-Publication status: **published**. `origin/main` is at commit `3ce072a` (2026-12-05), which
-contains V4/V4.1, the `PERSPECTIVE` slider, the Unified Spatial Facts stage and the CUDA/ray
-acceleration modules. `PUBLISH_UNIFIED_FACTS.md` is the published-tree handoff;
-`PUBLISH_V4_1.md` is the earlier V4.1 baseline; `GITHUB_PENDING.md` is the publication record.
+Publication status: **published**. `origin/main` contains V4/V4.1, the `PERSPECTIVE` slider,
+the Unified Spatial Facts stage, the CUDA/ray acceleration modules, the unified entity registry
+and SSM 1.0 (version 1.15.0). `PUBLISH_UNIFIED_FACTS.md` is the published-tree handoff from the
+earlier stage; `PUBLISH_V4_1.md` is the earlier V4.1 baseline; `GITHUB_PENDING.md` is the
+publication record.
 
 ## Current state
 
 The `PROMPT` output is **Semantic Compiler Input V4**. It is built in
 `spatial_director/spatial_facts.py` and connected through `nodes.py`. The old V2/V3 compact
 serializer (`compact_compiler.py`) was removed; do not reintroduce a second compiler input path.
+
+An optional **ASCII SPATIAL MAP** switch (`SpatialDirectorRender` input, default OFF) adds the
+SSM 1.0 block to `PROMPT` between `CHARACTER STAGING` and `SHOT COMPOSITIONS`, and a
+`SCREEN MAP` inside every rendered shot. It is a formatter over the already resolved analysis
+(`spatial_director/ascii_map.py`); it never re-renders, re-projects or re-decides visibility.
+With the switch OFF the `PROMPT` is byte-identical to the pre-SSM output.
 
 V4 is a serializer, not a second spatial engine. It consumes the existing structured analysis:
 
@@ -351,3 +358,44 @@ Uncommitted work on top of the one-entity stage:
   `PREVIS_FRAMES` under renaming.
 - Full suite on the current tree: 482 tests, the same five external LAB-03 fixture failures as the
   baseline, no new failures.
+
+### Spatial Symbolic Map (SSM 1.0)
+
+- Added `spatial_director/ascii_map.py`. It formats the resolved analysis; it does not measure a
+  new relation, re-project a frame or inspect the generated text.
+- `build_symbol_registry()` assigns deterministic base36 codes (`W`, `D`, `A`, `V`, `O`, `L`, `P`,
+  `C`) from the complete `EntityRegistry`, so codes survive shot changes, movement and visibility
+  filtering. Door and window prefixes require an explicit `type` in the source record; an object
+  name is never classified heuristically. Duplicate source IDs get separate codes and a warning.
+- `ENTITY REGISTRY` lists the canonical label, kind, geometric centre, base, size, yaw and picture
+  from the resolved `Entity`. Unresolved geometry stays registered with `GEOMETRY=unresolved` and
+  is never placed in the grid. Cameras list shot, initial frame, time, position, look-at and
+  vertical FOV, and are marked as non-physical.
+- `WORLD MAP` is a square-cell XZ grid. It prefers 0.5 m cells, caps the grid at 64x64, enlarges
+  the cell for large scenes and halves it for compact scenes. Footprint cells use true oriented
+  intersection against the cell square (`rectangle_corners_xz()`, now public); rotated objects are
+  not replaced by axis-aligned bounding boxes. Characters and the time-0 camera are position
+  markers. Shared cells list every code with `+`.
+- `RELATION GRAPH` reuses `_relationships()`, `wall_descriptors()`, `architecture_relations()`,
+  `opening_wall_candidates()`, `station()`, `body_orientation()`, `anatomical_offset()` and the
+  same parent candidates as `WORLD LAYOUT`/`CHARACTER STAGING`. It keeps ambiguous parents
+  ambiguous and does not add `MOUNTED_ON`, `ATTACHED_TO` or `LOOKING_AT`.
+- `SCREEN MAP` is built inside `_shot_block()` from `_frame_states()` and the stored screen bounds
+  only. It separates raster-visible, depth-tested proxy, reference planes, peripheral, occluded,
+  behind-camera, outside-view, unresolved and not-present entities; only raster, proxy and
+  reference markers enter the 32x18 (aspect-adjusted) grid.
+- `SpatialDirectorRender` exposes `ASCII SPATIAL MAP`, default OFF. The switch is part of the
+  `PREVIS_RESULT` key only (appended when ON, so an OFF key is unchanged); `PREVIS_BASE` and
+  `PREVIS_DESCRIPTION` stay shared, so toggling never re-renders, re-runs Smart Camera or rebuilds
+  the composition.
+- `_world_layout()` and `_character_staging()` now accept the already built `relations` and
+  `staging` structures, so the normal text and the SSM are formatted from one fact set.
+- Tests: `tests/test_ascii_map.py` covers deterministic base36 codes, per-row cell counts, rotated
+  footprints, sub-cell objects, shared cells, door/window/opening/landmark prefixes, negative
+  coordinates, large and compact scenes, arbitrary entity counts, identity across shots, movement,
+  no false visibility, graph agreement, all toggle combinations, cache-key compatibility and
+  identical `CAMERA_JSON`/`PREVIS_FRAMES`/`SPATIAL_TEXT`/`COMPILER_INPUT` with ASCII ON and OFF.
+- Full suite on the current tree: 512 tests, the same five external LAB-03 fixture failures as the
+  baseline, no new failures.
+- `artifacts/ssm_example.txt` and `artifacts/ssm_example_block.txt` hold a generated example with
+  every prefix and two shots.

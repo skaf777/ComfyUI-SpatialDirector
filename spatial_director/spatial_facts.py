@@ -655,11 +655,11 @@ def _opening_architecture(entities, ids, walls, descriptors, names):
     return lines
 
 
-def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion):
+def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion, relations=None):
     cardinal, axes = _world_axes(analysis)
     lines = ['[WORLD LAYOUT]', axes]
     raw_by_id = {key: raw for _, raw, key in raws if key}
-    relations = _relationships(analysis, ids, names, entities)
+    relations = relations if relations is not None else _relationships(analysis, ids, names, entities)
     walls = sorted(relations['walls'], key=lambda item: (names.get(item.key, item.key)))
     descriptors = _wall_descriptors(walls, cardinal)
     # Room extent from the mapped walls only; this is an extent, not a claim about a closed room.
@@ -1026,7 +1026,22 @@ def _opening_body_line(person, entities, ids, names):
              f'{_metres(distance)} from their centre to the passage footprint in plan.')
 
 
-def _character_staging(analysis, ids, raws, entities, names, cardinal):
+def _staging_facts(people, entities, cardinal):
+    """One resolved staging structure shared by CHARACTER STAGING and the symbolic map."""
+    result = {}
+    for person in people:
+        parent = _character_parent(person, entities)
+        result[person.key] = {
+            'person': person,
+            'parent': parent,
+            'orientation': _orientation_facts(person, entities, parent, cardinal),
+            'station': _station(person, parent) if parent is not None else None,
+        }
+    return result
+
+
+def _character_staging(analysis, ids, raws, entities, names, cardinal,
+                       relations=None, staging=None):
     lines = ['[CHARACTER STAGING]']
     people = [entity for entity in analysis['entities'] if entity.is_character and entity.key in ids]
     if not people:
@@ -1036,7 +1051,8 @@ def _character_staging(analysis, ids, raws, entities, names, cardinal):
     present = [entity for entity in people if entity.present]
     absent = [entity for entity in people if not entity.present]
     raw_by_id = {key: raw for _, raw, key in raws if key}
-    relations = _relationships(analysis, ids, names, entities)
+    relations = relations if relations is not None else _relationships(analysis, ids, names, entities)
+    staging = staging if staging is not None else _staging_facts(present, entities, cardinal)
     parents = [entity for entity in entities.values() if entity.key in ids and entity.kind == 'object']
     walls = relations['walls']
     descriptors = _wall_descriptors(walls, cardinal)
@@ -1047,10 +1063,9 @@ def _character_staging(analysis, ids, raws, entities, names, cardinal):
     sync_notes = []
     for person in sorted(present, key=lambda item: names.get(item.key, item.key)):
         lines.append(f'{parent_name(person)}:')
-        parent = _character_parent(person, entities)
-        facts = _orientation_facts(person, entities, parent, cardinal)
+        state = staging[person.key]
+        parent, facts, relation = state['parent'], state['orientation'], state['station']
         if parent is not None:
-            relation = next(rel for rel in (_station(person, parent),) if rel)
             lines.append(_station_text(parent, relation, cardinal))
             lines.append(f'Position: X {_num(person.center[0])}, Z {_num(person.center[2])} m.')
             lines.append(_orientation_phrase(facts, cardinal) + '.')
@@ -2175,7 +2190,8 @@ def _movement_lines(analysis, view, edit, timeline, names, entities, cardinal, r
     return lines
 
 
-def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, entities, report_object_occlusion, peripheral_enabled):
+def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, entities, report_object_occlusion, peripheral_enabled,
+                ascii_spatial_map=False, symbols=None):
     frames = view['frames']
     start, end = _shot_interval(analysis, view)
     peripheral_frames = _peripheral_timeline(peripheral_shot, frames)
@@ -2224,6 +2240,12 @@ def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, enti
     lines.extend(_offscreen_lines(initial, names, entities, peripheral_enabled, report_object_occlusion,
                                   pose, {key for key, state in initial.items() if state['category'] == 'V'}))
     lines.extend(_movement_lines(analysis, view, edit, timeline, names, entities, cardinal, report_object_occlusion))
+    if ascii_spatial_map:
+        from .ascii_map import build_symbol_registry, serialize_screen_map
+        symbols = symbols or build_symbol_registry(analysis)
+        lines.extend(serialize_screen_map(frames[0], initial, symbols,
+                                          aspect=analysis.get('aspect') or WIDTH / HEIGHT,
+                                          aspect_text=analysis.get('aspect_text')))
     return lines
 
 
@@ -2270,24 +2292,34 @@ def _performance_source(prompt):
     return marker + lead + body
 
 
-def serialize(prompt, analysis, storage, peripheral, full=True, peripheral_enabled=True, report_object_occlusion=False):
+def serialize(prompt, analysis, storage, peripheral, full=True, peripheral_enabled=True, report_object_occlusion=False,
+              ascii_spatial_map=False):
     """Serialize from one fact scope: every relation below is measured through the shared store."""
     from .unified_spatial_facts import facts_scope
     with facts_scope(storage['facts']):
         return _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled,
-                          report_object_occlusion)
+                          report_object_occlusion, ascii_spatial_map)
 
 
-def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, report_object_occlusion):
+def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, report_object_occlusion,
+               ascii_spatial_map=False):
     ids, raws, entities, names = _registry(analysis, full, peripheral)
     with names_scope(names):
         return _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
-                                report_object_occlusion, ids, raws, entities, names)
+                                report_object_occlusion, ids, raws, entities, names, ascii_spatial_map)
 
 
 def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
-                     report_object_occlusion, ids, raws, entities, names):
+                     report_object_occlusion, ids, raws, entities, names, ascii_spatial_map=False):
     cardinal, axes = _world_axes(analysis)
+    relations = _relationships(analysis, ids, names, entities)
+    present_people = [entity for entity in analysis['entities']
+                      if entity.is_character and entity.present and entity.key in ids]
+    staging = _staging_facts(present_people, entities, cardinal)
+    symbols = None
+    if ascii_spatial_map:
+        from .ascii_map import build_symbol_registry
+        symbols = build_symbol_registry(analysis)
     lines = ['[REFERENCE BINDINGS]']
     lines.append('AUTHORITY | WORLD LAYOUT is the resolved physical scene; CHARACTER STAGING is the resolved start-of-take '
                  'staging; SHOT COMPOSITIONS are the rendered edit and visibility. The author text supplies appearance, '
@@ -2320,8 +2352,14 @@ def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_ena
         lines.append('Characters without a declared picture binding: ' + ', '.join(missing) + '.')
     lines.append('Video 1: resolved camera, framing, blocking and shot continuity.')
     lines.append('[/REFERENCE BINDINGS]')
-    lines.extend(_world_layout(analysis, ids, raws, entities, names, report_object_occlusion))
-    lines.extend(_character_staging(analysis, ids, raws, entities, names, cardinal))
+    lines.extend(_world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
+                                relations=relations))
+    lines.extend(_character_staging(analysis, ids, raws, entities, names, cardinal,
+                                     relations=relations, staging=staging))
+    if ascii_spatial_map:
+        from .ascii_map import serialize as serialize_symbolic_map
+        lines.extend(serialize_symbolic_map(analysis, ids, entities, cardinal,
+                                            relations, staging, symbols=symbols))
     lines.append('[SHOT COMPOSITIONS]')
     edits = rendered_edit(analysis)
     lines.append(_edit_line(analysis, edits['shots']))
@@ -2344,7 +2382,8 @@ def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_ena
             lines.append(f'SHOT {edit["shot_id"]} | no evaluated camera position.')
             continue
         lines.extend(_shot_block(analysis, view, edit, storage, peripheral_by_shot.get(edit['shot_id']),
-                                 ids, names, entities, report_object_occlusion, peripheral_enabled))
+                                 ids, names, entities, report_object_occlusion, peripheral_enabled,
+                                 ascii_spatial_map=ascii_spatial_map, symbols=symbols))
         lines.append('')
     lines.append('[/SHOT COMPOSITIONS]')
     lines.extend(['[APPEARANCE AND PERFORMANCE]',

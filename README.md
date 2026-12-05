@@ -10,7 +10,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 | `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
 
-Version 1.14.0. Versions follow Semantic Versioning.
+Version 1.15.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -41,7 +41,9 @@ Restart ComfyUI.
 `PROMPT` is Semantic Compiler Input V4. It has five readable blocks: `[REFERENCE BINDINGS]`,
 `[WORLD LAYOUT]`, `[CHARACTER STAGING]`, `[SHOT COMPOSITIONS]`, and
 `[APPEARANCE AND PERFORMANCE]`. The first four are built directly from the resolved scene,
-camera and rendered visibility; the last is the original artistic prompt. `COMPILER_INPUT`
+camera and rendered visibility; the last is the original artistic prompt. An optional
+`[SPATIAL SYMBOLIC MAP v1.0]` block (see below) sits between `[CHARACTER STAGING]` and
+`[SHOT COMPOSITIONS]`. `COMPILER_INPUT`
 remains the original full diagnostic package. `CAMERA_JSON`, `SPATIAL_TEXT`, `DIAGNOSTICS`,
 `PREVIS_FRAMES`, and `DEBUG_DATA` retain their existing roles.
 
@@ -67,7 +69,7 @@ Visible composition always uses the scene ID buffer: objects with no visible pix
 spatial context. Landmarks such as openings and placeholders are projected reference volumes, not physical
 surfaces.
 
-`SpatialDirector Render` has three independent switches:
+`SpatialDirector Render` has four independent switches:
 
 - `FULL SPATIAL CONTEXT` (ON by default) includes the complete scene and spatial relationships, including
   objects outside the frame. OFF filters the compiler scene to objects entering the field of view.
@@ -97,6 +99,9 @@ surfaces.
   along that side. Defaults approximate the previous fixed 2x frame for a 50° vertical FOV; no fixed angle
   reproduces it for every FOV. The Debug Map draws the current horizontal virtual boundaries in orange and
   labels the vertical angle; its top-down view cannot display the vertical extent.
+- `ASCII SPATIAL MAP` (OFF by default) adds the SSM 1.0 block to `PROMPT` and a `SCREEN MAP` to every
+  rendered shot. It changes no other output and never triggers a new render or spatial analysis. See
+  “Spatial Symbolic Map (SSM 1.0)” below.
 
 When `PERIPHERAL VISION` is OFF and the scene contains characters, Render still emits a compact
 `[CHARACTER VISIBILITY]` section (schema `spatialdirector.character_visibility/1`). It carries the character
@@ -113,12 +118,50 @@ linearly to an FOV cap of 30–110°, tangent scale 1.00–1.15 and barrel disto
 default gives a 55° cap. The selected projection is used by PREVIS, the ID buffers, the spatial
 analysis and `COMPILER_INPUT`, and is part of the Render result cache.
 
-The three switches do not change PREVIS frames, geometry, navigation or camera placement.
+The four switches do not change PREVIS frames, geometry, navigation or camera placement.
 `PERSPECTIVE` changes the lens projection, not the geometry, navigation or authored cameras. The enabled peripheral angles are part of the text
 result cache key. Analysis and PREVIS frames use a shared base cache; angle-independent compiler descriptions
 have a separate cache, so changing only the peripheral angles recomputes the peripheral section and Debug Map data.
 The description cache retains compressed per-frame buffers up to 64 MiB, evicting older buffers as needed; an
 evicted buffer is recomputed without reducing resolution or sampling frequency.
+
+## Spatial Symbolic Map (SSM 1.0)
+
+`ASCII SPATIAL MAP` on `SpatialDirector Render` is OFF by default. ON adds one
+`[SPATIAL SYMBOLIC MAP v1.0]` block to `PROMPT`, between `[CHARACTER STAGING]` and
+`[SHOT COMPOSITIONS]`, and a `SCREEN MAP` inside every rendered shot. With the switch OFF the
+`PROMPT` is byte-identical to the previous release. The switch is part of the Render result cache
+only, so toggling it never re-renders, re-runs Smart Camera or rebuilds the composition;
+`CAMERA_JSON`, `PREVIS_FRAMES`, `SPATIAL_TEXT` and `COMPILER_INPUT` do not change.
+
+SSM is a formatter over the resolved scene, camera, raster states and the shared
+`SpatialFactStore`. It does not re-project the scene, re-decide visibility or parse generated
+text. The block states:
+
+- `ENTITY REGISTRY` — canonical label, immutable source ID, kind, geometric centre, base, size,
+  yaw and picture; camera rows carry shot, initial frame, time, position, look-at and vertical
+  FOV. Codes are base36 per category: `W` wall, `D` door, `A` opening, `V` window, `O`
+  object/equipment/furniture, `L` reference landmark, `P` character, `C` camera. Doors and
+  windows are recognised only from an explicit source `type`, never from a name. Codes are
+  assigned once from the full `EntityRegistry` and stay stable across shots, movement and
+  visibility filtering. Duplicate source IDs get separate codes and an explicit warning.
+  Unresolved geometry stays registered and is not placed in the grid.
+- `WORLD MAP` — start-of-take XZ layout on square metric cells, preferably 0.5 m, at most
+  64×64, with a finer cell for compact scenes and a larger one for large scenes. Rotated
+  footprints are tested as true oriented rectangles, not axis-aligned boxes. Characters and the
+  time-0 camera are position markers. A shared cell lists every code joined by `+`; `.` means no
+  registered geometry in that quantized cell, not guaranteed free space.
+- `RELATION GRAPH` — the existing wall, opening, parent, bounds, equipment-order and
+  body-direction facts, one relation per line. Ambiguous parents stay ambiguous.
+- `SCREEN MAP` — one 32×18 grid (rows follow the frame aspect) per rendered shot at its initial
+  frame, placed from the existing screen bounds. Entities are listed separately as
+  `VISIBLE_RASTER`, `VISIBLE_PROXY`, `REFERENCE_PLANES`, `PERIPHERAL`, `OCCLUDED`,
+  `BEHIND_CAMERA`, `OUTSIDE_VIEW`, `UNRESOLVED` and `NOT_PRESENT`; only raster, proxy and
+  reference-plane markers enter the grid.
+
+The fixed header states that the world map is physical XZ layout, the screen map is one
+rendered frame, grid cells are quantized, exact facts override the grid and shared cells do not
+establish physical contact or occlusion.
 
 ## Character actions and movement
 
@@ -346,9 +389,9 @@ python -m unittest discover -s tests
 ```
 
 The suite covers the camera contract, projection, previs rendering, composition, DEBUG_DATA, the
-camera-relative orientation block, character actions and navigation, object occlusion reporting, and
-the Semantic Compiler Input V4 serializer. Five Lab-03 integration tests read the packet named by the
-`SPATIALDIRECTOR_TAKE_PACKET` environment variable and
+camera-relative orientation block, character actions and navigation, object occlusion reporting,
+the Semantic Compiler Input V4 serializer and the SSM 1.0 symbolic map. Five Lab-03 integration
+tests read the packet named by the `SPATIALDIRECTOR_TAKE_PACKET` environment variable and
 skip when that file is absent.
 
 One acceptance test imports the node package, so it needs an interpreter where ComfyUI's `comfy_api` is

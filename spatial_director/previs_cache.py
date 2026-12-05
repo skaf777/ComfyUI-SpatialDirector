@@ -21,7 +21,7 @@ class ResultCache:
         self._result = None
 
     @staticmethod
-    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, perspective=0.0, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4):
+    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, perspective=0.0, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False):
         digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
         from .raster_backend import backend_key, active_backend
         from .ray_engine import ray_mode
@@ -47,6 +47,10 @@ class ResultCache:
         if peripheral_vision:
             digest.update(b"\0peripheral_angles=")
             digest.update(repr((float(peripheral_horizontal), float(peripheral_vertical), peripheral_left, peripheral_right)).encode("ascii"))
+        # Appended only when the symbolic map is ON, so an ASCII-OFF key stays byte-identical
+        # to the key produced before the option existed.
+        if ascii_spatial_map:
+            digest.update(b"\0ascii_spatial_map=1")
         return digest.hexdigest()
 
     def get(self, key):

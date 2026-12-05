@@ -184,7 +184,12 @@ def segment_crosses_footprint(start, end, furniture, interior=False):
     return True
 
 
-def _rectangle_corners_xz(entity):
+def rectangle_corners_xz(entity):
+    """The four oriented footprint corners in world XZ, or ``None`` when degenerate.
+
+    Public form of the existing helper used by footprint distance. It describes the resolved
+    footprint, not an axis-aligned bounding box, so rotated entities keep their true corners.
+    """
     axes = _axes(entity)
     if axes[0] is None or axes[1] is None:
         return None
@@ -192,6 +197,10 @@ def _rectangle_corners_xz(entity):
     axis_x, axis_z = axes
     return [centre + sx * entity.half[0] * axis_x + sz * entity.half[2] * axis_z
             for sx, sz in ((-1, -1), (-1, 1), (1, 1), (1, -1))]
+
+
+# Backwards-compatible private name used by the existing geometry above.
+_rectangle_corners_xz = rectangle_corners_xz
 
 
 def _cross2(first, second):
