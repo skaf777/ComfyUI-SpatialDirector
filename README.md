@@ -382,3 +382,77 @@ SOLID, OPEN or CUSTOM, with a component editor for positions, sizes and rotation
 the TAKE PACKET carry the mode per object; walls, mannequins and non-physical markers show their
 fixed mode and are not switchable.
 
+
+### Optional CUDA rasterization and ray engine
+
+`GPU ACCELERATION` on SpatialDirector Render is off by default. To enable it, install
+the optional dependencies into the Python environment used by ComfyUI:
+
+```powershell
+python -m pip install --only-binary=:all: -r requirements-gpu.txt
+```
+
+The node uses ComfyUI's CUDA device unless `SPATIALDIRECTOR_CUDA_DEVICE` specifies a
+CUDA device index visible to the process. It falls back to CPU if CUDA is unavailable
+or a CUDA rasterization fails. Set `SPATIALDIRECTOR_PROFILE=1` for timing and GPU pool
+statistics in the console. The first run includes CUDA compilation.
+
+The same switch also controls the Spatial Ray Engine used by Smart Camera, OTS, scene
+visibility and peripheral context. It prepares each entity's triangles once, caches exact
+placement and occlusion queries, batches oriented-box and triangle intersections, and
+caches character motion states. Small batches stay on the optimized CPU path; large triangle
+batches may use the CUDA intersection kernel. If CUDA fails, the ray engine disables it for
+the rest of that execution and continues on CPU.
+
+Diagnostic ray-engine modes are selected with an environment variable; nothing is added to
+the node UI:
+
+```text
+SPATIALDIRECTOR_RAY_MODE=legacy         original scalar CPU path (reference)
+SPATIALDIRECTOR_RAY_MODE=optimized_cpu  prepared and cached CPU path
+SPATIALDIRECTOR_RAY_MODE=auto           CPU for small work, CUDA for large batches
+```
+
+The default is `optimized_cpu` when `GPU ACCELERATION` is off and `auto` when it is on.
+`SPATIALDIRECTOR_RAY_CUDA_THRESHOLD` overrides the minimum triangles × rays work sent to
+CUDA (default 32768). Every cache is execution-scoped; no CUDA buffers survive the node.
+
+Measured on the saved 10-second LAB-03 take:
+
+| Run | Time | Speedup |
+|---|---:|---:|
+| Legacy CPU | 14.7 s | 1.00× |
+| Optimized CPU | 8.2 s | 1.79× |
+| CUDA rasterizer + optimized ray engine, warm | 6.5 s | 2.26× |
+
+Smart Camera alone falls from 7.5 s to 1.9 s (3.9×). Outputs were compared for the
+report-object-occlusion, full-context, peripheral and contrast switches and for several
+PERSPECTIVE values; `CAMERA_JSON`, `COMPILER_INPUT`, previs frames and ID/depth buffers
+matched the legacy path. Run `tests/benchmark_render.py` for the node and
+`tests/benchmark_smart_camera.py` for camera placement. These numbers depend on the GPU,
+driver and scene; the ray-engine CUDA path is used only when it beats the batched CPU path.
+On the saved LAB-03 take the triangle batches stay below the threshold, so the ray engine
+runs on CPU while the previs rasterizer still uses CUDA.
+
+### SpatialDirector Structure Control (experimental)
+
+Connect `SpatialDirector Render` → `PREVIS_FRAMES` to both `ref_video_1` of
+`MiniMax H3 Reference to Video` and `structure_video` of this node. Connect that H3 node's
+`positive` and `latent`, the H3 model, and the H3 video VAE to Structure Control. Use its
+`model` and `positive` outputs with the usual H3 sampler; connect the original H3 latent
+and negative conditioning directly to the sampler. Keep the existing prompt, image and
+video references, audio inputs, and sampling settings.
+
+For frame-aligned control, set Structure Control ON and select the SolarRenderer **Control
+LoRA** from the normal ComfyUI LoRA folder. The original SolarRenderer package must be
+installed at `custom_nodes/SolarRenderer` for its loader. Set `lora_strength` as needed;
+select `none` if the Control LoRA was applied upstream. OFF passes the incoming model and
+positive through unchanged. Do not apply the Control LoRA upstream when testing OFF as a
+baseline. This node does not use the causal sampler, four-step LoRA, or silence wrapper.
+
+The previs and Video 1 must be the same 24 fps frames. The guide is fitted to the target
+canvas and trimmed to the H3 frame grid. A shorter previs controls only its available
+aligned frames. Ref images and videos are preserved exactly as encoded by the H3 node;
+`<Video 1>` and `<Picture N>` keep their existing numbering. Combining the LoRA with H3
+references is experimental, and its effect on identity, spatial fidelity and lip sync
+must be evaluated on the intended model and workflow.

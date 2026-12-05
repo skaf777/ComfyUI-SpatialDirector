@@ -2,6 +2,7 @@
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 
 def ordered_map(function, items, workers):
@@ -13,12 +14,12 @@ def ordered_map(function, items, workers):
         pending = deque()
         for _ in range(workers * 2):
             try:
-                pending.append(pool.submit(function, next(iterator)))
+                pending.append(pool.submit(copy_context().run, function, next(iterator)))
             except StopIteration:
                 break
         while pending:
             yield pending.popleft().result()
             try:
-                pending.append(pool.submit(function, next(iterator)))
+                pending.append(pool.submit(copy_context().run, function, next(iterator)))
             except StopIteration:
                 pass

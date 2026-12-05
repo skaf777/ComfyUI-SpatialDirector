@@ -445,7 +445,7 @@ def _intersects_frame(box):
     return box[2] >= 0.0 and box[0] <= 1.0 and box[3] >= 0.0 and box[1] <= 1.0
 
 
-def project_entity(pose, entity, aspect):
+def project_entity_uncached(pose, entity, aspect):
     screen = _box_screen(pose, entity, aspect)
     if screen is None:
         return {"state": "behind", "visible": False}
@@ -463,6 +463,14 @@ def project_entity(pose, entity, aspect):
         "depth": depth,
         "band": _band(depth),
     }
+
+
+def project_entity(pose, entity, aspect):
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        return session.project_entity(pose, entity, aspect)
+    return project_entity_uncached(pose, entity, aspect)
 
 
 # --- occlusion -------------------------------------------------------------------------------------------------------
@@ -508,7 +516,7 @@ def _ray_box(origin, direction, entity):
     return max(enter, 0.0)
 
 
-def _ray_opaque(origin, direction, entity):
+def _ray_opaque_legacy(origin, direction, entity):
     """Intersect the exact triangle mesh used by the previs, including mannequins."""
     if entity.kind in ("opening", "placeholder"):
         return None
@@ -539,7 +547,15 @@ def _ray_opaque(origin, direction, entity):
     return float(distance[valid].min()) if valid.any() else None
 
 
-def _occlusion(pose, entity, aspect, entities):
+def _ray_opaque(origin, direction, entity):
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        return session.ray_opaque(origin, direction, entity)
+    return _ray_opaque_legacy(origin, direction, entity)
+
+
+def _occlusion_legacy(pose, entity, aspect, entities):
     samples = character_samples(entity)
     in_frame = blocked = 0
     occluders = set()
@@ -568,12 +584,28 @@ def _occlusion(pose, entity, aspect, entities):
             "fully_occluded": in_frame > 0 and blocked == in_frame}
 
 
+def _occlusion(pose, entity, aspect, entities):
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        return session.occlusion(pose, entity, aspect, entities)
+    return _occlusion_legacy(pose, entity, aspect, entities)
+
+
 def analyze_frame(pose, entities, aspect):
+    # Local import avoids the projection <-> unified-spatial-facts import cycle.
+    from .unified_spatial_facts import bounding_depth
     records = {}
     for entity in entities:
         record = project_entity(pose, entity, aspect)
-        if record["state"] == "behind" and max(_to_camera(pose, point)[2] for point in _corners(entity)) > 0:
-            record["state"] = "near_clip"
+        if record["state"] == "behind":
+            # A single classification shared with the serializers: only a complete bounding
+            # range at nonpositive camera Z proves that the entity is behind the camera.
+            # Anything with geometry in front is near-plane clipped, not behind.
+            bounds = bounding_depth(pose, entity, 'sampled frame')
+            record["bounds_near_m"] = bounds.value['bounds_near_m']
+            record["bounds_far_m"] = bounds.value['bounds_far_m']
+            record["state"] = 'near_clip' if bounds.value['bounds_far_m'] > 0 else 'behind'
         if entity.is_character and record["state"] == "visible":
             record.update(_occlusion(pose, entity, aspect, entities))
             if record["fully_occluded"]:
@@ -669,11 +701,19 @@ def _point_in_box(point, entity):
             and abs(local[2]) < entity.half[2])
 
 
-def _camera_clear(position, entities):
+def _camera_clear_legacy(position, entities):
     return not any(_point_in_box(position, entity) for entity in entities if entity.kind not in ("opening", "placeholder"))
 
 
-def _face_visible(position, landmarks, entities, subject_key):
+def _camera_clear(position, entities):
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        return session.camera_clear(position, entities)
+    return _camera_clear_legacy(position, entities)
+
+
+def _face_visible_legacy(position, landmarks, entities, subject_key):
     for point in landmarks.values():
         direction = _sub(point, position)
         for entity in entities:
@@ -683,6 +723,14 @@ def _face_visible(position, landmarks, entities, subject_key):
             if hit is not None and hit < 1.0 - HIT_EPSILON:
                 return False
     return True
+
+
+def _face_visible(position, landmarks, entities, subject_key):
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        return session.face_visible(position, landmarks, entities, subject_key)
+    return _face_visible_legacy(position, landmarks, entities, subject_key)
 
 
 def _view_angle(position, eye, facing):
@@ -703,6 +751,8 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
     eye = keyframes[0].look_at_m
     landmarks = face_landmarks(entity) if check_face else None
     track = _Track(keyframes)
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
     if motion and not _metric_positions_clear(keyframes, sorted(set(times + [key.time_s for key in keyframes])),
                                               motion.collision_entities(), motion):
         return False
@@ -714,7 +764,11 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
             return False
         if motion and not motion.camera_clear(position, time_s):
             return False
-        if not _view_allowed(subject, position, target, actual.forward):
+        if session is not None and session.mode != 'legacy':
+            allowed = session.view_allowed(subject, position, target, actual.forward)
+        else:
+            allowed = _view_allowed(subject, position, target, actual.forward)
+        if not allowed:
             return False
         if check_face and not _face_visible(position, face_landmarks(actual) if motion else landmarks, actual_entities, entity.key):
             return False
@@ -792,8 +846,12 @@ def _search_correction(shot, entity, entities, keyframes, times, check_face, mot
     eye = keyframes[0].look_at_m
     base_distance = sum(_length(_sub(key.position_m, eye)) for key in keyframes) / len(keyframes)
     sample = _sample_times(times)
+    from .raster_backend import active_performance
+    performance = active_performance()
     for candidates in _correction_candidates():
         for scale, lateral, height in candidates:
+            if performance is not None:
+                performance.count('SUBJECT_CORRECTION_CANDIDATES')
             corrected, clamped = _apply_correction(entity, keyframes, scale,
                                                    lateral * base_distance, height * base_distance, fov_limit)
             if not _trajectory_valid(corrected, entity, entities, shot.subject, sample, check_face, motion):
@@ -848,6 +906,16 @@ def _metric_positions_clear(keyframes, times, entities, motion=None):
     physical = [e for e in entities if e.kind not in ("opening", "placeholder")]
     track = _Track(keyframes)
     positions = [interpolate(track, t)[0] for t in times]
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy':
+        if not session.positions_clear(positions, physical):
+            return False
+        if not session.segments_clear(positions, physical):
+            return False
+        if motion is not None and not motion.camera_path_clear(list(zip(times, positions))):
+            return False
+        return True
     for position in positions:
         if not _camera_clear(position, physical):
             return False
@@ -875,7 +943,11 @@ def _metric_targets(keyframes, times, characters, aspect, motion=None):
 
 def _metric_visibility_ok(keyframes, times, targets, entities, aspect, motion=None):
     track = _Track(keyframes)
+    from .raster_backend import active_performance
+    performance = active_performance()
     for time, relevant in zip(times, targets):
+        if performance is not None:
+            performance.count('METRIC_VISIBILITY')
         if not relevant:
             continue
         position, target, fov = interpolate(track, time)
@@ -913,7 +985,11 @@ def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
     sample_targets = targets if sample_times is times else _metric_targets(authored, sample_times, characters,
                                                                           aspect, motion)
     best = None
+    from .raster_backend import active_performance
+    performance = active_performance()
     for direction, distance in _metric_offsets():
+        if performance is not None:
+            performance.count('METRIC_CANDIDATES')
         if best is not None and distance > best[0] + METRIC_STEP:
             break
         offset = _scale(direction, distance)
@@ -1142,7 +1218,13 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
     except (ValueError, TypeError) as error:
         raise CameraError(f"SpatialDirector Render: invalid character_actions: {error}") from error
     active_motion = motion if any(track.segments for track in motion.timelines.values()) else None
-    camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
+    from .raster_backend import active_performance
+    performance = active_performance()
+    if performance is not None:
+        with performance.measure('SMART_CAMERA_TOTAL'):
+            camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
+    else:
+        camera = prepare_camera(camera, scene, duration_s, active_motion, profile)
     notes = list(camera.notes)
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])

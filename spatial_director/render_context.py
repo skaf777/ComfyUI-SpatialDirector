@@ -45,6 +45,19 @@ class BoundedBufferCache:
             return result
 
 
+def attach_depth_state(composition, depth_facts):
+    """Attach the shared depth measurement and its derived near-plane status to frame states."""
+    from .unified_spatial_facts import depth_zones
+    for key, fact in depth_facts.items():
+        if key not in composition:
+            continue
+        composition[key]['surface_depth_measurement'] = fact.value
+        composition[key]['surface_depth_zones'] = depth_zones(fact)
+        if composition[key].get('status') == 'behind' and fact.value['bounds_far_m'] > 0:
+            composition[key]['status'] = 'near_clip'
+    return composition
+
+
 class RenderContext:
     def __init__(self, analysis, workers=2):
         self.analysis = analysis
@@ -119,9 +132,15 @@ class RenderContext:
 
     def composition_state(self, frame):
         entities, physical, full, pieces = self.geometry(frame)
-        return _frame_state(frame, entities, physical, full, pieces,
-                            self.background, WIDTH / HEIGHT, self.buffers(frame),
-                            self.isolated_cache, self.report_object_occlusion)
+        buffers = self.buffers(frame)
+        from .unified_spatial_facts import frame_depth_measurements
+        pose = pose_from_frame(frame)
+        depth_facts = frame_depth_measurements(pose, physical, buffers, f'frame {frame["frame_index"]}')
+        state = _frame_state(frame, entities, physical, full, pieces,
+                             self.background, WIDTH / HEIGHT, buffers,
+                             self.isolated_cache, self.report_object_occlusion, depth_facts=depth_facts)
+        attach_depth_state(state, depth_facts)
+        return state
 
     def shot_state(self, frame):
         entities, physical, full, _ = self.geometry(frame)
@@ -182,20 +201,23 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
         pose = pose_from_frame(frame)
         entities, physical, full, pieces = context.geometry(frame)
         buffers = _buffers(pose, full, context.background)
+        from .unified_spatial_facts import frame_depth_measurements
+        depth_facts = frame_depth_measurements(pose, physical, buffers, 'sampled pose; frame membership stored separately')
         key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
         if context.saved_buffers is not None:
             context.saved_buffers[key] = tuple(zlib.compress(value.tobytes(), 1) for value in buffers)
         peripheral_status = {} if context.peripheral_status is not None else None
         composition = _frame_state(frame, entities, physical, full,
                                    pieces, context.background, WIDTH / HEIGHT, buffers,
-                                   context.isolated_cache, context.report_object_occlusion, peripheral_status)
+                                   context.isolated_cache, context.report_object_occlusion, peripheral_status, depth_facts)
         if peripheral_status is not None:
             context.peripheral_status[key] = peripheral_status
         shot = _shot_state(frame, entities, physical, full,
                            context.landmarks, context.background, buffers,
                            context.report_object_occlusion, composition, strict_visibility)
-        extras = (context.frame_extras(frame, entities, physical, buffers, composition, shot)
+        extras = (context.frame_extras(frame, entities, physical, buffers, composition, shot, depth_facts)
                   if context.frame_extras is not None else None)
+        attach_depth_state(composition, depth_facts)
         return group, (composition, shot, extras)
 
     frames = _requested_frames(analysis) if all(active) else ()

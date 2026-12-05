@@ -21,7 +21,8 @@ def compact_peripheral_data(prepared, analysis, enabled, horizontal, vertical, l
     return peripheral_context(analysis, prepared['context'], horizontal if enabled else 0,
                               vertical if enabled else 0, left if enabled else 0,
                               right if enabled else 0, character_only=not enabled,
-                              peripheral_enabled=enabled)
+                              peripheral_enabled=enabled,
+                              store=prepared.get('compact', {}).get('facts'))
 
 
 def _status(view):
@@ -123,28 +124,46 @@ def prepare_compiler_input(prompt, analysis, spatial=None, context=None, report_
                            full_spatial_context=True, strict_visibility=True, cache_peripheral_data=True,
                            collect_compact=False):
     """Compute all text independent of peripheral angles, retaining reusable frame data."""
-    if spatial is None:
-        spatial = spatial_text(analysis, report_object_occlusion, full_spatial_context)
     document = json.dumps(rendered_edit(analysis), ensure_ascii=False, separators=(",", ":"))
     scene = json.dumps(compiler_scene(analysis, full_spatial_context), ensure_ascii=False, separators=(",", ":"))
-    projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
-                            ensure_ascii=False, separators=(",", ":"))
+    from .raster_backend import active_performance
+    performance = active_performance()
+    if performance is None:
+        projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
+                                ensure_ascii=False, separators=(",", ":"))
+    else:
+        with performance.measure('SCENE_PROJECTION'):
+            projection = json.dumps(scene_projection(analysis, report_object_occlusion, full_spatial_context),
+                                    ensure_ascii=False, separators=(",", ":"))
     context = context or RenderContext(analysis)
     if cache_peripheral_data:
         context.saved_buffers = BoundedBufferCache()
         context.peripheral_status = {}
-    compact = None
-    observer = None
-    if collect_compact:
-        from .spatial_facts import collect_frame_extras, collector
-        compact = {'entities': analysis['entities'], 'states': {}, 'extras': {},
-                   'cardinal': (analysis['scene'].get('coordinate_system') or {}).get('cardinal_directions') or {}}
-        observer = collector(compact)
-        context.frame_extras = collect_frame_extras
+    from .spatial_facts import collect_frame_extras, collector, pose_key
+    from .unified_spatial_facts import SpatialFactStore
+    compact = {'entities': analysis['entities'], 'states': {}, 'extras': {},
+               'facts': SpatialFactStore(),
+               'cardinal': (analysis['scene'].get('coordinate_system') or {}).get('cardinal_directions') or {}}
+    if spatial is None:
+        # SPATIAL_TEXT is serialized through the same fact scope as PROMPT, so both branches
+        # reuse identical measurements for the relations they share.
+        from .unified_spatial_facts import facts_scope
+        with facts_scope(compact['facts']):
+            spatial = spatial_text(analysis, report_object_occlusion, full_spatial_context)
+    observer = collector(compact)
+    context.frame_extras = collect_frame_extras
     try:
-        composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=True, state_observer=observer)
+        if performance is None:
+            composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=True, state_observer=observer)
+        else:
+            with performance.measure('RENDERED_DESCRIPTIONS'):
+                composition, description = descriptions(analysis, context, report_object_occlusion, full_spatial_context, strict_visibility, compact_camera=True, state_observer=observer)
     finally:
         context.frame_extras = None
+    # A cached pose can serve multiple frame times. Retain the membership separately
+    # from the compact measurements so a sampled frame is not mistaken for an interval.
+    for frame in analysis['frames']:
+        compact['facts'].bind(frame['frame_index'], pose_key(frame))
     motion = json.dumps(analysis.get("character_motion", []), ensure_ascii=False, separators=(",", ":"))
     motion_section = f"[RENDERED CHARACTER MOTION JSON]\n\n{motion}\n\n[/RENDERED CHARACTER MOTION JSON]\n\n" if analysis.get("character_motion") else ""
     prefix = (f"{prompt}\n\n[RENDERED EDIT JSON]\n\n{document}\n\n[/RENDERED EDIT JSON]\n\n"
@@ -162,12 +181,17 @@ def finish_compiler_input(prepared, analysis, peripheral_vision=False,
                           peripheral_left=None, peripheral_right=None, peripheral_data=None):
     with prepared["lock"]:
         peripheral = ("[PERIPHERAL SPATIAL CONTEXT]\n\n" + json.dumps(
-            peripheral_data if peripheral_data is not None else peripheral_context(analysis, prepared["context"], peripheral_horizontal, peripheral_vertical,
-                               peripheral_left, peripheral_right), ensure_ascii=False, separators=(",", ":"))
+            peripheral_data if peripheral_data is not None else peripheral_context(
+                               analysis, prepared["context"], peripheral_horizontal, peripheral_vertical,
+                               peripheral_left, peripheral_right,
+                               store=prepared.get('compact', {}).get('facts')), ensure_ascii=False,
+            separators=(",", ":"))
             + "\n\n[/PERIPHERAL SPATIAL CONTEXT]\n\n") if peripheral_vision else ""
         if not peripheral_vision and analysis['scene'].get('characters'):
-            visibility = peripheral_data if peripheral_data is not None else peripheral_context(analysis, prepared['context'], 0, 0, 0, 0,
-                                            character_only=True, peripheral_enabled=False)
+            visibility = peripheral_data if peripheral_data is not None else peripheral_context(
+                                            analysis, prepared['context'], 0, 0, 0, 0,
+                                            character_only=True, peripheral_enabled=False,
+                                            store=prepared.get('compact', {}).get('facts'))
             visibility = {'schema': 'spatialdirector.character_visibility/1',
                           'peripheral_enabled': False, 'characters': visibility['characters'],
                           'shots': [{'shot_id': shot['shot_id'], 'start_s': shot['start_s'], 'end_s': shot['end_s'],

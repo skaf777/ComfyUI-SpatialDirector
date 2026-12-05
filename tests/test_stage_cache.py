@@ -29,7 +29,7 @@ class StageCacheTests(unittest.TestCase):
 
     def test_change_angles_only_recalculates_peripheral_and_debug(self):
         with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render, \
-             patch.object(nodes, 'spatial_text', wraps=nodes.spatial_text) as spatial, \
+             patch.object(compiler, 'spatial_text', wraps=compiler.spatial_text) as spatial, \
              patch.object(nodes, 'prepare_compiler_input', wraps=nodes.prepare_compiler_input) as prepare, \
              patch.object(compiler, 'peripheral_context', wraps=compiler.peripheral_context) as peripheral, \
              patch.object(RenderContext, 'composition_state', side_effect=AssertionError('composition recomputed')):
@@ -48,6 +48,50 @@ class StageCacheTests(unittest.TestCase):
             return value.split('[PERIPHERAL SPATIAL CONTEXT]\n\n', 1)[0] + value.split('[/PERIPHERAL SPATIAL CONTEXT]\n\n', 1)[1]
         self.assertEqual(without_peripheral(first.args[5]), without_peripheral(second.args[5]))
         self.assertNotEqual(first.args[6], second.args[6])
+
+    def test_spatial_text_is_built_inside_the_prepared_fact_scope(self):
+        from spatial_director.camera import read_camera
+        from spatial_director.projection import analyze_scene, read_scene
+        from spatial_director.spatial_facts import serialize
+        from spatial_director.unified_spatial_facts import SpatialFactStore, _ACTIVE_STORE
+        camera, prompt = read_camera(self.story)
+        analysis = analyze_scene(read_scene(self.scene_json), camera, .25)
+        captured = {}
+        original = compiler.spatial_text
+
+        def wrapped(analysis_arg, *args, **kwargs):
+            captured['store'] = _ACTIVE_STORE.get()
+            return original(analysis_arg, *args, **kwargs)
+
+        with patch.object(compiler, 'spatial_text', side_effect=wrapped):
+            prepared = compiler.prepare_compiler_input(prompt, analysis, spatial=None,
+                                                       report_object_occlusion=False)
+        store = prepared['compact']['facts']
+        self.assertIsInstance(store, SpatialFactStore)
+        self.assertIs(captured['store'], store)
+        self.assertTrue(prepared['spatial'].startswith('SPATIAL COMPOSITION'))
+
+        # COMPILER_INPUT carries the same string, not a second formation of SPATIAL_TEXT.
+        full = compiler.finish_compiler_input(prepared, analysis, True, 30, 20)
+        block = full.split('[SPATIAL_TEXT]\n\n', 1)[1].split('[/SPATIAL_TEXT]', 1)[0].strip()
+        self.assertEqual(block, prepared['spatial'])
+
+        # PROMPT is serialized through the same store and reuses entries already resolved in it.
+        data = compiler.compact_peripheral_data(prepared, analysis, True, 30, 20, None, None)
+        calls = []
+        original_resolve = SpatialFactStore.resolve
+
+        def counting(instance, key, factory):
+            hit = key in instance.memo
+            result = original_resolve(instance, key, factory)
+            calls.append((instance, hit))
+            return result
+
+        with patch.object(SpatialFactStore, 'resolve', counting):
+            serialize(prompt, analysis, prepared['compact'], data, True, True)
+        self.assertTrue(calls)
+        self.assertTrue(all(instance is store for instance, _ in calls))
+        self.assertTrue(any(hit for _, hit in calls))
 
     def test_stage_invalidation_on_context_options(self):
         with patch.object(nodes, 'prepare_compiler_input', wraps=nodes.prepare_compiler_input) as prepare, \

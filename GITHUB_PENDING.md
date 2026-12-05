@@ -2,11 +2,17 @@
 
 Status: **PENDING — not published**
 
+> **Current tree (2026-12-05):** the working tree now contains the V4.1 serializer, the Unified
+> Spatial Facts stage, and the CUDA/ray acceleration modules. The authoritative handoff is
+> **`PUBLISH_UNIFIED_FACTS.md`**. The file lists and test counts below describe the earlier V4.1
+> baseline and are incomplete; `git status --short` is authoritative.
+
 This marker records the SpatialDirector V4/V4.1 work and the `PERSPECTIVE` slider so it is not
 lost between agent sessions. Do not push or open a pull request until the maintainer explicitly
 asks for it.
 
-Detailed handoff for the next agent: **`PUBLISH_V4_1.md`**.
+Historical V4.1 handoff: **`PUBLISH_V4_1.md`**.
+Current handoff: **`PUBLISH_UNIFIED_FACTS.md`**.
 
 ## What must be published together
 

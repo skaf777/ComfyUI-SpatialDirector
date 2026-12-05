@@ -5,12 +5,13 @@ import math
 import threading
 import numpy as np
 
-from .projection import pose_from_frame, _to_camera, _view_angle, project_entity
-from .render import (WIDTH, HEIGHT, Mesh, _background, _render_buffers, build_mesh,
+from .projection import pose_from_frame, _band, _view_angle, project_entity
+from .render import (WIDTH, HEIGHT, Mesh, _background, _render_id_depth_buffers, build_mesh,
                      uses_visual_proxy, visual_proxy_masks)
 from .scene_projection import _visibility, _registered
 from .projection import _entity
 from .screen_geometry import opening, body_coverage, rays
+from .unified_spatial_facts import frame_depth_measurements, screen_region, surface_depth_pairs
 
 
 def _meshes(entities):
@@ -33,7 +34,7 @@ def _meshes(entities):
 
 
 def _id_buffer(pose, mesh, background):
-    return _render_buffers(pose, mesh, WIDTH, HEIGHT, background)[2]
+    return _render_id_depth_buffers(pose, mesh, WIDTH, HEIGHT, background)[0]
 
 
 class IsolatedMaskCache:
@@ -86,22 +87,20 @@ def _coverage(mask):
 
 
 def _region(bounds):
-    x = (bounds[0] + bounds[2]) / 2
-    return 'left' if x < 1 / 3 else 'right' if x > 2 / 3 else 'centre'
-
-
-def _band(depth):
-    return 'foreground' if depth < 2.5 else 'background' if depth > 6 else 'midground'
+    """Frame-third region, measured by the shared screen-region fact."""
+    return screen_region(bounds).value
 
 
 def _frame_state(frame, entities, physical, full, pieces, background, aspect, buffers=None,
-                 isolated_cache=None, report_object_occlusion=True, peripheral_status=None):
+                 isolated_cache=None, report_object_occlusion=True, peripheral_status=None, depth_facts=None):
     pose = pose_from_frame(frame)
     pose_key = (frame['position'], frame['target'], frame['fov_y_deg'])
     if buffers is None:
-        _, depth_buffer, ids, _ = _render_buffers(pose, full, WIDTH, HEIGHT, background)
+        ids, depth_buffer = _render_id_depth_buffers(pose, full, WIDTH, HEIGHT, background)
     else:
         ids, depth_buffer = buffers
+    if depth_facts is None:
+        depth_facts = frame_depth_measurements(pose, physical, (ids, depth_buffer), f'frame {frame["frame_index"]}')
     direction = rays(pose) if any(e.is_character or e.kind in ('placeholder', 'opening') for e in entities) else None
     state = {}
     for index, entity in enumerate(physical):
@@ -130,7 +129,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
             bounds_mask = proxy_visible if visible_count else isolated
             bounds = (_screen_bounds(bounds_mask) if bounds_mask.any() else
                       [round(max(0., min(1., x)), 3) for x in projection['bbox']])
-            depth = _to_camera(pose, entity.center)[2]
+            depth = depth_facts[entity.key].value['centre_m']
             info = {'status': status, 'raster_visible': bool(count), 'camera_visible': bool(visible_count),
                     'visibility_basis': 'approximate bounds proxy depth-tested against physical geometry',
                     'bounds': bounds, 'bounds_type': 'approximate-visible' if visible_count else 'approximate-projected',
@@ -155,7 +154,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
                 lambda: _id_buffer(pose, pieces[index], background) == index + 1)
         else:
             if entity.is_character:
-                _, isolated_depth, isolated_ids, _ = _render_buffers(pose, pieces[index], WIDTH, HEIGHT, background)
+                isolated_ids, isolated_depth = _render_id_depth_buffers(pose, pieces[index], WIDTH, HEIGHT, background)
                 isolated = isolated_ids == index + 1
             else:
                 isolated = _id_buffer(pose, pieces[index], background) == index + 1
@@ -184,7 +183,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         else:
             bounds = [round(max(0., min(1., x)), 3) for x in projection['bbox']]
             bounds_type = 'approximate-projected'
-        depth = _to_camera(pose, entity.center)[2]
+        depth = depth_facts[entity.key].value['centre_m']
         info.update(bounds=bounds, bounds_type=bounds_type,
                     region=_region(bounds), depth_m=depth, band=_band(depth))
         if count:
@@ -218,7 +217,7 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
 
 def _signature(value):
     # Categories change immediately; movement changes are quantized to avoid per-frame repetition.
-    return (value.get('status'), value.get('region'), value.get('band'),
+    return (value.get('status'), value.get('region'), value.get('band'), tuple(value.get('surface_depth_zones', ())),
             value.get('reference_visibility'), tuple(value.get('occluders', ())),
             value.get('occluded_by_floor', False),
             tuple(round(x * 10) for x in value.get('bounds', ())),
@@ -252,7 +251,12 @@ def _format_state(entity, state):
         label += '; visibility=' + state['visibility_basis']
     if 'bounds' in state:
         label += (f'; screen={state["region"]} {state.get("bounds_type", "projected")}-bbox={state["bounds"]}; '
-                  f'camera-depth={state["depth_m"]:.2f}m ({state["band"]})')
+                  f'camera-depth={state["depth_m"]:.2f}m (geometric centre; centre band {state["band"]})')
+    measurement = state.get('surface_depth_measurement')
+    if measurement and measurement['visible_surface']:
+        surface = measurement['visible_surface']
+        label += (f'; raster-visible camera-Z={surface["near_m"]:.2f}–{surface["far_m"]:.2f}m '
+                  f'(median {surface["median_m"]:.2f}m; zones {", ".join(state["surface_depth_zones"])})')
     if entity.is_character:
         yaw = state['world_facing']
         label += f'; world-facing={yaw:.1f}deg'
@@ -320,19 +324,28 @@ def _state_in_view(entity, state, report_object_occlusion, strict_visibility=Fal
     return 'bounds' in state
 
 
+def _depth_comparison_text(fact):
+    value = fact.value
+    parts = [f'{_quoted(a)} nearer than {_quoted(b)}' for a, b in value['nearer_farther']]
+    parts.extend(f'{_quoted(a)} and {_quoted(b)} depth ranges overlap' for a, b in value['overlapping_ranges'])
+    if value['unconfirmed']:
+        parts.append('no raster-confirmed surface depth: ' + ', '.join(_quoted(key) for key in value['unconfirmed']))
+    return '; '.join(parts) if parts else 'unknown'
+
+
 def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False):
     entities = analysis['entities']
     if report_object_occlusion:
         method = ('Method: physical visibility uses the 640x360 previs mesh, back-face culling and depth buffer; '
                   'pixel counts compare the complete scene against each object rendered alone. '
-                  'Depth order uses camera-space centres, with equal depths ordered by ID, not semantic room labels. '
+                  'Surface depth comparisons use disjoint ID-confirmed camera-Z ranges; overlapping ranges have no total order. '
                   'Landmark visibility is sampled and does not represent a physical surface. '
                   'Values and changes are sampled at rendered frame times.')
     else:
         method = ('Method: object occlusion statistics are suppressed. Screen bounds use the scene ID buffer, '
                   'or the isolated render when no pixels are visible; unresolved projections are approximate. Character visibility '
-                  'uses the 640x360 previs mesh, back-face culling and depth buffer. Depth order uses '
-                  'camera-space centres, with equal depths ordered by ID, not semantic room labels. '
+                  'uses the 640x360 previs mesh, back-face culling and depth buffer. Surface depth comparisons use '
+                  'disjoint ID-confirmed camera-Z ranges; overlapping ranges have no total order. '
                   'Values and changes are sampled at rendered frame times.')
     if strict_visibility:
         method += ' Strict visibility uses scene ID-buffer pixels for physical surfaces and approximate bounds proxies depth-tested against physical geometry for OPEN and CUSTOM objects.'
@@ -382,7 +395,7 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
             timeline.append(cache[key])
         initial = timeline[0]
         by_key = {entity.key: entity for entity in entities}
-        groups = {'CHARACTERS': [], 'FOREGROUND': [], 'MIDGROUND': [], 'BACKGROUND': [],
+        groups = {'CHARACTERS': [], 'FOREGROUND': [], 'MIDGROUND': [], 'BACKGROUND': [], 'UNCONFIRMED SURFACE DEPTH': [],
                   'SPATIAL LANDMARKS': [], 'NOT VISIBLE': []}
         for entity in entities:
             state = initial[entity.key]
@@ -396,7 +409,12 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                         continue
                     group = 'NOT VISIBLE'
                 else:
-                    group = state['band'].upper()
+                    zones = state.get('surface_depth_zones') or ()
+                    if zones:
+                        for zone in zones:
+                            groups[zone.upper()].append('- ' + _format_state(entity, state))
+                        continue
+                    group = 'UNCONFIRMED SURFACE DEPTH'
             display_state = state
             if strict_visibility and group == 'NOT VISIBLE' and 'bounds' in state and not report_object_occlusion:
                 display_state = {**state, 'status': 'not_visible'}
@@ -404,18 +422,17 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
         for group, items in groups.items():
             lines.append(group + ':')
             lines.extend(items or ['- none'])
-        ordered = sorted(((value['depth_m'], key) for key, value in initial.items()
-                          if _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)
-                          and 'depth_m' in value))
-        lines.append('DEPTH ORDER (nearest to farthest, centre depth): ' +
-                     (' -> '.join(_quoted(key) for _, key in ordered) if ordered else 'unknown'))
+        visible_keys = [key for key, value in initial.items() if 'bounds' in value and
+                        _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)]
+        depth_fact = surface_depth_pairs(initial, visible_keys, f'frame {frames[0]["frame_index"]}')
+        lines.append('DEPTH ORDER (visible surface camera-Z ranges): ' + _depth_comparison_text(depth_fact))
         lines.append('COMPOSITION CHANGES:')
         changes = []
         previous = {key: _signature(value) for key, value in initial.items()}
         emitted = dict(initial)
         previous_view = {entity.key: _state_in_view(entity, initial[entity.key], report_object_occlusion, strict_visibility)
                          for entity in entities}
-        last_order = tuple(key for _, key in ordered)
+        last_order = depth_fact.value
         for frame, states in zip(frames[1:], timeline[1:]):
             for entity in entities:
                 key = entity.key
@@ -445,14 +462,13 @@ def _rendered_shot_composition_steps(analysis, report_object_occlusion=True, ful
                     emitted[key] = value
                 previous[key] = signature
                 previous_view[key] = in_view
-            order = tuple(key for _, key in sorted(
-                (value['depth_m'], key) for key, value in states.items()
-                if 'depth_m' in value
-                and _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)))
-            if order != last_order:
+            visible_keys = [key for key, value in states.items() if 'bounds' in value and
+                            _state_in_view(by_key[key], value, report_object_occlusion, strict_visibility)]
+            depth_fact = surface_depth_pairs(states, visible_keys, f'frame {frame["frame_index"]}')
+            if depth_fact.value != last_order:
                 changes.append(f'- {_time(frame["time_s"])} frame={frame["frame_index"]}: '+
-                               'centre depth order: ' + (' -> '.join(_quoted(key) for key in order) if order else 'unknown'))
-                last_order = order
+                               'visible surface depth comparisons: ' + _depth_comparison_text(depth_fact))
+                last_order = depth_fact.value
         lines.extend(changes or ['- none at rendered frame times'])
     return '\n'.join(lines)
 

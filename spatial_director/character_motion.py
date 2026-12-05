@@ -725,6 +725,13 @@ class CharacterMotion:
     # --- per-frame state ---------------------------------------------------------------------------------------------
 
     def entities_at(self, time_s):
+        from .ray_engine import active_ray_session
+        session = active_ray_session()
+        if session is not None and session.mode != 'legacy':
+            return session.motion_entities(self, time_s)
+        return self.entities_at_uncached(time_s)
+
+    def entities_at_uncached(self, time_s):
         return [self.timelines[e.key].entity_at(time_s) if e.key in self.timelines else e
                 for e in self.entities]
 

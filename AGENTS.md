@@ -3,9 +3,11 @@
 Project-specific notes for agents working on `ComfyUI-SpatialDirector`. Read this together with
 the ComfyUI root `AGENTS.md`; the root file outranks this one.
 
-Publication status: **pending — not pushed**. The pending tree contains V4/V4.1 and the
-`PERSPECTIVE` slider. See `GITHUB_PENDING.md` before committing or publishing. The exact file
-list, test commands, commit message and push checklist are in `PUBLISH_V4_1.md`.
+Publication status: **pending — not pushed**. The pending tree contains V4/V4.1, the
+`PERSPECTIVE` slider, the Unified Spatial Facts stage and the CUDA/ray acceleration modules.
+See `GITHUB_PENDING.md` before committing or publishing. The exact file list, test commands,
+commit message and push checklist for the current tree are in `PUBLISH_UNIFIED_FACTS.md`;
+`PUBLISH_V4_1.md` is the earlier V4.1 baseline.
 
 ## Current state
 
@@ -252,5 +254,37 @@ Do not disable or weaken the sync gate as part of serialization work.
 - Same-side camera and subject do not put the furniture between them.
 - Wall descriptors with declared cardinal directions and picture binding.
 - Overlapping screen ranges are not declared occlusion.
-- Character rotation changes anatomical relations but not the physical footprint.
+- Character rotation changes anatomical relations but not the standing position or centre
+  distance; an oriented non-square footprint can still change its boundary distance.
 - Rotated worktop projection and inverse depth-buffer sampling.
+
+### Unified spatial fact store (this stage)
+
+- `SpatialFactStore` now also memoizes world, architecture, staging, camera, screen and peripheral
+  measurements under explicit keys. `facts_scope(store)` routes every unified measurement through
+  one store for the duration of `serialize()` and of `peripheral_context()`; outside a scope the
+  same functions measure directly, so tests and callers without a store are unchanged.
+- `SpatialFact` carries an optional `uncertainty` field. Sampled visibility, sampled peripheral
+  bodies, raster wall bounds, projected axes, screen intervals and proxy visibility state their
+  evidence limits instead of presenting sampled or proxy values as exact.
+- `analyze_frame()` now classifies `behind` and `near_clip` with `bounding_depth()`. `SCENE
+  PROJECTION JSON`, `RENDERED SHOT COMPOSITION` and `SPATIAL_TEXT` read that same classification.
+- `SPATIAL_TEXT` may now be edited (explicit exception). It states the near-clip/camera-plane
+  distinction, but keeps its existing per-frame report format.
+- `rendered_composition` and `peripheral_context` use the shared screen-region, frame-edge, depth
+  band and virtual-frustum helpers instead of local copies. `shot_description` reads character
+  bounds and depth from the shared frame state instead of re-scanning the ID mask.
+- `tests/test_unified_invariance.py` checks joint scene/camera rotation and translation, arbitrary
+  body directions, and every toggle combination preserves `CAMERA_JSON` and `PREVIS_FRAMES`.
+- The Render node no longer calls `spatial_text()` itself. It calls
+  `prepare_compiler_input(..., spatial=None)`, which builds `SPATIAL_TEXT` inside the compact
+  `facts_scope`; the `SPATIAL_TEXT` output and the `[SPATIAL_TEXT]` block of `COMPILER_INPUT` are
+  the same string from one formation.
+- `tests/test_stage_cache.py` verifies that `spatial_text()` runs with the prepared
+  `SpatialFactStore` active, that `COMPILER_INPUT` embeds the same text, and that V4 serialization
+  reuses entries already resolved in that store.
+- Full suite on the final tree: 460 tests, the same five external LAB-03 fixture failures as the
+  baseline (`14 objects / 5 walls` and `no_placement` in the external packet), no new failures.
+- Still incomplete: the projected worktop axis has a sampled deviation check, not a proven global
+  error bound; some raster facts keep the honest `sampled pose; frame membership stored separately`
+  scope instead of a single frame index.

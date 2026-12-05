@@ -1,6 +1,7 @@
 import json
 import re
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
@@ -32,6 +33,56 @@ def tables(doc, cam):
     return camera_doc([shot('s', 0, .125, [keyframe(0, (0, 1.5, 0), (0, 1, 4), 60)])], .125)
 
 class SemanticCompilerInputTests(unittest.TestCase):
+    def test_both_outputs_share_sampled_surface_depth(self):
+        doc = scene(objects=[box('table', 'Table', (0, 0, 4), (2, 1, 1))],
+                    characters=[character('a', 'Alice', (0, 0, 2))])
+        analysis, prepared, data, text = build(doc, tables(doc, None))
+        compact = prepared['compact']
+        frame = analysis['shots'][0]['frames'][0]
+        facts = compact['facts'].for_frame(frame['frame_index'])
+        self.assertIn(frame['frame_index'], compact['facts'].frames)
+        self.assertTrue(any(fact.source == 'raster_confirmed' for fact in facts['depth'].values()))
+        self.assertIn('visible surface camera-space depth', text)
+        full = finish_compiler_input(prepared, analysis, True, 20, 21, peripheral_data=data)
+        self.assertIn('raster-visible camera-Z=', full)
+
+    def test_world_and_staging_reuse_shared_architecture_facts(self):
+        doc = scene(objects=[box('table', 'Table', (0, 0, 4), (3, 1, 1))],
+                    walls=[box('wall', 'Wall', (0, 0, 6), (6, 3, .15)),
+                           box('wall2', 'Back wall', (0, 0, -2), (6, 3, .15))],
+                    characters=[character('a', 'Alice', (0, 0, 2))])
+        analysis, prepared, data, text = build(doc, tables(doc, None))
+        memo = prepared['compact']['facts'].memo
+        self.assertTrue(any(key[0] == 'wall_descriptors' for key in memo))
+        self.assertTrue(any(key[0] == 'architecture_relations' for key in memo))
+        self.assertTrue(any(key[0] == 'footprint_position' for key in memo))
+        frame = analysis['shots'][0]['frames'][0]
+        self.assertIn(frame['frame_index'], prepared['compact']['facts'].frames)
+
+    def test_full_compiler_input_preserves_centre_relation_values(self):
+        doc = scene(objects=[box('table', 'Table', (0, 0, 4), (3, 1, 1)),
+                             box('item', 'Item', (1, 1, 4), (.3, .3, .3))],
+                    characters=[character('a', 'Alice', (-.5, 0, 3), orientation_deg=37),
+                                character('b', 'Bob', (7, 0, 4), orientation_deg=180)])
+        cam = tables(doc, None)
+        analysis, prepared, data, _ = build(doc, cam)
+        current = finish_compiler_input(prepared, analysis, True, 20, 21, peripheral_data=data)
+
+        def original_centre_measurement(person, target, time_scope='sampled state'):
+            dx = target.center[0] - person.center[0]
+            dz = target.center[2] - person.center[2]
+            import math
+            return SimpleNamespace(value={'forward_m': dx * person.forward[0] + dz * person.forward[2],
+                                          'left_m': dx * person.right[0] + dz * person.right[2],
+                                          'distance_m': math.hypot(dx, dz)})
+
+        with patch('spatial_director.composition.anatomical_offset', original_centre_measurement), \
+             patch('spatial_director.unified_spatial_facts.anatomical_offset', original_centre_measurement):
+            previous_analysis, previous, previous_data, _ = build(doc, cam)
+            original = finish_compiler_input(previous, previous_analysis, True, 20, 21,
+                                             peripheral_data=previous_data)
+        self.assertEqual(current, original)
+
     def test_five_blocks_no_technical_ids_and_smaller_than_full_input(self):
         doc = scene(objects=[box('table', 'Table', (0, 0, 4), (2, 1, 1))],
                     characters=[character('a', 'Alice', (0, 0, 2))])
@@ -83,8 +134,8 @@ class SemanticCompilerInputTests(unittest.TestCase):
         self.assertIn('screen-left', axes[0])
         self.assertIn('screen-right', axes[1])
         self.assertEqual(text.count('world +X appears screen-left'), 0)
-        self.assertIn('world +X is screen-left', axes[0])
-        self.assertIn('world +X is screen-right', axes[1])
+        self.assertIn('world +X has a screen-left camera-basis component', axes[0])
+        self.assertIn('world +X has a screen-right camera-basis component', axes[1])
 
     def test_rotated_furniture_uses_local_long_side(self):
         table = box('table', 'Table', (0, 0, 4), (3.2, 1, 1.5), orientation_deg=90)
@@ -98,7 +149,7 @@ class SemanticCompilerInputTests(unittest.TestCase):
         self.assertIn('long axis along south–north', text)
         self.assertIn('Station: long side of Table toward east', text)
         self.assertIn('base point to the long edge 0.27 m', text)
-        self.assertIn('Body: north, facing along the Table toward the south end', text)
+        self.assertIn('Body: north, facing along the Table toward the north end', text)
 
     def test_characters_on_same_and_opposite_long_sides(self):
         doc = scene(objects=[box('table', 'Table', (0, 0, 4), (3.2, 1, 1.5))],
@@ -228,8 +279,8 @@ class SemanticCompilerInputTests(unittest.TestCase):
                              box('terminal', 'Terminal', (.2, 1, 4), (.6, .3, .3))])
         cam = camera_doc([shot('front', 0, .125, [keyframe(0, (0, 1.5, 0), (0, 1, 4), 50)])], .125)
         _, _, _, text = build(doc, cam)
-        self.assertIn('intervals inside a group overlap', text)
-        self.assertIn('no left-right order inside this group', text)
+        self.assertIn('overlap connections do not imply every pair overlaps', text)
+        self.assertIn('no total left-right order inside this group', text)
         self.assertNotIn('Screen order left to right', text)
 
     def test_unapplied_storyboard_sync_keeps_blocking_map_state(self):
@@ -302,7 +353,7 @@ class SemanticCompilerInputTests(unittest.TestCase):
         doc['coordinate_system']['cardinal_directions'] = {'positive_x': 'east', 'positive_z': 'north'}
         cam = camera_doc([shot('s', 0, .125, [keyframe(0, (0, 1.6, 0), (0, 1.4, 1), 50)])], .125)
         _, _, _, text = build(doc, cam)
-        self.assertIn('North-facing long wall segment (Wall', text)
+        self.assertIn('North–south normal-axis long wall segment (Wall', text)
         self.assertIn('Picture 7', text)
         self.assertIn('are parallel', text)
         self.assertIn('are perpendicular', text)

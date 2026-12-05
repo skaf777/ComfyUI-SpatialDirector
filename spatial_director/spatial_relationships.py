@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from .projection import _ray_box, project_point
+from .projection import _ray_box, _screen, _to_camera, NEAR_CLIP
 
 PARALLEL_LIMIT_DEG = 10.0
 PERPENDICULAR_LIMIT_DEG = 80.0
@@ -77,18 +77,25 @@ def body_surface_relation(character, target):
     }
 
 
-def furniture_axes(entity):
-    """Long and short horizontal axes from the local extents, not from a world axis."""
+def footprint_axes(entity):
+    """Long and short axes of any non-degenerate oriented footprint."""
     axis_x, axis_z = _axes(entity)
     if axis_x is None or axis_z is None:
         return None
-    if min(entity.half[0], entity.half[2]) < .05:
+    if min(entity.half[0], entity.half[2]) <= 0:
         return None
     if entity.half[0] >= entity.half[2]:
         return {'long_axis': axis_x, 'short_axis': axis_z,
                 'half_length': float(entity.half[0]), 'half_width': float(entity.half[2])}
     return {'long_axis': axis_z, 'short_axis': axis_x,
             'half_length': float(entity.half[2]), 'half_width': float(entity.half[0])}
+
+
+def furniture_axes(entity):
+    """Furniture axes, excluding very thin boxes from furniture-specific reporting."""
+    if min(entity.half[0], entity.half[2]) < .05:
+        return None
+    return footprint_axes(entity)
 
 
 def axis_angle(first, second):
@@ -111,7 +118,7 @@ def axis_relation(first, second):
 
 
 def local_station(point, furniture):
-    axes = furniture_axes(furniture)
+    axes = footprint_axes(furniture)
     if axes is None:
         return None
     offset = xz(point) - xz(furniture.center)
@@ -121,7 +128,7 @@ def local_station(point, furniture):
 
 def footprint_side(point, furniture):
     """Position of a point in the oriented footprint: long side, short end or corner."""
-    axes = furniture_axes(furniture)
+    axes = footprint_axes(furniture)
     station = local_station(point, furniture)
     if axes is None or station is None:
         return None
@@ -144,9 +151,9 @@ def same_long_side(first, second, furniture):
     return first_side == second_side and first_side.startswith('long_side_')
 
 
-def segment_crosses_footprint(start, end, furniture):
+def segment_crosses_footprint(start, end, furniture, interior=False):
     """Slab intersection of the horizontal line with the furniture footprint."""
-    axes = furniture_axes(furniture)
+    axes = footprint_axes(furniture)
     if axes is None:
         return False
     origin = xz(start) - xz(furniture.center)
@@ -169,7 +176,12 @@ def segment_crosses_footprint(start, end, furniture):
         exit_ = min(exit_, max(first, second))
         if enter > exit_:
             return False
-    return enter < exit_
+    if enter >= exit_:
+        return False
+    if interior:
+        midpoint = origin + ((enter + exit_) / 2) * direction
+        return all(abs(midpoint[index]) < half - EPSILON for index, half in enumerate(extents))
+    return True
 
 
 def _rectangle_corners_xz(entity):
@@ -273,7 +285,7 @@ def clip_segment_to_frame(first, second):
 
 
 def project_worktop_axis(pose, entity, aspect):
-    """Projected long axis of the top surface; None when an end is not projectable."""
+    """Near-plane-clipped top axis as an adaptively sampled distorted screen polyline."""
     axes = furniture_axes(entity)
     if axes is None:
         return None
@@ -281,14 +293,43 @@ def project_worktop_axis(pose, entity, aspect):
     centre[1] += entity.half[1]
     axis = np.array([axes['long_axis'][0], 0.0, axes['long_axis'][1]])
     offset = axis * axes['half_length']
-    first = project_point(pose, tuple(centre - offset), aspect)
-    second = project_point(pose, tuple(centre + offset), aspect)
-    if first is None or second is None:
+    first_view = np.array(_to_camera(pose, tuple(centre - offset)), dtype=float)
+    second_view = np.array(_to_camera(pose, tuple(centre + offset)), dtype=float)
+    near_plane_clipped = first_view[2] <= NEAR_CLIP or second_view[2] <= NEAR_CLIP
+    if first_view[2] <= NEAR_CLIP and second_view[2] <= NEAR_CLIP:
         return None
-    near, far = sorted((first, second), key=lambda point: point[2])
+    if first_view[2] <= NEAR_CLIP:
+        first_view += (second_view - first_view) * ((NEAR_CLIP - first_view[2]) / (second_view[2] - first_view[2]))
+    elif second_view[2] <= NEAR_CLIP:
+        second_view += (first_view - second_view) * ((NEAR_CLIP - second_view[2]) / (first_view[2] - second_view[2]))
+    def screen(view):
+        x, y = _screen(pose, view, aspect)
+        return (x, y, float(view[2]))
+    def deviation(point, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length = math.hypot(dx, dy)
+        return math.hypot(point[0] - a[0], point[1] - a[1]) if length < EPSILON else abs(dx * (a[1] - point[1]) - (a[0] - point[0]) * dy) / length
+    def sample(a, b, pa, pb, level):
+        q1, mid, q3 = (a * .75 + b * .25, (a + b) * .5, a * .25 + b * .75)
+        p1, pm, p3 = screen(q1), screen(mid), screen(q3)
+        error = max(deviation(p, pa, pb) for p in (p1, pm, p3))
+        if error <= .00025:
+            return [pa, pb], True
+        if level >= 16:
+            return [pa, pb], False
+        left, left_ok = sample(a, mid, pa, pm, level + 1)
+        right, right_ok = sample(mid, b, pm, pb, level + 1)
+        return left[:-1] + right, left_ok and right_ok
+    first, second = screen(first_view), screen(second_view)
+    points, converged = (sample(first_view, second_view, first, second, 0) if pose.distortion
+                         else ([first, second], True))
+    if first[2] > second[2]:
+        points.reverse()
+    near, far = points[0], points[-1]
     return {'first': first, 'second': second, 'near': near, 'far': far,
             'screen_dx': far[0] - near[0], 'screen_dy': far[1] - near[1],
-            'depth_delta_m': far[2] - near[2]}
+            'depth_delta_m': far[2] - near[2], 'polyline': points,
+            'near_plane_clipped': near_plane_clipped, 'sampling_converged': converged}
 
 
 def screen_axis_direction(dx, dy):
@@ -367,7 +408,7 @@ def visible_surface_depth(ids, depth_buffer, entity_index):
     mask = ((ids == entity_index + 1) & np.isfinite(depth_buffer) & (depth_buffer > 0))
     if not mask.any():
         return None
-    z = 1.0 / depth_buffer[mask]
+    z = 1.0 / depth_buffer[mask].astype(np.float64)
     return {'near_m': float(z.min()), 'median_m': float(np.median(z)), 'far_m': float(z.max())}
 
 
@@ -393,6 +434,6 @@ def surface_samples_around(ids, depth_buffer, bounds, exclude_index, pad_x=.35, 
         count = int(mask.sum())
         if not count:
             continue
-        z = 1.0 / region_depth[mask]
+        z = 1.0 / region_depth[mask].astype(np.float64)
         result[int(value) - 1] = [float(z.min()), float(z.max()), count]
     return result

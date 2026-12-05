@@ -5,9 +5,9 @@ from collections import OrderedDict
 import numpy as np
 
 from .orientation import orientation_lines
-from .projection import pose_from_frame, _to_camera, project_entity, _corners
-from .render import (WIDTH, HEIGHT, Mesh, _append_box, _render_buffers)
-from .rendered_composition import _quoted, _region, _screen_bounds, _time
+from .projection import pose_from_frame, project_entity
+from .render import (WIDTH, HEIGHT, Mesh, _append_box, _render_id_depth_buffers)
+from .rendered_composition import _quoted, _time
 
 
 def _landmark_mesh(entity):
@@ -21,8 +21,7 @@ def _landmark_mesh(entity):
 
 
 def _buffers(pose, mesh, background, floor=True):
-    _, depth, ids, _ = _render_buffers(pose, mesh, WIDTH, HEIGHT, background, floor=floor)
-    return ids, depth
+    return _render_id_depth_buffers(pose, mesh, WIDTH, HEIGHT, background, floor=floor)
 
 
 def _label(entity):
@@ -50,18 +49,19 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
                                    report_object_occlusion=report_object_occlusion)
     values = {}
     for index, entity in enumerate(physical):
+        state = composition[entity.key]
         if entity.is_character:
-            mask = ids == index + 1
-            if not mask.any():
+            # The character bounds, region and depth already come from the shared frame state;
+            # re-reading the ID mask here would be a second extraction of the same raster.
+            if not state.get('raster_visible') or 'bounds' not in state:
                 continue
-            bounds = _screen_bounds(mask)
-            values[entity.key] = {'region': _region(bounds),
+            bounds = state['bounds']
+            values[entity.key] = {'region': state['region'],
                                   'x': (bounds[0] + bounds[2]) / 2,
                                   'bounds': bounds,
-                                  'depth': _to_camera(pose, entity.center)[2],
-                                  'coverage': composition[entity.key]}
+                                  'depth': state['depth_m'],
+                                  'coverage': state}
             continue
-        state = composition[entity.key]
         if strict_visibility and not state.get('camera_visible', state.get('raster_visible', False)):
             continue
         if 'bounds' not in state:
@@ -90,26 +90,9 @@ def _shot_state(frame, entities, physical, mesh, landmarks, background, buffers=
             values[entity.key]['coverage'] = coverage
             for key in coverage['observed']:
                 through.add((key, entity.key))
-    relations = set()
-    characters = [e for e in physical if e.is_character and e.key in values]
-    for entity in entities:
-        if entity.key not in values:
-            continue
-        for character in characters:
-            if character is entity:
-                continue
-            item, person = values[entity.key], values[character.key]
-            depths = [_to_camera(pose, corner)[2] for corner in _corners(entity)]
-            if max(depths) < person['depth'] - 1e-9:
-                relations.add((entity.key, 'in front of', character.key))
-            elif min(depths) > person['depth'] + 1e-9:
-                relations.add((entity.key, 'behind', character.key))
-            else:
-                relations.add((entity.key, 'spans the camera depth of', character.key))
-            xdifference = item['x'] - person['x']
-            if abs(xdifference) > 1e-9:
-                relations.add((entity.key, 'left of' if xdifference < 0 else 'right of', character.key))
-    return values, through, relations
+    # The former third component contained centre-vs-box guesses, but no report
+    # consumed them. Keep the tuple shape for callers without computing those claims.
+    return values, through, set()
 
 
 def _shot_composition_description_steps(analysis, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True):

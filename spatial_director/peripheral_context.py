@@ -2,10 +2,12 @@
 import math
 import numpy as np
 
-from .projection import (CameraPose, NEAR_CLIP, HIT_EPSILON, _to_camera, _box_screen,
-                         _ray_opaque, _sub, _screen as _project_screen, character_samples)
-from .render import WIDTH, HEIGHT, _warp_indices, character_colors, CHARACTER_PALETTE, uses_visual_proxy
+from .projection import CameraPose, _to_camera, _box_screen
+from .render import character_colors, CHARACTER_PALETTE, uses_visual_proxy
 from .scene_projection import _registered, BBOX_CHANGE, DEPTH_CHANGE_M
+from .unified_spatial_facts import (depth_band, frame_edge_sides, intersects_virtual_frustum,
+                                    nearby_wall_candidates, peripheral_character_samples, peripheral_frustum,
+                                    screen_region_axes, virtual_frustum_limits, visible_wall_bounds)
 
 
 def _cardinal(vector, cardinal_directions):
@@ -35,54 +37,27 @@ def _cardinal(vector, cardinal_directions):
     return names[int((math.degrees(math.atan2(east, north)) + 22.5) // 45) % 8]
 
 
-def _wall_bounds(entity, pose, ids, depth, label):
-    ys, xs = np.nonzero((ids == label) & (depth > 0))
-    if not len(xs):
+def _wall_bounds(entity, pose, ids, depth, label, buffer_key=None):
+    fact = visible_wall_bounds(entity, pose, ids, depth, label, buffer_key=buffer_key)
+    if fact is None:
         return None
-    # The renderer nearest-neighbour warps its overscan raster. Reconstruct the exact source rays.
-    iw, ih, sy, sx = _warp_indices(WIDTH, HEIGHT, pose.distortion)
-    # inner_pose uses tan_half scaled by inner_height / output height.
-    x = ((sx[ys, xs] + .5) * 2 / iw - 1) * (iw / ih) * pose.tan_half * ih / HEIGHT
-    y = (1 - (sy[ys, xs] + .5) * 2 / ih) * pose.tan_half * ih / HEIGHT
-    z = 1.0 / depth[ys, xs]
-    world = (np.asarray(pose.position) + z[:, None] * (np.asarray(pose.forward) + x[:, None] * np.asarray(pose.right) + y[:, None] * np.asarray(pose.up)))
-    offset = world - np.asarray(entity.center)
-    horizontal_axis = entity.right if entity.half[0] >= entity.half[2] else entity.forward
-    horizontal = offset @ np.asarray(horizontal_axis)
-    vertical = offset[:, 1]
-    return {'horizontal_m': [round(float(horizontal.min()), 3), round(float(horizontal.max()), 3)],
-            'vertical_m': [round(float(vertical.min()), 3), round(float(vertical.max()), 3)],
-            'origin': 'wall box centre; horizontal along longer local horizontal axis, vertical +Y',
-            'method': 'visible ID-buffer pixels, inverse-depth and calibrated raster rays; bounds may include gaps'}
+    return {**fact.value, 'horizontal_m': [round(value, 3) for value in fact.value['horizontal_m']],
+            'vertical_m': [round(value, 3) for value in fact.value['vertical_m']]}
 
 
 def _sides(box):
-    return [side for side, condition in (('left', box[2] < 0), ('right', box[0] > 1),
-                                          ('top', box[3] < 0), ('bottom', box[1] > 1)) if condition]
+    return list(frame_edge_sides(box))
 
 
 def _screen(box):
-    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-    return {'horizontal': 'left' if x < 1/3 else 'right' if x > 2/3 else 'centre',
-            'vertical': 'top' if y < 1/3 else 'bottom' if y > 2/3 else 'centre'}
+    return screen_region_axes(box).value
 
 
 
 def _nearby_wall(entity, walls):
-    """Return a wall only if a single wall is within 30 cm and spans the object."""
-    matches = []
-    for wall in walls:
-        long_axis, normal = ((wall.right, wall.forward) if wall.half[0] >= wall.half[2]
-                             else (wall.forward, wall.right))
-        length, thickness = max(wall.half[0], wall.half[2]), min(wall.half[0], wall.half[2])
-        delta = [entity.center[i] - wall.center[i] for i in range(3)]
-        dot = lambda a, b: sum(a[i] * b[i] for i in range(3))
-        extent = lambda axis: abs(dot(entity.right, axis))*entity.half[0] + abs(dot(entity.forward, axis))*entity.half[2]
-        gap = abs(dot(delta, normal)) - thickness - extent(normal)
-        along = abs(dot(delta, long_axis))
-        if -.15 <= gap <= .3 and along + extent(long_axis) <= length + .05 and abs(delta[1]) <= wall.half[1] + entity.half[1]:
-            matches.append(wall.key)
-    return matches[0] if len(matches) == 1 else None
+    """Return a wall only when the shared bounds measurement has one candidate."""
+    candidates = nearby_wall_candidates(entity, walls).value
+    return candidates[0][0] if len(candidates) == 1 else None
 
 
 # Categorical changes are immediate; numeric values are compared to the last emitted value.
@@ -140,40 +115,27 @@ MAX_HALF_ANGLE = 89.5
 
 
 def _virtual_limits(pose, aspect, horizontal, vertical):
-    # The calibrated raster maps an output axis edge to source radius 1 + k.
-    # Expand those axis rays in angle, then use a rectilinear camera-space frustum.
-    def limit(tangent, extra):
-        half_angle = math.degrees(math.atan(tangent * (1 + pose.distortion)))
-        return math.tan(math.radians(min(MAX_HALF_ANGLE, half_angle + max(0, min(90, float(extra))))))
-    return limit(pose.tan_half * aspect, horizontal), limit(pose.tan_half, vertical)
+    return peripheral_frustum(pose, aspect, horizontal, vertical, MAX_HALF_ANGLE).value
 
 
 def _character_sample_visibility(pose, character, entities, left_limit, right_limit, vertical_limit,
                                  peripheral_only=False, aspect=16/9, enabled_edges=(True, True, True)):
-    """Use the renderer's opaque meshes and character samples within the virtual frustum."""
-    samples = blocked = 0
-    for point in character_samples(character):
-        x, y, z = _to_camera(pose, point)
-        if z <= NEAR_CLIP or not (-left_limit <= x / z <= right_limit and abs(y / z) <= vertical_limit):
-            continue
-        sx, sy = _project_screen(pose, (x, y, z), aspect)
-        if ((sx < 0 and not enabled_edges[0]) or (sx > 1 and not enabled_edges[1])
-                or ((sy < 0 or sy > 1) and not enabled_edges[2])):
-            continue
-        if peripheral_only and 0 <= sx <= 1 and 0 <= sy <= 1:
-            continue
-        samples += 1
-        direction = _sub(point, pose.position)
-        if any((hit is not None and hit < 1.0 - HIT_EPSILON)
-               for other in entities if other.key != character.key
-               for hit in [_ray_opaque(pose.position, direction, other)]):
-            blocked += 1
-    return samples, blocked
+    fact = peripheral_character_samples(pose, character, entities, left_limit, right_limit, vertical_limit,
+                                        peripheral_only, aspect, enabled_edges)
+    return fact.value['samples'], fact.value['blocked']
 
 
 def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL,
                        peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None,
-                       character_only=False, peripheral_enabled=True):
+                       character_only=False, peripheral_enabled=True, store=None):
+    from .unified_spatial_facts import facts_scope
+    with facts_scope(store):
+        return _peripheral_context(analysis, context, peripheral_horizontal, peripheral_vertical,
+                                   peripheral_left, peripheral_right, character_only, peripheral_enabled)
+
+
+def _peripheral_context(analysis, context, peripheral_horizontal, peripheral_vertical, peripheral_left,
+                        peripheral_right, character_only, peripheral_enabled):
     import copy
     left = min(90, peripheral_horizontal + (peripheral_left or 0))
     right = min(90, peripheral_horizontal + (peripheral_right or 0))
@@ -261,11 +223,8 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                     visible = labels.get(e.key) in visible_labels
                     virtual_projection = _box_screen(virtual_pose, e, 1.0) if peripheral_enabled else None
                     virtual_box = virtual_projection[0] if virtual_projection else None
-                    limits = ((1-left_limit)/2, (1-vertical_limit)/2,
-                              (1+right_limit)/2, (1+vertical_limit)/2)
-                    in_virtual = (virtual_box is not None and all(math.isfinite(v) for v in virtual_box)
-                                  and virtual_box[0] <= limits[2] and virtual_box[2] >= limits[0]
-                                  and virtual_box[1] <= limits[3] and virtual_box[3] >= limits[1])
+                    extents = virtual_frustum_limits((left_limit, vertical_limit, right_limit))
+                    in_virtual = intersects_virtual_frustum(virtual_box, extents)
                     if visible:
                         category, reason = 'VISIBLE', None
                     elif record.get('state') in ('visible', 'occluded'):
@@ -326,15 +285,12 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                 virtual_projection = _box_screen(virtual_pose, e, 1.0)
                 virtual_box = virtual_projection[0] if virtual_projection else None
                 # The undistorted projection above maps camera x/z and y/z to frame fractions.
-                limits = ((1-left_limit)/2, (1-vertical_limit)/2,
-                          (1+right_limit)/2, (1+vertical_limit)/2)
+                extents = virtual_frustum_limits((left_limit, vertical_limit, right_limit))
                 is_peripheral = (record.get('state') == 'outside' and box is not None
                                  and (left > 0 or right > 0 or peripheral_vertical > 0)
                                  and ((left > 0 or box[2] >= 0) and (right > 0 or box[0] <= 1))
                                  and (peripheral_vertical > 0 or (box[3] >= 0 and box[1] <= 1))
-                                 and virtual_box is not None and all(math.isfinite(v) for v in virtual_box)
-                                 and virtual_box[0] <= limits[2] and virtual_box[2] >= limits[0]
-                                 and virtual_box[1] <= limits[3] and virtual_box[3] >= limits[1])
+                                 and intersects_virtual_frustum(virtual_box, extents))
                 category = 'VISIBLE' if is_visible else 'PERIPHERAL' if is_peripheral else 'OFFSCREEN'
                 item = {'category': category}
                 if uses_visual_proxy(e):
@@ -363,11 +319,11 @@ def peripheral_context(analysis, context, peripheral_horizontal=DEFAULT_PERIPHER
                     item.update(bbox=[round(v, 4) for v in box] if box else None,
                                 screen=_screen(box) if box else None, frame_edges=_sides(box) if box else [],
                                 camera_space_m=[round(v, 3) for v in camera], depth_m=round(camera[2], 3),
-                                depth_band=('foreground' if camera[2] < 2.5 else 'background' if camera[2] > 6 else 'midground'))
+                                depth_band=depth_band(camera[2]).value)
                     if e.kind == 'wall' and box:
                         item['virtual_peripheral_edges'] = [side for side, condition in (('left', box[0] < 0 and left > 0), ('right', box[2] > 1 and right > 0), ('top', box[1] < 0 and peripheral_vertical > 0), ('bottom', box[3] > 1 and peripheral_vertical > 0)) if condition]
                     if e.kind == 'wall' and is_visible:
-                        bounds = _wall_bounds(e, pose, ids, depth, labels[e.key])
+                        bounds = _wall_bounds(e, pose, ids, depth, labels[e.key], key)
                         item['visible_wall_local_bounds'] = {k: bounds[k] for k in ('horizontal_m', 'vertical_m')} if bounds else None
                 values[e.key] = item
             current = {'camera': {'position_m':list(pose.position), 'forward_world':list(pose.forward),

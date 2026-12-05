@@ -145,8 +145,13 @@ class ObjectOcclusionReporting(unittest.TestCase):
             context.report_object_occlusion = flag
             results.append(context.shot_state(frame))
         self.assertEqual(results[0][1:], results[1][1:])
-        self.assertIn(("table", "spans the camera depth of", "person"), results[0][2])
-        self.assertNotIn(("table", "behind", "person"), results[0][2])
+        from spatial_director.projection import pose_from_frame
+        from spatial_director.unified_spatial_facts import bounding_depth
+        entities = {entity.key: entity for entity in analysis['entities']}
+        table = bounding_depth(pose_from_frame(frame), entities['table'], 'frame 0').value
+        person = bounding_depth(pose_from_frame(frame), entities['person'], 'frame 0').value
+        self.assertLess(table['bounds_near_m'], person['bounds_far_m'])
+        self.assertGreater(table['bounds_far_m'], person['bounds_near_m'])
 
     def test_on_adds_the_existing_occlusion_information(self):
         analysis, prompt = self.build()

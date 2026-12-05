@@ -6,23 +6,16 @@ camera that was actually rendered, that is the keyframes after Smart Camera proj
 Only body orientation is used; the previs models no head turn, gaze or expression.
 """
 
-import math
-
-from .projection import pose_from_frame, _band, _length, _sub, _to_camera
+from .projection import pose_from_frame
 from .rendered_composition import _quoted, _time
+from .unified_spatial_facts import (camera_anatomical_side as anatomical_side,
+                                    camera_body_orientation, camera_view_type as view_type,
+                                    character_object_relation, projected_object_state,
+                                    screen_exit_direction as _exit_direction, screen_offset_sector)
 
-FRONTAL_LIMIT = 22.5
-THREE_QUARTER_LIMIT = 67.5
-PROFILE_LIMIT = 112.5
-REAR_LIMIT = 157.5
-# The longitudinal axis reads as toward or away from the camera inside the frontal and rear view cones.
-AXIS_LIMIT = FRONTAL_LIMIT
-SIDE_MARGIN_M = 0.20
 SCREEN_EPSILON = 0.01
 ANGLE_STEP_DEG = 5.0
 DEPTH_STEP_M = 0.5
-SCREEN_SECTORS = ("right", "lower-right", "below", "lower-left",
-                  "left", "upper-left", "above", "upper-right")
 
 METHOD = ("Method: body orientation only, from SCENE_JSON and the camera that was rendered; the previs models "
           "no head turn, gaze or expression. Signed angles and character-local left/right use the character's "
@@ -49,166 +42,35 @@ _BODY_PHRASES = {"screen-left": "toward screen-left", "screen-right": "toward sc
 
 # --- character orientation -------------------------------------------------------------------------------------------
 
-def _rounded(value, digits=3):
-    return round(value, digits) + 0.0
-
-
-def _eye(entity):
-    return (entity.center[0], entity.center[1] - entity.half[1] + entity.eye_height, entity.center[2])
-
-
-def _horizontal(pose):
-    length = math.hypot(pose.forward[0], pose.forward[2])
-    if length < 1e-6:
-        return pose.forward[0], pose.forward[2]
-    return pose.forward[0] / length, pose.forward[2] / length
-
-
 def signed_view_angle(pose, entity):
     """Horizontal angle from the character's facing direction to the camera, + on the anatomical left."""
-    eye = _eye(entity)
-    dx, dz = pose.position[0] - eye[0], pose.position[2] - eye[2]
-    if math.hypot(dx, dz) < 1e-6:
-        return 0.0
-    lateral = dx * entity.right[0] + dz * entity.right[2]
-    facing = dx * entity.forward[0] + dz * entity.forward[2]
-    return math.degrees(math.atan2(lateral, facing))
-
-
-def view_type(angle_deg):
-    magnitude = abs(angle_deg)
-    if magnitude < FRONTAL_LIMIT:
-        return "frontal"
-    if magnitude < THREE_QUARTER_LIMIT:
-        return "front three-quarter"
-    if magnitude < PROFILE_LIMIT:
-        return "profile"
-    if magnitude < REAR_LIMIT:
-        return "rear three-quarter"
-    return "rear"
-
-
-def anatomical_side(angle_deg):
-    magnitude = abs(angle_deg)
-    if magnitude < FRONTAL_LIMIT:
-        return "front"
-    if magnitude < PROFILE_LIMIT:
-        return "left" if angle_deg > 0 else "right"
-    return "rear"
+    return camera_body_orientation(pose, entity).value['signed_view_angle_deg']
 
 
 def body_direction(pose, entity):
     """(screen direction of the longitudinal axis, signed angle from the camera's view direction)."""
-    lateral = entity.forward[0] * pose.right[0] + entity.forward[2] * pose.right[2]
-    forward_x, forward_z = _horizontal(pose)
-    depth = entity.forward[0] * forward_x + entity.forward[2] * forward_z
-    angle = math.degrees(math.atan2(lateral, depth))
-    if abs(angle) <= AXIS_LIMIT:
-        return "away from camera", angle
-    if abs(angle) >= 180.0 - AXIS_LIMIT:
-        return "toward camera", angle
-    return ("screen-right" if angle > 0 else "screen-left"), angle
+    fact = camera_body_orientation(pose, entity)
+    return fact.value['body_screen_direction'], fact.value['body_axis_angle_deg']
 
 
-def _orientation(pose, entity):
-    eye = _eye(entity)
-    angle = signed_view_angle(pose, entity)
-    direction, axis_angle = body_direction(pose, entity)
-    distance = _length(_sub(pose.position, eye))
-    return {
-        "signed_view_angle_deg": _rounded(angle, 4),
-        "anatomical_side": anatomical_side(angle),
-        "view_type": view_type(angle),
-        "body_screen_direction": direction,
-        "body_axis_angle_deg": _rounded(axis_angle, 4),
-        "camera_distance_m": _rounded(distance),
-        "camera_rise_m": _rounded(pose.position[1] - eye[1]),
-    }
+def _orientation(pose, entity, time_scope='sampled state'):
+    return camera_body_orientation(pose, entity, time_scope).value
 
 
 # --- relations around a character ------------------------------------------------------------------------------------
 
-def _clipped_edges(box):
-    edges = []
-    if box[0] < 0.0:
-        edges.append("left")
-    if box[2] > 1.0:
-        edges.append("right")
-    if box[1] < 0.0:
-        edges.append("top")
-    if box[3] > 1.0:
-        edges.append("bottom")
-    return edges
-
-
-def _exit_direction(box):
-    center_x = (box[0] + box[2]) / 2
-    center_y = (box[1] + box[3]) / 2
-    vertical = "upper" if center_y < 0.0 else "lower" if center_y > 1.0 else ""
-    horizontal = "left" if center_x < 0.0 else "right" if center_x > 1.0 else ""
-    return "-".join(part for part in (vertical, horizontal) if part)
-
-
-def _screen_center(record):
-    if record["state"] in ("behind", "near_clip") or "bbox" not in record:
-        return None
-    box = record["bbox"]
-    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
-
-
-def _link(character, character_record, entity, record):
+def _link(character, character_record, entity, record, time_scope='sampled state'):
     """One object in the character's anatomical frame and on screen, or None screen when not projectable."""
-    offset = _sub(entity.center, character.center)
-    forward_m = offset[0] * character.forward[0] + offset[2] * character.forward[2]
-    left_m = offset[0] * character.right[0] + offset[2] * character.right[2]
-    behind = record["state"] in ("behind", "near_clip")
-    screen = None
-    if not behind:
-        entity_screen = _screen_center(record)
-        character_screen = _screen_center(character_record)
-        if entity_screen is not None and character_screen is not None:
-            screen = (round(entity_screen[0] - character_screen[0], 4),
-                      round(entity_screen[1] - character_screen[1], 4))
-    return {
-        "screen": screen,
-        "visibility": record["state"],
-        "character_depth": ("front" if forward_m > SIDE_MARGIN_M else
-                            "behind" if forward_m < -SIDE_MARGIN_M else "level"),
-        "character_side": ("left" if left_m > SIDE_MARGIN_M else
-                           "right" if left_m < -SIDE_MARGIN_M else "level"),
-        "character_left_m": _rounded(left_m),
-        "character_forward_m": _rounded(forward_m),
-        "character_distance_m": _rounded(math.hypot(offset[0], offset[2])),
-    }
+    return character_object_relation(character, character_record, entity, record, time_scope).value
 
 
 def _object_state(pose, entity, record, report_object_occlusion=True):
     """Visibility, camera placement and frame exit of one object, independent of any character."""
-    view = _to_camera(pose, entity.center)
-    # A box around the camera has no centre depth; project_entity then reports its nearest visible depth.
-    depth = record.get("depth", view[2])
-    visibility = record["state"]
-    if not report_object_occlusion and visibility in ("visible", "occluded"):
-        visibility = "in_frame"
-    behind = record["state"] in ("behind", "near_clip")
-    return {
-        "visibility": visibility,
-        "camera_depth_m": _rounded(depth),
-        "camera_lateral_m": _rounded(view[0]),
-        "camera_band": _band(depth),
-        "exit_direction": _exit_direction(record["bbox"]) if record["state"] == "outside" and "bbox" in record else "",
-        "clipped_edges": _clipped_edges(record["bbox"]) if "bbox" in record and not behind else [],
-    }
+    return projected_object_state(pose, entity, record, report_object_occlusion).value
 
 
 def screen_sector(screen):
-    if screen is None:
-        return None
-    dx, dy = screen
-    if abs(dx) < SCREEN_EPSILON and abs(dy) < SCREEN_EPSILON:
-        return "same"
-    angle = math.degrees(math.atan2(dy, dx)) % 360
-    return SCREEN_SECTORS[int((angle + 22.5) // 45) % 8]
+    return screen_offset_sector(screen).value
 
 
 def _link_signature(link):
@@ -224,7 +86,8 @@ def _object_signature(state):
 
 def _camera_signature(orientation):
     return (orientation["anatomical_side"], orientation["view_type"],
-            round(orientation["signed_view_angle_deg"] / ANGLE_STEP_DEG),
+            (round(orientation["signed_view_angle_deg"] / ANGLE_STEP_DEG)
+             if orientation["signed_view_angle_deg"] is not None else None),
             round(orientation["camera_distance_m"] / DEPTH_STEP_M),
             round(orientation["camera_rise_m"] / DEPTH_STEP_M))
 
@@ -271,7 +134,8 @@ def orientation_records(view, entities, timeline, report_object_occlusion=True, 
                     continue
                 pose = _pose(frame, cache)
                 actual = next((e for e in frame.get("scene_entities", entities) if e.key == character.key), character)
-                orientation = _orientation(pose, actual)
+                time_scope = f'frame {frame["frame_index"]} at {frame["time_s"]} s'
+                orientation = _orientation(pose, actual, time_scope)
                 frame_targets = [entity for entity in targets
                                  if full_spatial_context or (frame["entities"][entity.key]["state"] in ("visible", "occluded")
                                  and "bbox" in frame["entities"][entity.key])]
@@ -279,7 +143,7 @@ def orientation_records(view, entities, timeline, report_object_occlusion=True, 
                 links = {entity.key: _link(actual, character_record, current_targets.get(entity.key, entity),
                                            {**frame["entities"][entity.key],
                                             **({"bbox": values[entity.key]["bounds"]}
-                                               if entity.key in values and "bounds" in values[entity.key] else {})})
+                                               if entity.key in values and "bounds" in values[entity.key] else {})}, time_scope)
                          for entity in frame_targets}
                 if report_object_occlusion or strict_visibility:
                     for entity in frame_targets:
@@ -347,6 +211,9 @@ def _label(entity):
 
 def _camera_line(orientation):
     side = orientation["anatomical_side"]
+    if side == 'unresolved':
+        return (f"Camera side relative to the character is unresolved because the camera and eye "
+                f"have the same horizontal position; eye distance {orientation['camera_distance_m']:.2f} m.")
     if side == "front":
         view = "Camera views the front"
     elif side == "rear":
@@ -377,7 +244,7 @@ def _body_line(orientation):
 
 def _screen_phrase(character_label, link):
     if link["screen"] is None:
-        reason = {"near_clip": "at the near clip", "behind": "behind the camera",
+        reason = {"near_clip": "at the near clip", "behind": "at or behind the camera near plane",
                   "outside": "outside the frame"}.get(link["visibility"], "not projected")
         return "no screen position, " + reason
     dx, dy = link["screen"]
@@ -408,7 +275,7 @@ def _link_line(entity, link, report_object_occlusion=True, strict_visibility=Tru
     visibility = (f" ({link['visibility']}; outside frame)" if link["visibility"] == "outside" else
                   " (not visible; projected position)"
                   if (report_object_occlusion or strict_visibility) and link.get("not_visible") and link["screen"] is not None else "")
-    return (f"{_label(entity)}: {_screen_phrase('the character', link)}{visibility}; "
+    return (f"{_label(entity)}: {_screen_phrase('the character', link)}{visibility} (projected bounds centres); "
             f"{_character_phrase(link)}.")
 
 

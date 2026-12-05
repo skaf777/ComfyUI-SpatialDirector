@@ -9,6 +9,76 @@ from .projection import (CameraPose, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, _add, 
                          _view_angle, face_landmarks, head_layout, interpolate, project_point,
                          subject_camera_keyframe, _Track)
 from .camera import CameraShot
+from .ray_engine import active_ray_session
+
+
+def foreground_visibility_samples(foreground):
+    """The nine head and fifteen shoulder points checked by the OTS composition."""
+    f = head_layout(foreground)
+    samples = []
+    for x in (-HEAD_WIDTH / 2, 0, HEAD_WIDTH / 2):
+        for y in (.86, .91, .96):
+            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
+                                       -HEAD_DEPTH * f['depth'] / 2))
+    for x in (-.30, -.15, 0, .15, .30):
+        for y in (.70, .76, .80):
+            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
+                                       -.26 * f['depth']))
+    return samples
+
+
+class _OTSContext:
+    """Physical checks that do not depend on the candidate's look direction or fov."""
+
+    def __init__(self, foreground, target, entities, aspect):
+        self.foreground = foreground
+        self.target = target
+        self.entities = entities
+        self.aspect = aspect
+        self.landmarks = face_landmarks(target)
+        self.samples = foreground_visibility_samples(foreground)
+        self._positions = {}
+        self._unobstructed = {}
+        self.unique_positions = 0
+        self.cache_hits = 0
+
+    def position_state(self, position):
+        state = self._positions.get(position)
+        if state is not None:
+            self.cache_hits += 1
+            return state
+        clear = _camera_clear(position, self.entities)
+        allowed = clear and not (_view_angle(position, self.target.center, self.target.forward) > 75)
+        visible = allowed and _face_visible(position, self.landmarks, self.entities, self.target.key)
+        state = (clear, allowed, visible)
+        self._positions[position] = state
+        self.unique_positions += 1
+        return state
+
+    def unobstructed(self, position):
+        cached = self._unobstructed.get(position)
+        if cached is not None:
+            return cached
+        session = active_ray_session()
+        exclude = (self.foreground.key, self.target.key)
+        if session is not None and session.mode != 'legacy':
+            cached = session.points_unobstructed(position, self.samples, self.entities, exclude)
+        else:
+            cached = tuple(_legacy_unobstructed(position, point, self.entities, exclude)
+                           for point in self.samples)
+        self._unobstructed[position] = cached
+        return cached
+
+
+def _legacy_unobstructed(position, point, entities, exclude_keys):
+    direction = _sub(point, position)
+    for entity in entities:
+        if entity.key in exclude_keys or entity.kind in ('opening', 'placeholder'):
+            continue
+        hit = _ray_box(position, direction, entity)
+        if hit is not None and hit < 1 - 1e-4:
+            return False
+    return True
 
 
 def anchors(entity):
@@ -27,37 +97,32 @@ def _fov(distance, target, framing):
     return max(8., min(100., math.degrees(2 * math.atan(height / (2 * distance)))))
 
 
-def _valid(position, look, fov, foreground, target, entities, aspect):
-    if not _camera_clear(position, entities):
-        return None
-    landmarks = face_landmarks(target)
-    if _view_angle(position, target.center, target.forward) > 75 or not _face_visible(position, landmarks, entities, target.key):
-        return None
+def _valid(position, look, fov, foreground, target, entities, aspect, prepared=None):
+    if prepared is not None:
+        clear, allowed, visible = prepared.position_state(position)
+        if not clear or not allowed or not visible:
+            return None
+        landmarks = prepared.landmarks
+    else:
+        if not _camera_clear(position, entities):
+            return None
+        landmarks = face_landmarks(target)
+        if _view_angle(position, target.center, target.forward) > 75 or not _face_visible(position, landmarks, entities, target.key):
+            return None
     pose = CameraPose(position, look, fov, calibrated=False)
     points = [project_point(pose, landmarks[name], aspect) for name in ('left_eye', 'right_eye', 'mouth')]
     if any(p is None or not (.16 <= p[0] <= .84 and .10 <= p[1] <= .90) for p in points):
         return None
-    f = head_layout(foreground)
-    # Sample the visible head and shoulder volumes, not the full proxy bounding box.
-    samples = []
-    for x in (-HEAD_WIDTH / 2, 0, HEAD_WIDTH / 2):
-        for y in (.86, .91, .96):
-            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
-                                       -HEAD_DEPTH * f['depth'] / 2))
-    for x in (-.30, -.15, 0, .15, .30):
-        for y in (.70, .76, .80):
-            samples.append(_face_point(foreground, x * f['width'], f['base_y'] + y * f['height'],
-                                       -.26 * f['depth']))
-    def unobstructed(point):
-        direction = _sub(point, position)
-        for entity in entities:
-            if entity.key in (foreground.key, target.key) or entity.kind in ('opening', 'placeholder'):
-                continue
-            hit = _ray_box(position, direction, entity)
-            if hit is not None and hit < 1 - 1e-4:
-                return False
-        return True
-    projected = [project_point(pose, point, aspect) if unobstructed(point) else None for point in samples]
+    if prepared is not None:
+        samples = prepared.samples
+        flags = prepared.unobstructed(position)
+        projected = [project_point(pose, point, aspect) if flag else None
+                     for point, flag in zip(samples, flags)]
+    else:
+        samples = foreground_visibility_samples(foreground)
+        exclude = (foreground.key, target.key)
+        projected = [project_point(pose, point, aspect) if _legacy_unobstructed(position, point, entities, exclude)
+                     else None for point in samples]
     face_depth = sum(p[2] for p in points) / len(points)
     visible = [p for p in projected if p and p[2] < face_depth and 0 <= p[0] <= 1 and 0 <= p[1] <= 1]
     head = [p for p in projected[:9] if p and p[2] < face_depth and 0 <= p[0] <= 1 and 0 <= p[1] <= 1]
@@ -104,6 +169,7 @@ def solve_ots(shot, characters, entities, aspect, duration):
     snap = anchors(fg)
     target_points = face_landmarks(target)
     look = tuple((target_points['left_eye'][i] + target_points['right_eye'][i] + target_points['mouth'][i]) / 3 for i in range(3))
+    prepared = _OTSContext(fg, target, entities, aspect)
     best = None
     eye_look = look
     for aim_drop in (0., .05, .10, .16, .22):
@@ -120,9 +186,13 @@ def solve_ots(shot, characters, entities, aspect, duration):
                         position = (position[0], snap['eyes'][1] + height * f['height'], position[2])
                         distance = _length(_sub(look, position))
                         fov = _fov(distance, target, framing)
-                        score = _valid(position, look, fov, fg, target, entities, aspect)
+                        score = _valid(position, look, fov, fg, target, entities, aspect, prepared=prepared)
                         if score is not None and (best is None or score < best[0]):
                             best = (score, side, position, fov, look)
+    session = active_ray_session()
+    if session is not None:
+        session.performance.count('OTS_UNIQUE_POSITIONS', prepared.unique_positions)
+        session.performance.count('OTS_POSITION_CACHE_HITS', prepared.cache_hits)
     actual_movement = 'static'
     if best is None:
         keys, view = _fallback(shot, target, entities, aspect, duration)
@@ -139,7 +209,8 @@ def solve_ots(shot, characters, entities, aspect, duration):
                 candidate = [keys[0], Keyframe(shot.end_s, end_pos, look, end_fov)]
                 times = sorted(set((_shot_times(shot, duration) or []) + [shot.start_s, shot.end_s]))
                 if (_metric_positions_clear(candidate, times, entities) and
-                    all(_valid(*interpolate(_Track(candidate), t), fg, target, entities, aspect) is not None for t in times)):
+                    all(_valid(*interpolate(_Track(candidate), t), fg, target, entities, aspect,
+                               prepared=prepared) is not None for t in times)):
                     keys, actual_movement = candidate, movement
                     break
         note = f"{shot.shot_id}: OTS {side} shoulder, {actual_movement}; camera at ({position[0]:.3f}, {position[1]:.3f}, {position[2]:.3f}) m."
@@ -178,7 +249,8 @@ def follow_ots(shot, keyframes, record, motion, duration, aspect):
             entities, foreground, target = _ots_entities_at(motion, time_s, foreground_id, target_id)
             if foreground is None or target is None:
                 return False
-            if _valid(position, look, fov, foreground, target, entities, aspect) is None:
+            prepared = _OTSContext(foreground, target, entities, aspect)
+            if _valid(position, look, fov, foreground, target, entities, aspect, prepared=prepared) is None:
                 return False
         return True
 

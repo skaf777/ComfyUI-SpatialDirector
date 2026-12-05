@@ -11,17 +11,26 @@ import re
 from collections import OrderedDict
 
 from .compiler import compiler_scene, rendered_edit
-from .orientation import body_direction, _link, _orientation
-from .peripheral_context import _apply_patch, _cardinal, _nearby_wall
-from .projection import CameraPose, pose_from_frame, _corners, _ray_box
+from .orientation import _link, _orientation
+from .peripheral_context import _apply_patch, _cardinal
+from .projection import pose_from_frame
 from .render import HEIGHT, WIDTH
 from .scene_projection import _registered
 from .spatial_relationships import (
-    axis_relation, body_surface_relation, clip_segment_to_frame, furniture_axes,
-    footprint_side, local_station, overlap_fraction_of, project_worktop_axis,
-    ray_distance, rect_distance_xz, screen_axis_direction, screen_relationship,
-    segment_crosses_footprint, surface_samples_around, visible_surface_depth,
+    furniture_axes,
+    screen_axis_direction,
+    surface_samples_around,
 )
+from .unified_spatial_facts import (anatomical_footprint, anatomical_offset, architecture_relations, background_relations, body_orientation, bounds_above,
+                                    camera_above_footprint, camera_furniture_alignment, camera_track_change, camera_world_axis,
+                                    common_station, horizontal_distance,
+                                    bounds_containment, depth_measurement, footprint_distance,
+                                    depth_order, depth_zones, directional_box_distance,
+                                    footprint_position, footprint_separation, nearby_wall_candidates,
+                                    opening_wall_candidates, parent_candidates, projected_axis,
+                                    screen_interval_groups, screen_intervals, station, visibility_state,
+                                    wall_descriptors, wall_extent, wall_position,
+                                    visible_pixel_centre)
 
 SCHEMA = 'spatialdirector.semantic_compiler_input/4'
 
@@ -35,41 +44,48 @@ def pose_key(frame):
     return (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
 
 
-def _round(value):
-    if isinstance(value, float):
-        return round(value, 3) + 0.0
-    if isinstance(value, list):
-        return [_round(v) for v in value]
-    if isinstance(value, tuple):
-        return [_round(v) for v in value]
-    if isinstance(value, dict):
-        return {k: _round(v) for k, v in value.items()}
-    return value
-
-
 def collector(storage):
     def observe(frame, composition, shot_state, extras=None):
         # The reports already calculated these states with the actual ID/depth buffers.
-        storage['states'][pose_key(frame)] = _round(composition)
+        storage['states'][pose_key(frame)] = copy.deepcopy(composition)
         if extras is not None and 'extras' in storage:
-            storage['extras'][pose_key(frame)] = _round(extras)
+            storage['facts'].record(pose_key(frame), frame['frame_index'],
+                                    extras['depth_facts'], extras['visible_centres'])
+            if extras.get('screen_facts'):
+                storage['facts'].record_facts(
+                    pose_key(frame), frame['frame_index'],
+                    {(name, key): fact for key, values in extras['screen_facts'].items()
+                     for name, fact in values.items()})
+            storage['extras'][pose_key(frame)] = {'background': extras['background']}
     return observe
 
 
-def collect_frame_extras(frame, entities, physical, buffers, composition, shot_state):
+def collect_frame_extras(frame, entities, physical, buffers, composition, shot_state, depth_facts=None):
     """Compact buffer-derived values, extracted while the raster is still in memory.
 
     Only depth ranges and nearby surface IDs are kept. Full ID and depth buffers are
     never stored in the compact frame collection.
     """
+    from .unified_spatial_facts import frame_edges, screen_region
     ids, depth = buffers
-    extras = {'surface_depth': {}, 'background': {}}
+    extras = {'depth_facts': {}, 'visible_centres': {}, 'background': {}, 'screen_facts': {}}
+    pose = pose_from_frame(frame)
+    scope = 'sampled pose; frame membership stored separately'
     index_of = {}
     for index, entity in enumerate(physical):
         index_of[entity.key] = index
-        sample = visible_surface_depth(ids, depth, index)
-        if sample is not None:
-            extras['surface_depth'][entity.key] = sample
+        fact = (depth_facts[entity.key] if depth_facts is not None else
+                depth_measurement(pose, entity, ids, depth, index, scope))
+        extras['depth_facts'][entity.key] = fact
+        centre = visible_pixel_centre(entity, ids, index, scope)
+        if centre:
+            extras['visible_centres'][entity.key] = centre
+        bounds = (composition.get(entity.key) or {}).get('bounds')
+        if bounds:
+            extras['screen_facts'][entity.key] = {
+                'screen_region': screen_region(bounds, scope, (entity.key,)),
+                'frame_edges': frame_edges(bounds, scope, (entity.key,)),
+            }
     for entity in physical:
         if not entity.is_character:
             continue
@@ -242,8 +258,9 @@ def _screen_region_word(bounds):
 
 def _furniture_position_label(furniture, point, cardinal):
     axes = furniture_axes(furniture)
-    station = local_station(point, furniture)
-    side = footprint_side(point, furniture)
+    fact = footprint_position(point, furniture)
+    station = (fact.value['along_m'], fact.value['lateral_m']) if fact else None
+    side = fact.value['side'] if fact else None
     if axes is None or station is None or side is None:
         return 'an unclassified position'
     if side == 'inside_footprint':
@@ -293,15 +310,15 @@ def _outside_text(bounds):
 
 def _camera_axis_phrase(pose, cardinal_directions):
     def describe(vector, label):
-        direction = _unit2(vector)
-        if direction is None:
+        fact = camera_world_axis(pose, vector, label, 'shot initial frame')
+        if fact is None:
             return f'{label} has no horizontal screen direction'
-        lateral = direction[0] * pose.right[0] + direction[1] * pose.right[2]
-        depth = direction[0] * pose.forward[0] + direction[1] * pose.forward[2]
+        lateral = fact.value['camera_right']
+        depth = fact.value['camera_forward']
         if lateral >= .35:
-            return f'{label} is screen-right'
+            return f'{label} has a screen-right camera-basis component ({_num(lateral)})'
         if lateral <= -.35:
-            return f'{label} is screen-left'
+            return f'{label} has a screen-left camera-basis component ({_num(lateral)})'
         if depth >= .35:
             return f'{label} points into the screen, away from the camera'
         if depth <= -.35:
@@ -327,18 +344,20 @@ def _body_text(entity, cardinal_directions):
     return 'Body faces ' + _axis_name(entity.forward, cardinal_directions)
 
 
-def _orientation_shape(entity, pose, cardinal_directions):
-    info = _orientation(pose, entity)
+def _orientation_shape(entity, pose, cardinal_directions, time_scope='shot initial frame'):
+    info = _orientation(pose, entity, time_scope)
     side = info['anatomical_side']
     if side == 'front':
         relation = 'front'
     elif side == 'rear':
         relation = 'rear'
+    elif side == 'unresolved':
+        relation = 'unresolved'
     else:
         relation = 'anatomical ' + side
     return {'side': relation, 'view': info['view_type'], 'angle': info['signed_view_angle_deg'],
             'distance': info['camera_distance_m'], 'rise': info['camera_rise_m'],
-            'body': body_direction(pose, entity)[0]}
+             'body': info['body_screen_direction']}
 
 
 def parent_name(entity):
@@ -468,27 +487,20 @@ def _long_axis_text(entity, cardinal_directions):
 
 
 def _wall_gap(item, wall):
-    long_axis, normal = ((wall.right, wall.forward) if wall.half[0] >= wall.half[2]
-                         else (wall.forward, wall.right))
-    thickness = min(wall.half[0], wall.half[2])
-    delta = [item.center[i] - wall.center[i] for i in range(3)]
-    dot = lambda a, b: sum(a[i] * b[i] for i in range(3))
-    extent = abs(dot(item.right, normal)) * item.half[0] + abs(dot(item.forward, normal)) * item.half[2]
-    return abs(dot(delta, normal)) - thickness - extent
+    fact = footprint_distance(item, wall, 'start of take')
+    return fact.value['distance_m'] if fact else None
 
 
 def _wall_position(item, wall, cardinal_directions):
-    long_axis = wall.right if wall.half[0] >= wall.half[2] else wall.forward
-    half = max(wall.half[0], wall.half[2])
-    delta = (item.center[0] - wall.center[0], item.center[1] - wall.center[1], item.center[2] - wall.center[2])
-    u = (delta[0] * long_axis[0] + delta[2] * long_axis[2] + half) / (2 * half) if half else .5
-    positive, negative = _axis_pair(long_axis, cardinal_directions)
-    gap = _wall_gap(item, wall)
-    if gap < 0:
-        contact = f'overlaps the wall bounds by {_metres(abs(gap))}'
+    fact = wall_position(item, wall, 'start of take')
+    positive, negative = _axis_pair(fact.value['long_axis'], cardinal_directions)
+    u = fact.value['along_fraction']
+    gap = fact.value['distance_m']
+    if gap <= 1e-9:
+        contact = 'footprints touch or overlap in plan'
     else:
-        contact = f'{_metres(gap)} from the wall face'
-    return f'{_local_end_text(u, positive, negative)}, {contact} (bounds gap)'
+        contact = f'{_metres(gap)} from the wall footprint'
+    return f'{_local_end_text(u, positive, negative)}, {contact} (plan bounds)'
 
 
 def _relationships(analysis, ids, names, entities):
@@ -500,17 +512,19 @@ def _relationships(analysis, ids, names, entities):
     for entity in items:
         if entity.kind not in ('object', 'opening') and not entity.is_character:
             continue
-        wall = _nearby_wall(entity, walls)
-        if wall:
+        nearby = nearby_wall_candidates(entity, walls, 'start of take').value
+        if len(nearby) == 1:
+            wall, distance = nearby[0]
             wall_of[entity.key] = wall
-            wall_gap[entity.key] = _wall_gap(entity, next(w for w in walls if w.key == wall))
+            wall_gap[entity.key] = distance
             continue
         raw = raw_by_id.get(entity.key, {})
         for field in ('wall_id', 'parent_wall_id', 'host_wall_id'):
             value = raw.get(field)
             if value is not None and str(value) in {item.key for item in walls}:
                 wall = next(item for item in walls if item.key == str(value))
-                if abs(_wall_gap(entity, wall)) <= 1.0:
+                fact = footprint_distance(entity, wall, 'start of take')
+                if fact and fact.value['vertical_overlap'] and fact.value['distance_m'] <= 1.0:
                     wall_of[entity.key] = wall.key
                     wall_gap[entity.key] = _wall_gap(entity, wall)
                     break
@@ -540,82 +554,26 @@ def _relationships(analysis, ids, names, entities):
             if value is not None and str(value) in ids and str(value) != key:
                 authored[key] = str(value)
                 break
-    primary = {}
-    for key in set(above) | set(inside) | set(authored):
-        if key in authored:
-            primary[key] = (authored[key], 'authored')
-        elif key in inside:
-            parent, _ = min(inside[key], key=lambda pair: pair[0].half[0] * pair[0].half[1] * pair[0].half[2])
-            primary[key] = (parent.key, 'inside')
-        elif key in above:
-            parent, relation = max(above[key], key=lambda pair: pair[1]['u_from_negative_end'])
-            primary[key] = (parent.key, 'above')
+    selection = parent_candidates(above, inside, authored)
+    primary = {key: fact.value['chosen'] for key, fact in selection.items() if fact.value['chosen']}
+    ambiguous = {key: fact.value['ambiguous'] for key, fact in selection.items() if fact.value['ambiguous']}
     return {'wall_of': wall_of, 'wall_gap': wall_gap, 'above': above, 'inside': inside,
-            'authored_parent': authored, 'primary': primary, 'walls': walls}
+            'authored_parent': authored, 'primary': primary, 'ambiguous': ambiguous, 'walls': walls}
 
 
 def _bounds_above(item, parent):
-    x, z = _local(parent, item.center[0], item.center[2])
-    if abs(x) > parent.half[0] or abs(z) > parent.half[2]:
-        return None
-    base = item.center[1] - item.half[1]
-    top = parent.center[1] + parent.half[1]
-    gap = base - top
-    if abs(gap) > .3:
-        return None
-    long_x = parent.half[0] >= parent.half[2]
-    half = parent.half[0] if long_x else parent.half[2]
-    return {'u_from_negative_end': ((x if long_x else z) + half) / (2 * half),
-            'cross_offset_m': z if long_x else x, 'base_to_top_m': gap,
-            'long_axis': parent.right if long_x else parent.forward}
+    fact = bounds_above(item, parent)
+    return fact.value if fact else None
 
 
 def _bounds_inside(item, parent):
-    x, z = _local(parent, item.center[0], item.center[2])
-    extent_x = abs(_dot2(item.right[0], item.right[2], parent.right)) * item.half[0] + abs(_dot2(item.forward[0], item.forward[2], parent.right)) * item.half[2]
-    extent_z = abs(_dot2(item.right[0], item.right[2], parent.forward)) * item.half[0] + abs(_dot2(item.forward[0], item.forward[2], parent.forward)) * item.half[2]
-    if (math.prod(item.half) < math.prod(parent.half) - 1e-12
-            and abs(x) + extent_x <= parent.half[0] and abs(z) + extent_z <= parent.half[2]
-            and abs(item.center[1] - parent.center[1]) + item.half[1] <= parent.half[1]):
-        return {'type': 'inside_bounds'}
-    return None
-
-
-def _dot2(x, z, axis):
-    return x * axis[0] + z * axis[2]
-
-
-def _local(entity, x, z):
-    dx, dz = x - entity.center[0], z - entity.center[2]
-    return _dot2(dx, dz, entity.right), _dot2(dx, dz, entity.forward)
+    fact = bounds_containment(item, parent)
+    return fact.value if fact else None
 
 
 def _station(person, parent):
-    """Point-to-oriented-rectangle side geometry, not an assertion of physical contact."""
-    if parent.kind != 'object' or parent.primitive != 'box':
-        return None
-    if min(parent.half[0], parent.half[2]) < .3 or max(parent.half[0], parent.half[2]) <= min(parent.half[0], parent.half[2]) * 1.05:
-        return None
-    x, z = _local(parent, person.center[0], person.center[2])
-    long_x = parent.half[0] >= parent.half[2]
-    along, cross = (x, z) if long_x else (z, x)
-    long_half, short_half = (parent.half[0], parent.half[2]) if long_x else (parent.half[2], parent.half[0])
-    if abs(along) > long_half or abs(cross) <= short_half:
-        return None
-    gap = abs(cross) - short_half
-    if gap > 1.0:
-        return None
-    side_axis = parent.forward if long_x else parent.right
-    side_sign = 1 if cross > 0 else -1
-    return {'parent': parent.key, 'type': 'geometric_near_long_edge',
-            'side_local': ('+z' if long_x else '+x') if side_sign > 0 else ('-z' if long_x else '-x'),
-            'side_world_vector': [side_sign * side_axis[0], 0, side_sign * side_axis[2]],
-            'long_axis_local': '+x' if long_x else '+z',
-            'long_axis_world': parent.right if long_x else parent.forward,
-            'u_from_negative_end': (along + long_half) / (2 * long_half),
-            'base_point_to_edge_m': gap, 'distance_along_axis_to_negative_end_m': along + long_half,
-            'distance_along_axis_to_positive_end_m': long_half - along,
-            'body_forward_world': person.forward}
+    fact = station(person, parent)
+    return fact.value if fact else None
 
 
 def _station_text(parent, relation, cardinal_directions):
@@ -649,38 +607,21 @@ def _world_axes(analysis):
 
 # --- architecture topology ------------------------------------------------------------------------------------------
 
-def _wall_axis(entity):
-    return entity.right if entity.half[0] >= entity.half[2] else entity.forward
-
-
 def _wall_descriptors(walls, cardinal):
-    """Stable orientation and geometric role, without an unconfirmed room assignment."""
-    if not walls:
-        return {}
-    centre_x = sum(wall.center[0] for wall in walls) / len(walls)
-    centre_z = sum(wall.center[2] for wall in walls) / len(walls)
-    lengths = {wall.key: 2 * max(wall.half[0], wall.half[2]) for wall in walls}
-    longest = max(lengths.values()) if lengths else 0.0
+    """Format undirected wall normals without inferring an interior or outward face."""
     result = {}
+    facts = wall_descriptors(walls)
     for wall in walls:
-        long_x = wall.half[0] >= wall.half[2]
-        normal = wall.forward if long_x else wall.right
-        outward = (normal[0], 0.0, normal[2])
-        if ((wall.center[0] - centre_x) * outward[0]
-                + (wall.center[2] - centre_z) * outward[2]) < 0:
-            outward = (-outward[0], 0.0, -outward[2])
-        compass = _cardinal([outward[0], 0.0, outward[2]], cardinal)
-        label = _CARDINAL_WORDS.get(compass) if compass else None
-        if not label:
-            axis = _axis_name(outward, cardinal)
-            label = None if axis == 'vertical' else axis
-        long = bool(longest) and lengths[wall.key] >= longest * .55
-        orientation = f'{label}-facing' if label else 'unoriented'
+        value = facts[wall.key].value
+        normal = value['normal_axis']
+        positive = _axis_name(normal, cardinal)
+        negative = _axis_name((-normal[0], 0, -normal[2]), cardinal)
+        orientation = f'{positive}–{negative} normal-axis'
+        long = value['long']
         role = 'long wall segment' if long else 'short wall segment'
-        descriptor = f'{orientation} {role}' if label else role
+        descriptor = f'{orientation} {role}'
         result[wall.key] = {'text': descriptor, 'orientation': orientation, 'role': role,
-                            'room': None, 'outward': outward, 'long': long,
-                            'axis': _wall_axis(wall)}
+                            'room': None, 'long': long, 'axis': value['long_axis']}
     return result
 
 
@@ -689,79 +630,34 @@ def _wall_group_text(group, names, descriptors):
 
 
 def _architecture_topology(walls, descriptors, names, cardinal):
-    """Parallel, perpendicular, face-gap and short-segment wall relations."""
-    if len(walls) < 2:
-        return []
-    long_walls = [wall for wall in walls if descriptors.get(wall.key, {}).get('long')]
-    if len(long_walls) < 2:
-        long_walls = sorted(walls, key=lambda wall: -max(wall.half[0], wall.half[2]))[:4]
-    groups = []
-    for wall in long_walls:
-        axis = descriptors[wall.key]['axis']
-        for group in groups:
-            relation, _ = axis_relation(axis, descriptors[group['walls'][0].key]['axis'])
-            if relation == 'parallel':
-                group['walls'].append(wall)
-                break
-        else:
-            groups.append({'walls': [wall], 'axis': axis})
+    """Format the shared wall-axis and footprint facts."""
     lines = []
-    for group in groups:
-        if len(group['walls']) > 1:
-            lines.append(f'{_wall_group_text(group["walls"], names, descriptors)} are parallel.')
-    for index, first in enumerate(groups):
-        for second in groups[index + 1:]:
-            relation, angle = axis_relation(first['axis'], second['axis'])
-            if relation == 'perpendicular':
-                lines.append(f'{_wall_group_text(first["walls"], names, descriptors)} '
-                             f'and {_wall_group_text(second["walls"], names, descriptors)} are perpendicular.')
-    # Boundary-to-boundary distance for parallel long walls.
-    for group in groups:
-        if len(group['walls']) < 2:
-            continue
-        distances = []
-        for wall in group['walls']:
-            other, distance = min(
-                ((item, rect_distance_xz(wall, item))
-                 for item in group['walls'] if item is not wall),
-                key=lambda value: value[1])
-            distances.append((distance, wall, other))
-        distance, first, second = min(distances, key=lambda value: value[0])
-        if distance > 0:
-            lines.append(f'The nearest face gap between {descriptors[first.key]["text"]} '
+    by_id = {wall.key: wall for wall in walls}
+    for fact in architecture_relations(walls, descriptors):
+        group = [by_id[key] for key in fact.participants]
+        if fact.relation == 'parallel wall axes':
+            lines.append(f'{_wall_group_text(group, names, descriptors)} are parallel within 10° '
+                         'of the first-listed wall axis.')
+        elif fact.relation == 'perpendicular wall axes':
+            lines.append(f'The axes of {_wall_group_text(group[:1], names, descriptors)} '
+                         f'and {_wall_group_text(group[1:], names, descriptors)} '
+                         f'are perpendicular within 10° ({_angle(fact.value)}).')
+        elif fact.relation == 'nearest wall footprint gap':
+            first, second = group
+            lines.append(f'The nearest footprint gap between {descriptors[first.key]["text"]} '
                          f'({names.get(first.key, first.key)}) and {descriptors[second.key]["text"]} '
-                         f'({names.get(second.key, second.key)}) is {_metres(distance)}.')
-    short_walls = [wall for wall in walls if wall.key not in {item.key for item in long_walls}]
-    for wall in sorted(short_walls, key=lambda item: names.get(item.key, item.key)):
-        axis = descriptors[wall.key]['axis']
-        positive, negative = _axis_pair(axis, cardinal)
-        nearest_wall, distance = min(
-            ((item, rect_distance_xz(wall, item)) for item in walls if item is not wall),
-            key=lambda value: value[1])
-        if distance <= 1e-6:
-            contact = f'it meets the nearest wall boundary ({names.get(nearest_wall.key, nearest_wall.key)})'
-        else:
-            contact = (f'{_metres(distance)} from the nearest wall boundary '
-                       f'({names.get(nearest_wall.key, nearest_wall.key)})')
-        lines.append(f'{descriptors[wall.key]["text"]} ({names.get(wall.key, wall.key)}) '
-                     f'runs {positive}–{negative}; {contact}.')
+                         f'({names.get(second.key, second.key)}) is {_metres(fact.value)}.')
+        elif fact.relation == 'short wall nearest boundaries':
+            wall = group[0]
+            positive, negative = _axis_pair(fact.value['axis'], cardinal)
+            matches = ', '.join(names.get(other.key, other.key) for other in group[1:])
+            distance = fact.value['distance_m']
+            contact = (f'its footprint touches or overlaps the nearest wall footprint ({matches})'
+                       if distance <= 1e-6 else
+                       f'{_metres(distance)} from the nearest wall footprint ({matches})')
+            lines.append(f'{descriptors[wall.key]["text"]} ({names.get(wall.key, wall.key)}) '
+                         f'runs {positive}–{negative}; {contact}.')
     return lines
-
-
-def _host_wall(opening, walls):
-    """A wall that spans the opening and lies within a small bounds gap."""
-    candidates = []
-    for wall in walls:
-        long_axis = _wall_axis(wall)
-        normal = wall.forward if wall.half[0] >= wall.half[2] else wall.right
-        delta = (opening.center[0] - wall.center[0], 0.0, opening.center[2] - wall.center[2])
-        along = abs(delta[0] * long_axis[0] + delta[2] * long_axis[2])
-        across = abs(delta[0] * normal[0] + delta[2] * normal[2])
-        length = max(wall.half[0], wall.half[2])
-        thickness = min(wall.half[0], wall.half[2])
-        if along <= length and across <= thickness + opening.half[0] + opening.half[2] + .35:
-            candidates.append((across, wall))
-    return min(candidates, key=lambda value: value[0])[1] if len(candidates) == 1 else None
 
 
 def _opening_architecture(entities, ids, walls, descriptors, names):
@@ -769,11 +665,11 @@ def _opening_architecture(entities, ids, walls, descriptors, names):
     for entity in entities.values():
         if entity.key not in ids or entity.kind != 'opening':
             continue
-        wall = _host_wall(entity, walls)
-        if wall is not None:
-            lines.append(f'{names.get(entity.key, entity.key)} is aligned with the '
-                         f'{descriptors[wall.key]["text"]} ({names.get(wall.key, wall.key)}); '
-                         f'its footprint lies within that wall length (geometric proximity, not a proven cut).')
+        candidates = opening_wall_candidates(entity, walls).value
+        for key, distance in candidates:
+            lines.append(f'{names.get(entity.key, entity.key)} footprint lies within the length of '
+                         f'{descriptors[key]["text"]} ({names.get(key, key)}); its plan footprint distance '
+                         f'is {_metres(distance)} (bounding geometry, not a proven cut).')
     return lines
 
 
@@ -785,14 +681,11 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion)
     walls = sorted(relations['walls'], key=lambda item: (names.get(item.key, item.key)))
     descriptors = _wall_descriptors(walls, cardinal)
     # Room extent from the mapped walls only; this is an extent, not a claim about a closed room.
-    if walls:
-        xs, zs = [], []
-        for wall in walls:
-            for corner in _corners(wall):
-                xs.append(corner[0])
-                zs.append(corner[2])
-        lines.append(f'Mapped wall extent: X {_num(min(xs))} to {_num(max(xs))} m; '
-                     f'Z {_num(min(zs))} to {_num(max(zs))} m. The extent is not a room-area claim.')
+    extent = wall_extent(walls)
+    if extent:
+        value = extent.value
+        lines.append(f'Mapped wall extent: X {_num(value["x_min"])} to {_num(value["x_max"])} m; '
+                     f'Z {_num(value["z_min"])} to {_num(value["z_max"])} m. The extent is not a room-area claim.')
     lines.append('Placement notes: "above" and "inside" describe bounding volumes, not proven contact or containment; '
                  'wall proximity is geometric, not an authored attachment.')
     if _has_duplicate_ids(analysis):
@@ -803,6 +696,10 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion)
         lines.extend('- ' + line for line in topology)
     for line in _opening_architecture(entities, ids, walls, descriptors, names):
         lines.append(line)
+    for key, (kind, candidates) in sorted(relations['ambiguous'].items()):
+        lines.append(f'{names.get(key, key)}: equally ranked {kind} candidates: '
+                     + ', '.join(names.get(candidate, candidate) for candidate in candidates) +
+                     '; no parent selected.')
 
     # Objects are listed once, either with their wall, with their furniture, or in the remaining group.
     covered = set()
@@ -845,7 +742,7 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion)
             if entity.key in covered or entity.is_character:
                 continue
             lines.append('  ' + item_line(entity))
-            lines.append('    On the wall: ' + _wall_position(entity, wall, cardinal) + '.')
+            lines.append('    Near the wall: ' + _wall_position(entity, wall, cardinal) + '.')
             covered.add(entity.key)
             for child in sorted((item for item in entities.values()
                                  if item.key in ids and relations['primary'].get(item.key, (None,))[0] == entity.key),
@@ -919,7 +816,8 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion)
             if len(above_children) > 1:
                 pairs = []
                 for first, second in zip(above_children, above_children[1:]):
-                    distance = math.hypot(first.center[0] - second.center[0], first.center[2] - second.center[2])
+                    distance = horizontal_distance(first.center, second.center, (first.key, second.key),
+                                                   ('first centre', 'second centre'), 'start of take').value
                     pairs.append(f'{names.get(first.key, first.key)} to {names.get(second.key, second.key)} '
                                  f'{_metres(distance)}')
                 lines.append('  Adjacent equipment centres: ' + '; '.join(pairs) + '.')
@@ -1002,36 +900,10 @@ def _character_parent(person, scene):
     return min(candidates, key=lambda value: value[0]['base_point_to_edge_m'])[1]
 
 
-def _orientation_facts(person, scene, parent, cardinal_directions):
-    relation = _station(person, parent) if parent is not None else None
-    target, target_distance = None, None
-    for other in scene.values():
-        if not other.is_character or other.key == person.key or not other.present:
-            continue
-        dx, dz = other.center[0] - person.center[0], other.center[2] - person.center[2]
-        distance = math.hypot(dx, dz)
-        if distance < .01:
-            continue
-        ratio = (person.forward[0] * dx + person.forward[2] * dz) / distance
-        if ratio >= .7 and (target_distance is None or distance < target_distance):
-            target, target_distance = other, distance
-    relative, normal_ratio, along_ratio = None, None, None
-    if relation is not None:
-        toward = (-relation['side_world_vector'][0], 0.0, -relation['side_world_vector'][2])
-        normal_ratio = person.forward[0] * toward[0] + person.forward[2] * toward[2]
-        along_axis = relation['long_axis_world']
-        along_ratio = person.forward[0] * along_axis[0] + person.forward[2] * along_axis[2]
-        if normal_ratio >= .7:
-            relative = 'worktop'
-        elif normal_ratio <= -.7:
-            relative = 'away'
-        elif abs(along_ratio) >= .7:
-            relative = 'along'
-        else:
-            relative = 'oblique'
-    return {'world': _axis_name(person.forward, cardinal_directions), 'target': target,
-            'relative': relative, 'normal': normal_ratio, 'along': along_ratio,
-            'parent': parent, 'relation': relation}
+def _orientation_facts(person, scene, parent, cardinal_directions, time_scope='start of take'):
+    fact = body_orientation(person, scene, parent, time_scope).value
+    return {**fact, 'parent': scene.get(fact['parent_id']), 'target': scene.get(fact['target_id']),
+            'world': _axis_name(person.forward, cardinal_directions)}
 
 
 def _orientation_phrase(facts, cardinal_directions):
@@ -1041,7 +913,7 @@ def _orientation_phrase(facts, cardinal_directions):
     if target is not None:
         if parent is not None and facts['relative'] == 'along':
             return f'Body: {world}, facing {parent_name(target)} along the {parent_name(parent)}'
-        if parent is not None and facts['relative'] in ('worktop', 'away'):
+        if parent is not None and facts['separated']:
             return f'Body: {world}, facing {parent_name(target)} across the {parent_name(parent)}'
         return f'Body: {world}, facing {parent_name(target)}'
     if parent is not None and facts['relative'] == 'worktop':
@@ -1049,8 +921,9 @@ def _orientation_phrase(facts, cardinal_directions):
     if parent is not None and facts['relative'] == 'away':
         return f'Body: {world}, facing away from the {parent_name(parent)}'
     if parent is not None and facts['relative'] == 'along':
-        positive, _ = _axis_pair(facts['relation']['long_axis_world'], cardinal_directions)
-        return f'Body: {world}, facing along the {parent_name(parent)} toward the {positive} end'
+        positive, negative = _axis_pair(facts['relation']['long_axis_world'], cardinal_directions)
+        end = positive if facts['along'] >= 0 else negative
+        return f'Body: {world}, facing along the {parent_name(parent)} toward the {end} end'
     if parent is not None and facts['relative'] == 'oblique':
         return f'Body: {world}, oblique to the {parent_name(parent)}'
     return f'Body: {world}'
@@ -1095,9 +968,10 @@ def _body_surface_lines(person, walls, descriptors, cardinal, names):
     for label, direction in directions:
         nearest = None
         for wall in walls:
-            distance = ray_distance(person.center, direction, wall)
-            if distance is None:
+            fact = directional_box_distance(person, wall, direction, 'start of take')
+            if fact is None:
                 continue
+            distance = fact.value
             if nearest is None or distance < nearest[1]:
                 nearest = (wall, distance)
         if nearest is None:
@@ -1115,15 +989,16 @@ def _body_surface_lines(person, walls, descriptors, cardinal, names):
 
 
 def _furniture_body_line(person, parent):
-    relation = body_surface_relation(person, parent)
-    if relation is None:
+    fact = anatomical_footprint(person, parent)
+    if fact is None:
         return None
+    relation = fact.value
     if relation['inside_footprint']:
         return f'The {parent_name(parent)} footprint contains their standing position; distances to its edges are not surface distances.'
-    side = ('on their centreline' if abs(relation['anatomical_left_m']) < .12 else
+    side = ('on their centreline' if relation['left_relation'] == 'level' else
             f'{_metres(abs(relation["anatomical_left_m"]))} to their anatomical '
             f'{"left" if relation["anatomical_left_m"] > 0 else "right"}')
-    depth = ('level with their body' if abs(relation['ahead_m']) < .12 else
+    depth = ('level with their body' if relation['forward_relation'] == 'level' else
              f'{_metres(abs(relation["ahead_m"]))} {"ahead" if relation["ahead_m"] > 0 else "behind"}')
     return (f'The nearest footprint edge of the {parent_name(parent)} is {side}, {depth}; '
             f'nearest footprint distance {_metres(relation["footprint_distance_m"])} (bounds, not the visible surface).')
@@ -1133,13 +1008,12 @@ def _nearby_character_line(person, people, names, cardinal):
     others = [other for other in people if other.key != person.key]
     if not others:
         return None
-    other = min(others, key=lambda item: math.hypot(item.center[0] - person.center[0],
-                                                    item.center[2] - person.center[2]))
-    link = _link(person, {'state': 'behind'}, other, {'state': 'behind'})
-    side = ('level with them on their centreline' if abs(link['character_left_m']) < .12 else
+    other = min(others, key=lambda item: anatomical_offset(person, item, 'start of take').value['distance_m'])
+    link = _link(person, {'state': 'behind'}, other, {'state': 'behind'}, 'start of take')
+    side = ('level with them on their centreline' if link['character_side'] == 'level' else
             f'{_metres(abs(link["character_left_m"]))} to their anatomical '
             f'{"left" if link["character_left_m"] > 0 else "right"}')
-    depth = ('level with their body' if abs(link['character_forward_m']) < .12 else
+    depth = ('level with their body' if link['character_depth'] == 'level' else
              f'{_metres(abs(link["character_forward_m"]))} {"ahead" if link["character_forward_m"] > 0 else "behind"}')
     body = _axis_name(other.forward, cardinal)
     return (f'{parent_name(other)} is the nearest other character: centre distance '
@@ -1151,22 +1025,23 @@ def _opening_body_line(person, entities, ids, names):
     for entity in entities.values():
         if entity.key not in ids or entity.kind != 'opening':
             continue
-        relation = body_surface_relation(person, entity)
-        if relation is None or relation['footprint_distance_m'] > 6:
+        fact = anatomical_footprint(person, entity)
+        if fact is None or fact.value['footprint_distance_m'] > 6:
             continue
+        relation = fact.value
         candidates.append((relation['footprint_distance_m'], entity, relation))
     if not candidates:
         return None
     distance, opening, relation = min(candidates, key=lambda value: value[0])
     if relation['inside_footprint']:
         return f'The {parent_name(opening)} contains their footprint; passage distance is not a surface distance.'
-    depth = ('level with their body' if abs(relation['ahead_m']) < .12 else
+    depth = ('level with their body' if relation['forward_relation'] == 'level' else
              f'{_metres(abs(relation["ahead_m"]))} {"ahead" if relation["ahead_m"] > 0 else "behind"}')
-    side = ('on their centreline' if abs(relation['anatomical_left_m']) < .12 else
+    side = ('on their centreline' if relation['left_relation'] == 'level' else
             f'{_metres(abs(relation["anatomical_left_m"]))} to their anatomical '
             f'{"left" if relation["anatomical_left_m"] > 0 else "right"}')
     return (f'The {parent_name(opening)} is the nearest passage: {depth}, {side}, '
-            f'{_metres(distance)} from their footprint.')
+             f'{_metres(distance)} from their centre to the passage footprint in plan.')
 
 
 def _character_staging(analysis, ids, raws, entities, names, cardinal):
@@ -1205,11 +1080,11 @@ def _character_staging(analysis, ids, raws, entities, names, cardinal):
             if children:
                 lines.append('Relative to ' + parent_name(person) + ':')
                 for child in sorted(children, key=lambda item: names.get(item.key, item.key)):
-                    link = _link(person, {'state': 'behind'}, child, {'state': 'behind'})
-                    side = ('their anatomical left' if link['character_left_m'] > .02
-                            else 'their anatomical right' if link['character_left_m'] < -.02 else 'their centreline')
-                    forward = ('ahead' if link['character_forward_m'] > .02
-                               else 'behind' if link['character_forward_m'] < -.02 else 'level')
+                    link = _link(person, {'state': 'behind'}, child, {'state': 'behind'}, 'start of take')
+                    side = ('their anatomical left' if link['character_side'] == 'left'
+                            else 'their anatomical right' if link['character_side'] == 'right' else 'their centreline')
+                    forward = ('ahead' if link['character_depth'] == 'front'
+                               else 'behind' if link['character_depth'] == 'behind' else 'level')
                     lines.append(f'- {names.get(child.key, child.key)}: {_metres(abs(link["character_forward_m"]))} '
                                  f'{forward}, {_metres(abs(link["character_left_m"]))} to {side}; '
                                  f'centre distance {_metres(link["character_distance_m"])}.')
@@ -1245,7 +1120,7 @@ def _nearest_objects(person, entities, ids, names):
     for entity in entities.values():
         if entity.key not in ids or entity is person or entity.kind == 'wall' or entity.is_character:
             continue
-        distance = math.hypot(entity.center[0] - person.center[0], entity.center[2] - person.center[2])
+        distance = anatomical_offset(person, entity, 'start of take').value['distance_m']
         result.append((distance, entity))
     result.sort(key=lambda pair: (pair[0], pair[1].key))
     return [f'{names.get(entity.key, entity.key)} {_metres(distance)}' for distance, entity in result[:3]]
@@ -1278,19 +1153,18 @@ def _character_groups(lines, people, entities, ids, names, cardinal, parents):
             if relation:
                 key = (parent.key, relation['side_local'])
                 groups.setdefault(key, []).append((person, parent, relation))
-    facts = {person.key: _orientation_facts(person, entities, _character_parent(person, entities), cardinal)
-             for person in people}
     for (parent_key, side), members in groups.items():
         if len(members) < 2:
             continue
         parent = next(entity for entity in parents if entity.key == parent_key)
+        facts = {person.key: _orientation_facts(person, entities, parent, cardinal)
+                 for person, _, _ in members}
         positive, negative = _axis_pair(members[0][2]['long_axis_world'], cardinal)
         members.sort(key=lambda value: value[2]['u_from_negative_end'])
         text = [parent_name(person) for person, _, _ in members]
         distances = []
         for first, second in zip(members, members[1:]):
-            distance = math.hypot(first[0].center[0] - second[0].center[0],
-                                  first[0].center[2] - second[0].center[2])
+            distance = anatomical_offset(first[0], second[0], 'start of take').value['distance_m']
             distances.append(_metres(distance))
         side_text = _axis_name(members[0][2]['side_world_vector'], cardinal)
         line = (f'On the long side of {parent_name(parent)} toward {side_text}: ' + ', '.join(text) +
@@ -1305,7 +1179,7 @@ def _character_groups(lines, people, entities, ids, names, cardinal, parents):
             continue
         parent = sides[0][1][0][1]
         lines.append(f'The two groups occupy opposite long sides of {parent_name(parent)}.')
-        all_worktop = all(facts[person.key]['relative'] == 'worktop'
+        all_worktop = all(_orientation_facts(person, entities, parent, cardinal)['relative'] == 'worktop'
                           for _, members in sides for person, _, _ in members)
         if all_worktop:
             lines.append('Both groups face the worktop from opposite sides.')
@@ -1347,53 +1221,6 @@ def _peripheral_timeline(shot, frames):
     return result
 
 
-def _status_category(entity, raw, peripheral, report_object_occlusion):
-    if entity.is_character and not entity.present:
-        return 'N'
-    if entity.kind in ('opening', 'placeholder'):
-        if raw.get('opening_coverage') or raw.get('status') == 'in_frame':
-            return 'P'
-        if peripheral.get('category') == 'PERIPHERAL':
-            return 'E'
-        if raw.get('status') == 'behind':
-            return 'B'
-        return 'U'
-    visible = raw.get('camera_visible', raw.get('raster_visible', False))
-    if visible:
-        return 'V'
-    category = peripheral.get('category')
-    reason = peripheral.get('reason')
-    if category == 'PERIPHERAL':
-        return 'E'
-    if (category == 'OCCLUDED' or (category == 'OFFSCREEN' and reason == 'occluded')
-            or raw.get('status') == 'fully_occluded') and (report_object_occlusion or entity.is_character):
-        return 'H'
-    if category == 'UNKNOWN' or reason == 'not_resolved_in_id_buffer':
-        return 'U'
-    if raw.get('status') in ('behind', 'near_clip'):
-        return 'B'
-    if raw.get('status') in ('visible', 'occluded', 'fully_occluded', 'partly_occluded', 'in_frame') and not report_object_occlusion:
-        return 'U'
-    return 'O'
-
-
-def _visibility_basis(raw):
-    bounds_type = raw.get('bounds_type')
-    if bounds_type == 'approximate-visible' and raw.get('camera_visible'):
-        return 'proxy_visible'
-    if raw.get('raster_visible'):
-        return 'raster_visible'
-    if raw.get('status') == 'fully_occluded':
-        return 'occluded'
-    if raw.get('status') == 'behind':
-        return 'behind_camera'
-    if raw.get('status') == 'outside':
-        return 'outside_frame'
-    if bounds_type in ('approximate-projected', 'isolated'):
-        return 'projected_unconfirmed'
-    return 'unresolved'
-
-
 def _frame_states(frame, raw_states, peripheral_states, ids, names, report_object_occlusion, all_entities=()):
     result = {}
     for entity in frame.get('scene_entities') or all_entities:
@@ -1401,9 +1228,11 @@ def _frame_states(frame, raw_states, peripheral_states, ids, names, report_objec
             continue
         raw = raw_states.get(entity.key, {})
         peripheral = (peripheral_states.get('entities' if not entity.is_character else 'characters', {}) or {}).get(entity.key, {})
-        category = _status_category(entity, raw, peripheral, report_object_occlusion)
+        fact = visibility_state(entity, raw, peripheral, report_object_occlusion,
+                                f'frame {frame["frame_index"]} at {frame["time_s"]} s')
+        category = fact.value['category']
         state = {'category': category, 'raw': raw, 'peripheral': peripheral,
-                 'basis': _visibility_basis(raw),
+                 'basis': fact.value['basis'], 'visibility_fact': fact,
                  'bounds': raw.get('bounds'), 'depth': raw.get('depth_m'),
                  'band': raw.get('band'), 'occluders': raw.get('occluders') or [],
                  'frame_edges': raw.get('frame_edges') or peripheral.get('frame_edges') or [],
@@ -1450,15 +1279,16 @@ def _camera_furniture_lines(pose, furniture, people, entities, cardinal):
         axes = furniture_axes(parent)
         if axes is None:
             continue
-        camera_side = footprint_side(pose.position, parent)
+        camera_side = footprint_position(pose.position, parent, 'camera', 'shot initial frame').value['side']
         camera_label = _furniture_position_label(parent, pose.position, cardinal)
         camera_inside = camera_side == 'inside_footprint'
         camera_stated = False
         same_side, across = [], []
         for person in people:
-            person_side = footprint_side(person.center, parent)
+            person_side = footprint_position(person.center, parent, person.key, 'shot initial frame').value['side']
             person_label = _furniture_position_label(parent, person.center, cardinal)
-            crosses = segment_crosses_footprint(pose.position, person.center, parent)
+            separation = footprint_separation(pose.position, person.center, parent, 'camera', person.key)
+            crosses = bool(separation and separation.value)
             if camera_inside:
                 if _camera_footprint(pose, entities.values()) is None:
                     lines.append(f'The camera stands within the {parent_name(parent)} footprint.')
@@ -1468,7 +1298,7 @@ def _camera_furniture_lines(pose, furniture, people, entities, cardinal):
                     and person_side == camera_side):
                 same_side.append(person)
             elif (camera_side in ('long_side_positive', 'long_side_negative')
-                  and person_side in ('long_side_positive', 'long_side_negative')):
+                  and person_side in ('long_side_positive', 'long_side_negative') and crosses):
                 across.append(person)
             else:
                 if not camera_stated:
@@ -1485,8 +1315,8 @@ def _camera_furniture_lines(pose, furniture, people, entities, cardinal):
                          f'of the {parent_name(parent)} ({camera_label}).')
         for person in across:
             lines.append(f'Camera views {parent_name(person)} across the {parent_name(parent)} ({camera_label}).')
-        forward = _unit2(pose.forward)
-        relation, angle = axis_relation(forward, axes['long_axis'])
+        fact = camera_furniture_alignment(pose, parent, 'shot initial frame')
+        relation, angle = fact.value['relation'], fact.value['angle_deg']
         if relation == 'parallel':
             lines.append(f'The camera looks along the {parent_name(parent)} long axis.')
         elif relation == 'perpendicular':
@@ -1499,71 +1329,66 @@ def _camera_furniture_lines(pose, furniture, people, entities, cardinal):
 def _projected_furniture_lines(pose, furniture, people, states, aspect, names):
     lines = []
     for parent in furniture:
-        projection = project_worktop_axis(pose, parent, aspect)
-        if projection is None:
+        fact = projected_axis(pose, parent, aspect, 'shot initial frame')
+        if fact is None:
             continue
+        projection = fact.value
         near, far = projection['near'], projection['far']
-        clipped = clip_segment_to_frame(near, far)
-        if clipped is None:
+        runs = projection['frame_runs']
+        if not runs:
             lines.append(f'The {parent_name(parent)} projected top-surface axis lies entirely outside the real frame; '
                          f'it is off-frame geometry, not a visible screen edge.')
             continue
-        start, end, start_ratio, end_ratio = clipped
+        if len(runs) > 1:
+            lines.append(f'The {parent_name(parent)} projected top-surface axis has {len(runs)} separate portions in the real frame; '
+                         'this is projected geometry, not a confirmed visible edge.')
+            continue
+        start, end = runs[0][0], runs[0][-1]
         dx, dy = end[0] - start[0], end[1] - start[1]
         direction = screen_axis_direction(dx, dy)
         near_inside = 0 <= near[0] <= 1 and 0 <= near[1] <= 1
         far_inside = 0 <= far[0] <= 1 and 0 <= far[1] <= 1
-        clipped_start = start_ratio > 1e-9
-        clipped_end = end_ratio < 1 - 1e-9
+        clipped_start = not near_inside
+        clipped_end = not far_inside
         if not clipped_start and not clipped_end:
             line = (f'The {parent_name(parent)} top-surface axis lies within the real frame from '
                     f'{_screen_point(near)} (nearer) to {_screen_point(far)} (farther), running {direction}; '
-                    f'this is a projected axis, not a confirmed visible edge.')
+                    f'this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.')
         elif clipped_start and clipped_end:
             line = (f'The {parent_name(parent)} top-surface axis crosses the real frame from '
                     f'{_screen_point(start)} to {_screen_point(end)}, running {direction}; '
-                    f'this is a projected axis, not a confirmed visible edge.')
+                    f'this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.')
         elif clipped_start:
             line = (f'The {parent_name(parent)} top-surface axis enters the real frame at {_screen_point(start)} '
                     f'and runs {direction} to {_screen_point(end)} (farther end); '
-                    f'this is a projected axis, not a confirmed visible edge.')
+                    f'this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.')
         else:
             line = (f'The {parent_name(parent)} top-surface axis starts at {_screen_point(start)} (nearer end) '
                     f'and leaves the real frame at {_screen_point(end)}, running {direction}; '
-                    f'this is a projected axis, not a confirmed visible edge.')
+                    f'this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.')
         if not near_inside:
             line += ' Its nearer end lies outside the frame.'
         if not far_inside:
             line += ' Its farther end lies outside the frame.'
-        if people and far_inside:
-            def centre(person):
-                bounds = states.get(person.key, {}).get('bounds')
-                return _screen_centre_x(bounds) if bounds else None
-            chosen = None
-            for person in people:
-                x = centre(person)
-                if x is None:
-                    continue
-                distance = abs(x - far[0])
-                if distance <= .35 and (chosen is None or distance < chosen[0]):
-                    chosen = (distance, person)
-            if chosen is not None:
-                line += f' The farther end points toward {parent_name(chosen[1])}\'s station.'
+        if projection['near_plane_clipped']:
+            line += ' Its nearer endpoint is clipped at the camera near plane.'
         lines.append(line)
-        visible_x = (start[0] + end[0]) / 2
+        parent_centre = states.get(parent.key, {}).get('visible_centre')
         for person in people:
-            relation = body_surface_relation(person, parent)
-            bounds = states.get(person.key, {}).get('bounds')
-            if relation is None or bounds is None:
+            fact = anatomical_footprint(person, parent, 'shot initial frame')
+            relation = fact.value if fact else None
+            person_centre = states.get(person.key, {}).get('visible_centre')
+            if relation is None or person_centre is None or parent_centre is None:
                 continue
-            person_x = _screen_centre_x(bounds)
+            visible_x = parent_centre.value[0]
+            person_x = person_centre.value[0]
             screen_side = 'screen-left' if visible_x < person_x - .02 else 'screen-right' if visible_x > person_x + .02 else 'centred'
-            body_side = ('on ' + parent_name(person) + '\'s centreline' if abs(relation['anatomical_left_m']) < .05 else
+            body_side = ('on ' + parent_name(person) + '\'s centreline' if relation['left_relation'] == 'level' else
                          'to ' + parent_name(person) + '\'s anatomical left' if relation['anatomical_left_m'] > 0 else
                          'to ' + parent_name(person) + '\'s anatomical right')
-            screen_text = ('centred on ' + parent_name(person) + '\'s screen position' if screen_side == 'centred'
-                           else screen_side + ' of ' + parent_name(person) + '\'s screen position')
-            lines.append(f'The {parent_name(parent)} lies {body_side}, while its visible projected mass is {screen_text}.')
+            screen_text = ('centred on ' + parent_name(person) + '\'s visible pixel centroid' if screen_side == 'centred'
+                           else screen_side + ' of ' + parent_name(person) + '\'s visible pixel centroid')
+            lines.append(f'The nearest {parent_name(parent)} footprint point lies {body_side}, while its visible pixel centroid is {screen_text}.')
     return lines
 
 
@@ -1590,21 +1415,16 @@ def _screen_relation_lines(states, people, furniture, entities):
     overlap_seen = False
     for first, second in zip(items, items[1:]):
         first_key, second_key = first[2], second[2]
-        relation = screen_relationship(first[4]['bounds'], second[4]['bounds'])
+        relation = screen_intervals(first_key, first[4]['bounds'], second_key, second[4]['bounds'],
+                                    'shot initial frame').value
         horizontal = relation['horizontal'][0]
         if horizontal == 'before':
-            lines.append(f'{parent_name(second[3])} is entirely to screen-right of {parent_name(first[3])}.')
+            lines.append(f'{parent_name(second[3])}\'s screen bounds are entirely to screen-right of {parent_name(first[3])}\'s screen bounds.')
         elif horizontal == 'after':
-            lines.append(f'{parent_name(second[3])} is entirely to screen-left of {parent_name(first[3])}.')
+            lines.append(f'{parent_name(second[3])}\'s screen bounds are entirely to screen-left of {parent_name(first[3])}\'s screen bounds.')
         elif horizontal == 'overlap':
             overlap_seen = True
-            fraction = overlap_fraction_of(first[4]['bounds'], second[4]['bounds'])
-            second_left, second_right = second[4]['bounds'][0], second[4]['bounds'][2]
-            overlap_left = max(first[4]['bounds'][0], second_left)
-            overlap_right = min(first[4]['bounds'][2], second_right)
-            portion = ('most' if fraction >= .9 else
-                       'the left portion' if overlap_left - second_left <= .02 else
-                       'the right portion' if second_right - overlap_right <= .02 else 'a central portion')
+            portion = relation['second_overlap_portion']
             lines.append(f'{parent_name(first[3])}\'s horizontal range overlaps {portion} of '
                          f'{parent_name(second[3])}\'s horizontal range.')
     # Depth comparison only for a visible character against visible equipment on the same furniture.
@@ -1625,23 +1445,24 @@ def _screen_relation_lines(states, people, furniture, entities):
             state = states.get(entity.key)
             if not state or state['category'] != 'V' or not state['bounds']:
                 continue
-            relation = screen_relationship(person_state['bounds'], state['bounds'])
+            relation = screen_intervals(person.key, person_state['bounds'], entity.key, state['bounds'],
+                                        'shot initial frame').value
             horizontal = relation['horizontal'][0]
-            gap = max(0.0, max(person_state['bounds'][0], state['bounds'][0])
-                      - min(person_state['bounds'][2], state['bounds'][2]))
+            gap = relation['horizontal_gap']
             if horizontal == 'overlap' or gap <= .12:
                 if vertical_notes < 2 and relation['vertical'][0] == 'overlap':
                     equipment_top = state['bounds'][1] * 100
                     person_top = person_state['bounds'][1] * 100
                     if equipment_top < person_top - 2:
-                        lines.append(f'The {parent_name(entity)}\'s visible top reaches Y {_pct(equipment_top)}, '
-                                     f'above the top of {parent_name(person)}\'s visible silhouette '
+                        lines.append(f'The {parent_name(entity)}\'s screen-bounds top reaches Y {_pct(equipment_top)}, '
+                                     f'above the screen-bounds top of {parent_name(person)} '
                                      f'(Y {_pct(person_top)}).')
                         vertical_notes += 1
-                if comparisons < 2 and person_state['depth'] and state['depth'] and abs(person_state['depth'] - state['depth']) >= .3:
-                    farther = parent_name(person) if person_state['depth'] > state['depth'] else parent_name(entity)
-                    nearer = parent_name(entity) if farther == parent_name(person) else parent_name(person)
-                    lines.append(f'{farther} stands farther from the camera than {nearer}.')
+                order = depth_order(person_state.get('depth_fact'), state.get('depth_fact'))
+                if comparisons < 2 and order in ('first_nearer', 'second_nearer'):
+                    nearer = parent_name(person) if order == 'first_nearer' else parent_name(entity)
+                    farther = parent_name(entity) if order == 'first_nearer' else parent_name(person)
+                    lines.append(f'{nearer}\'s visible surface is nearer in camera-space depth than {farther}\'s visible surface.')
                     comparisons += 1
     if overlap_seen:
         lines.insert(0, 'Horizontal screen overlap is a screen relationship, not physical occlusion.')
@@ -1650,52 +1471,25 @@ def _screen_relation_lines(states, people, furniture, entities):
 
 def _architecture_background_lines(person, state, extras, entities, pose, names, descriptors, furniture):
     lines = []
-    direction = (person.center[0] - pose.position[0],
-                 person.center[1] - pose.position[1],
-                 person.center[2] - pose.position[2])
-    length = math.sqrt(sum(value * value for value in direction))
-    if length > 1e-6:
-        unit = tuple(value / length for value in direction)
-        best = None
-        for entity in entities.values():
-            if entity.kind != 'wall':
-                continue
-            distance = _ray_box(person.center, unit, entity)
-            if distance is None or distance < .02:
-                continue
-            if best is None or distance < best[1]:
-                best = (entity, distance)
-        if best is not None:
-            wall, distance = best
-            name = descriptors.get(wall.key, {}).get('text', 'wall')
-            lines.append(f'Along the camera\'s viewing direction, the {name} ({names.get(wall.key, wall.key)}) lies '
-                         f'physically behind {parent_name(person)}, {_metres(distance)} beyond their body centre.')
     samples = (extras.get('background') or {}).get(person.key) or {}
-    character_depth = ((state.get('surface_depth') or {}).get('median_m')
-                       if state.get('surface_depth') else state.get('depth'))
-    furniture_keys = {parent.key for parent in furniture}
-    if samples and character_depth is not None:
-        visible = []
-        for key, values in samples.items():
-            entity = entities.get(key)
-            if entity is None or entity.kind not in ('wall', 'object'):
-                continue
-            if key in furniture_keys or any(_bounds_above(entity, parent) for parent in furniture):
-                continue
-            near = values[0]
-            if near < character_depth + .4:
-                continue
-            visible.append((values[2], entity, values))
+    facts = background_relations(person, pose, entities, samples, state.get('depth_fact'), furniture,
+                                 'shot initial frame')
+    visible = []
+    for fact in facts:
+        key = fact.participants[1]
+        entity = entities[key]
+        name = (descriptors.get(key, {}).get('text', names.get(key, parent_name(entity)))
+                if entity.kind == 'wall' else names.get(key, parent_name(entity)))
+        if fact.relation == 'camera-subject ray wall':
+            lines.append(f'The ray from the camera through {parent_name(person)}\'s body centre meets '
+                         f'{name} ({names.get(key, key)}) bounding geometry {_metres(fact.value)} beyond that centre.')
+        else:
+            visible.append((fact.value['pixels'], name, fact.value))
+    if visible:
         visible.sort(key=lambda value: -value[0])
-        if visible:
-            parts = []
-            for count, entity, values in visible[:3]:
-                name = (descriptors.get(entity.key, {}).get('text', names.get(entity.key, parent_name(entity)))
-                        if entity.kind == 'wall' else names.get(entity.key, parent_name(entity)))
-                part = f'{name} ({_metres(values[0])}–{_metres(values[1])} camera-space depth)'
-                parts.append(part)
-            lines.append(f'Around {parent_name(person)}\'s visible position, the background contains '
-                         + ', '.join(parts) + '.')
+        parts = [f'{name} ({_metres(value["near_m"])}–{_metres(value["far_m"])} camera-space depth)'
+                 for _, name, value in visible[:3]]
+        lines.append(f'Around {parent_name(person)}\'s visible position, the background contains ' + ', '.join(parts) + '.')
     return lines
 
 
@@ -1724,15 +1518,23 @@ def _camera_lines(analysis, view, edit, states, names, entities, cardinal):
     lines.append(_view_text(pose_first, cardinal) + '; ' + _camera_axis_phrase(pose_first, cardinal) + '.')
     if subject_entity is not None:
         shape = _orientation_shape(subject_entity, pose_first, cardinal)
-        lines.append(f'Views {parent_name(subject_entity)} from her {shape["side"]} side, '
-                     f'{shape["view"]} ({_angle(abs(shape["angle"]))} from her facing); '
-                     f'camera {_metres(shape["distance"])} from her eye, '
+        if shape['angle'] is None:
+            lines.append(f'Camera side relative to {parent_name(subject_entity)} is unresolved: '
+                         'camera and eye have the same horizontal position.')
+        else:
+            lines.append(f'Views {parent_name(subject_entity)} from their {shape["side"]} side, '
+                     f'{shape["view"]} ({_angle(abs(shape["angle"]))} from their facing); '
+                     f'camera {_metres(shape["distance"])} from their eye, '
                      f'{_metres(abs(shape["rise"]))} {"above" if shape["rise"] >= 0 else "below"} eye level; '
                      f'camera height {_metres(pose_first.position[1])} above the floor.')
     elif len(people) == 1:
         person = people[0]
         shape = _orientation_shape(person, pose_first, cardinal)
-        lines.append(f'Views {parent_name(person)} from the character\'s {shape["side"]} side, '
+        if shape['angle'] is None:
+            lines.append(f'Camera side relative to {parent_name(person)} is unresolved: '
+                         'camera and eye have the same horizontal position.')
+        else:
+            lines.append(f'Views {parent_name(person)} from the character\'s {shape["side"]} side, '
                      f'{shape["view"]} ({_angle(abs(shape["angle"]))} from their facing); '
                      f'camera {_metres(shape["distance"])} from their eye, '
                      f'{_metres(abs(shape["rise"]))} {"above" if shape["rise"] >= 0 else "below"} eye level; '
@@ -1761,57 +1563,39 @@ def _camera_footprint(pose, all_entities):
     for entity in all_entities:
         if entity.kind != 'object' or entity.primitive != 'box':
             continue
-        x, z = _local(entity, pose.position[0], pose.position[2])
-        if abs(x) <= entity.half[0] and abs(z) <= entity.half[2]:
-            top = entity.center[1] + entity.half[1]
-            if pose.position[1] > top:
-                return entity, pose.position[1] - top
+        fact = camera_above_footprint(pose, entity, 'shot initial frame')
+        if fact:
+            return entity, fact.value
     return None
 
 
 def _group_camera_text(pose, people, all_entities, cardinal):
     parent = _common_parent(people, all_entities)
     if parent:
-        local_x = _dot2(pose.position[0] - parent.center[0], pose.position[2] - parent.center[2], parent.right)
-        local_z = _dot2(pose.position[0] - parent.center[0], pose.position[2] - parent.center[2], parent.forward)
-        side = _side_from_local(parent, local_x, local_z, cardinal)
-        edge_gap = abs(local_z) - parent.half[2] if abs(local_x) <= parent.half[0] else abs(local_x) - parent.half[0]
-        distances = [math.hypot(pose.position[0] - person.center[0], pose.position[2] - person.center[2]) for person in people]
-        return (f'Camera is on the {side} of {parent_name(parent)}, '
-                f'{_metres(math.hypot(local_x, local_z))} from its centre and {_metres(max(0, edge_gap))} beyond its edge; '
+        fact = footprint_position(pose.position, parent, 'camera', 'shot initial frame')
+        side = _furniture_position_label(parent, pose.position, cardinal)
+        distances = [horizontal_distance(pose.position, person.center, ('camera', person.key),
+                                         ('camera', 'character centre'), 'shot initial frame').value for person in people]
+        position = (f'inside the {parent_name(parent)} footprint' if fact.value['side'] == 'inside_footprint'
+                    else f'at the {parent_name(parent)}\'s {side}, '
+                         f'{_metres(fact.value["distance_m"])} from its footprint')
+        return (f'Camera ground projection is {position}, '
+                f'{_metres(fact.value["centre_distance_m"])} from its centre in plan; '
                 f'{_metres(pose.position[1])} above the floor. '
-                f'Character distances: {_metres(min(distances))}–{_metres(max(distances))}.')
-    distances = [math.hypot(pose.position[0] - person.center[0], pose.position[2] - person.center[2]) for person in people]
+                f'Horizontal camera-to-character centre distances: {_metres(min(distances))}–{_metres(max(distances))}.')
+    distances = [horizontal_distance(pose.position, person.center, ('camera', person.key),
+                                     ('camera', 'character centre'), 'shot initial frame').value for person in people]
     return (f'Camera is {_metres(pose.position[1])} above the floor; character distances '
             f'{_metres(min(distances))}–{_metres(max(distances))}.')
 
 
 def _common_parent(people, all_entities):
-    parents = []
-    for person in people:
-        for entity in all_entities:
-            if entity is person or entity.kind != 'object':
-                continue
-            relation = _station(person, entity)
-            if relation:
-                parents.append(entity)
-    if not parents:
-        return None
-    counts = {}
-    for parent in parents:
-        counts[parent.key] = (counts.get(parent.key, (0, parent))[0] + 1, parent)
-    return max(counts.values(), key=lambda value: value[0])[1]
+    entities = list(all_entities)
+    candidates = common_station(people, entities, 'shot initial frame').value
+    return next((entity for entity in entities if entity.key == candidates[0]), None) if len(candidates) == 1 else None
 
 
-def _side_from_local(parent, x, z, cardinal):
-    if abs(z) >= abs(x):
-        direction = (parent.forward[0] * (1 if z >= 0 else -1), 0, parent.forward[2] * (1 if z >= 0 else -1))
-    else:
-        direction = (parent.right[0] * (1 if x >= 0 else -1), 0, parent.right[2] * (1 if x >= 0 else -1))
-    return _axis_name(direction, cardinal) + ' side'
-
-
-def _camera_movement_lines(analysis, keyframes, subject, cardinal, start, end):
+def _camera_movement_lines(analysis, keyframes, subject, cardinal, start, end, view=None):
     if len(keyframes) < 2:
         return [f'{_time(start)}–{_time(end)}: camera remains static.']
     lines = []
@@ -1819,13 +1603,9 @@ def _camera_movement_lines(analysis, keyframes, subject, cardinal, start, end):
     for first, last in zip(keyframes, keyframes[1:]):
         if first['time_s'] >= last['time_s']:
             continue
-        delta = [last['position_m'][i] - first['position_m'][i] for i in range(3)]
-        distance = math.hypot(delta[0], delta[2])
-        fov_change = last['fov_y_deg'] - first['fov_y_deg']
-        pose_before = CameraPose(first['position_m'], first['look_at_m'], first['fov_y_deg'])
-        pose_after = CameraPose(last['position_m'], last['look_at_m'], last['fov_y_deg'])
-        dot = max(-1.0, min(1.0, sum(a * b for a, b in zip(pose_before.forward, pose_after.forward))))
-        aim_change = math.degrees(math.acos(dot))
+        fact = camera_track_change(first, last, analysis.get('projection'))
+        delta, distance = fact.value['delta'], fact.value['distance_m']
+        fov_change, aim_change = fact.value['fov_change_deg'], fact.value['aim_change_deg']
         if distance < .02 and abs(fov_change) < .2 and aim_change < 2:
             continue
         moved = True
@@ -1836,13 +1616,21 @@ def _camera_movement_lines(analysis, keyframes, subject, cardinal, start, end):
                          f'to X {_num(last["position_m"][0])}, Z {_num(last["position_m"][2])} m')
         if aim_change >= 2:
             parts.append(f'view direction turns {_angle(aim_change)} toward '
-                         f'{_axis_name(pose_after.forward, cardinal)}')
+                         f'{_axis_name(fact.value["final_forward"], cardinal)}')
         if abs(fov_change) >= .2:
             parts.append(f'FOV {"narrows" if fov_change < 0 else "widens"} from {_angle(first["fov_y_deg"])} '
                          f'to {_angle(last["fov_y_deg"])}')
         if subject is not None:
-            before = _orientation_shape(subject, pose_before, cardinal)['distance']
-            after = _orientation_shape(subject, pose_after, cardinal)['distance']
+            pose_before = pose_from_frame({'position': first['position_m'], 'target': first['look_at_m'],
+                                           'fov_y_deg': first['fov_y_deg'], 'projection': analysis.get('projection')})
+            pose_after = pose_from_frame({'position': last['position_m'], 'target': last['look_at_m'],
+                                          'fov_y_deg': last['fov_y_deg'], 'projection': analysis.get('projection')})
+            subject_before = _scene_at(view, analysis, first['time_s']).get(subject.key, subject) if view else subject
+            subject_after = _scene_at(view, analysis, last['time_s']).get(subject.key, subject) if view else subject
+            before = _orientation_shape(subject_before, pose_before, cardinal,
+                                        f'rendered frame at or before {first["time_s"]} s')['distance']
+            after = _orientation_shape(subject_after, pose_after, cardinal,
+                                       f'rendered frame at or before {last["time_s"]} s')['distance']
             if abs(after - before) >= .02:
                 parts.append(f'camera-to-{parent_name(subject)} distance {_metres(before)} to {_metres(after)}')
         lines.append(f'{_time(first["time_s"])}–{_time(last["time_s"])}: ' + '; '.join(parts) + '.')
@@ -1883,7 +1671,8 @@ def _correction_text(placement, subject, people, cardinal, final_keyframes, name
         new_position = final_keyframes[0].get('position_m')
         new_fov = final_keyframes[0].get('fov_y_deg')
         if position and new_position:
-            shift = math.hypot(new_position[0] - position[0], new_position[2] - position[2])
+            shift = horizontal_distance(new_position, position, ('camera', 'camera'),
+                                        ('corrected camera', 'authored camera'), 'shot initial frame').value
             bits = []
             if shift >= .02:
                 bits.append(f'moved {_metres(shift)}')
@@ -1918,11 +1707,14 @@ def _character_lines(states, names, entities, pose, cardinal):
         if surface:
             line += (f' Visible body surface depth {_metres(surface["near_m"])}–'
                      f'{_metres(surface["far_m"])}.')
-        line += (f' Camera sees the character\'s {shape["side"]} side, {shape["view"]}, '
-                 f'{_angle(abs(shape["angle"]))} from their facing; body screen direction: '
-                 f'{_BODY_PHRASES.get(shape["body"], shape["body"])}.')
+        if shape['angle'] is None:
+            line += ' Camera side relative to the character is unresolved.'
+        else:
+            line += (f' Camera sees the character\'s {shape["side"]} side, {shape["view"]}, '
+                     f'{_angle(abs(shape["angle"]))} from their facing; body screen direction: '
+                     f'{_BODY_PHRASES.get(shape["body"], shape["body"])}.')
         parent = _character_parent(entity, entities)
-        facts = _orientation_facts(entity, entities, parent, cardinal)
+        facts = _orientation_facts(entity, entities, parent, cardinal, 'shot initial frame')
         line += ' ' + _orientation_phrase(facts, cardinal) + '.'
         coverage = state['raw'].get('body_coverage')
         if coverage:
@@ -1975,16 +1767,9 @@ def _equipment_order_lines(states, names, entities):
         if len(children) < 2:
             continue
         children.sort(key=lambda value: (value[0], value[1]))
-        projected = sorted(children, key=lambda value: (value[2]['bounds'][0], value[2]['bounds'][2], value[1]))
-        groups = []
-        for item in projected:
-            left = item[2]['bounds'][0]
-            right = item[2]['bounds'][2]
-            if groups and left < groups[-1]['right'] - .001:
-                groups[-1]['items'].append(item)
-                groups[-1]['right'] = max(groups[-1]['right'], right)
-            else:
-                groups.append({'items': [item], 'right': right})
+        components = screen_interval_groups(children, 'shot initial frame').value
+        by_key = {item[1]: item for item in children}
+        groups = [{'items': [by_key[key] for key in component]} for component in components]
         labels = []
         overlap = False
         for group in groups:
@@ -1992,11 +1777,11 @@ def _equipment_order_lines(states, names, entities):
                               for _, key, state in group['items']]
             if len(names_in_group) > 1:
                 overlap = True
-                labels.append('[' + ' and '.join(names_in_group) + ' overlap; no left-right order inside this group]')
+                labels.append('[' + ' and '.join(names_in_group) + ' are connected by overlapping intervals; no total left-right order inside this group]')
             else:
                 labels.append('[' + names_in_group[0] + ']')
         if overlap:
-            lines.append('  Screen groups from left to right; intervals inside a group overlap: ' +
+            lines.append('  Screen groups from left to right; overlap connections do not imply every pair overlaps: ' +
                          '; '.join(labels) + '.')
         else:
             lines.append('  Screen order left to right: ' + '; '.join(labels) + '.')
@@ -2008,24 +1793,30 @@ def _equipment_order_lines(states, names, entities):
 
 
 def _layer_lines(states, names, entities, report_object_occlusion):
-    layers = {'foreground': [], 'midground': [], 'background': []}
-    characters = {'foreground': [], 'midground': [], 'background': []}
+    layers = {'foreground': [], 'midground': [], 'background': [], 'unconfirmed': []}
+    characters = {'foreground': [], 'midground': [], 'background': [], 'unconfirmed': []}
     for key, state in states.items():
         if state['category'] != 'V' or key not in entities:
             continue
         entity = entities[key]
-        band = state['band'] or 'midground'
+        zones = depth_zones(state.get('depth_fact')) or ('unconfirmed',)
         if entity.is_character:
-            characters.setdefault(band, []).append(names.get(key, key))
+            for band in zones:
+                characters[band].append(names.get(key, key))
             continue
         if entity.kind in ('opening', 'placeholder'):
             continue
-        layers.setdefault(band, []).append((state['depth'] or 0, key, state))
+        for band in zones:
+            layers[band].append((state['depth'] or 0, key, state))
     lines = []
-    for band in ('foreground', 'midground', 'background'):
-        lines.append(band.upper() + ':')
+    for band in ('foreground', 'midground', 'background', 'unconfirmed'):
+        if band == 'unconfirmed' and not layers[band] and not characters[band]:
+            continue
+        lines.append(('UNCONFIRMED SURFACE DEPTH' if band == 'unconfirmed' else band.upper()) + ':')
         if characters.get(band):
-            lines.append('- characters in this depth layer: ' + ', '.join(characters[band]) + '.')
+            description = ('characters without raster-confirmed surface depth: ' if band == 'unconfirmed'
+                           else 'characters whose visible depth range intersects this zone: ')
+            lines.append('- ' + description + ', '.join(characters[band]) + '.')
         items = sorted(layers.get(band, []), key=lambda value: value[0])
         if not items:
             lines.append('- no non-character object in this layer.')
@@ -2114,13 +1905,14 @@ def _offscreen_lines(states, names, entities, peripheral_enabled, report_object_
         entity = entities.get(key)
         category = state['category']
         if category in ('B', 'O') and entity is not None and not entity.is_character:
-            distance = math.hypot(entity.center[0] - pose.position[0], entity.center[2] - pose.position[2])
+            distance = horizontal_distance(entity.center, pose.position, (entity.key, 'camera'),
+                                           ('entity centre', 'camera'), 'shot initial frame').value
             if distance > 3.5 and entity.kind not in ('opening', 'placeholder') and key not in visible_keys:
                 omitted += 1
                 continue
         groups[category].append((key, state))
     for category, title in (('E', 'Peripheral (outside the real frame, inside the extended view)'),
-                            ('H', 'Occluded'), ('B', 'Behind the camera'),
+                            ('H', 'Occluded'), ('B', 'Placement bounds behind the camera'),
                             ('O', 'Outside the analyzed view'), ('U', 'Visibility unresolved'),
                             ('N', 'Not present in the take')):
         items = sorted(groups[category], key=lambda value: names.get(value[0], value[0]))
@@ -2146,13 +1938,16 @@ def _offscreen_lines(states, names, entities, peripheral_enabled, report_object_
                 hidden = ', '.join(names.get(item, item) for item in occluders) if occluders else 'the resolved geometry'
                 lines.append(f'- {name}: fully hidden behind {hidden}.')
             elif category == 'B':
-                lines.append(f'- {name}: behind the camera.')
+                lines.append(f'- {name}: its placement bounds are wholly behind the camera.')
             elif category == 'O':
                 lines.append(f'- {name}: outside the frame or the analyzed extended view.')
             else:
                 reason = state['peripheral'].get('reason')
                 if reason == 'missing_geometry':
                     lines.append(f'- {name}: geometry missing; visibility unresolved.')
+                elif state.get('visibility_fact') and state['visibility_fact'].value['near_clip_or_unresolved']:
+                    lines.append(f'- {name}: geometry is not projectable beyond the camera near plane; '
+                                 'its position behind the camera is not established.')
                 else:
                     lines.append(f'- {name}: visibility unresolved by the render analysis.')
     if not any(groups.values()):
@@ -2222,21 +2017,26 @@ def _event_lines(analysis, view, timeline, names, entities, cardinal, report_obj
         previous_visible = visible
         for key in visible:
             actual = next((entity for entity in frame.get('scene_entities', ()) if entity.key == key), entities[key])
-            shape = _safe_shape(actual, pose_now, cardinal)
+            shape = _safe_shape(actual, pose_now, cardinal, f'frame {frame["frame_index"]} at {frame["time_s"]} s')
+            if shape is None:
+                continue
             old = previous_shapes.get(key)
             if old and (old['view'] != shape['view'] or old['side'] != shape['side']):
-                events.append(f'{when}: camera now sees {names.get(key, key)} from her '
-                              f'{shape["side"]} side, {shape["view"]}.')
+                if shape['angle'] is None:
+                    events.append(f'{when}: camera side relative to {names.get(key, key)} is unresolved.')
+                else:
+                    events.append(f'{when}: camera now sees {names.get(key, key)} from their '
+                                  f'{shape["side"]} side, {shape["view"]}.')
             previous_shapes[key] = shape
         previous = states
     return _collapse_events(events)
 
 
-def _safe_shape(entity, pose, cardinal):
+def _safe_shape(entity, pose, cardinal, time_scope='sampled state'):
     try:
-        return _orientation_shape(entity, pose, cardinal)
+        return _orientation_shape(entity, pose, cardinal, time_scope)
     except Exception:
-        return {'side': 'front', 'view': 'frontal', 'angle': 0, 'distance': 0, 'rise': 0, 'body': 'away from camera'}
+        return None
 
 
 def _collapse_events(events):
@@ -2290,9 +2090,11 @@ def _motion_interval_lines(analysis, view, names, entities, cardinal):
             before_parent = _character_parent(before, before_scene)
             after_parent = _character_parent(after, after_scene)
             before_phrase = _orientation_phrase(
-                _orientation_facts(before, before_scene, before_parent, cardinal), cardinal)[len('Body: '):]
+                _orientation_facts(before, before_scene, before_parent, cardinal,
+                                   f'rendered frame at or before {clip_start} s'), cardinal)[len('Body: '):]
             after_phrase = _orientation_phrase(
-                _orientation_facts(after, after_scene, after_parent, cardinal), cardinal)[len('Body: '):]
+                _orientation_facts(after, after_scene, after_parent, cardinal,
+                                   f'rendered frame at or before {clip_end} s'), cardinal)[len('Body: '):]
             if start < clip_start - 1e-9:
                 lines.append(f'{_time(start)}–{_time(clip_start)}: {name} {before_phrase}.')
             lines.append(f'{_time(clip_start)}–{_time(clip_end)}: {name} turns from '
@@ -2306,7 +2108,8 @@ def _motion_interval_lines(analysis, view, names, entities, cardinal):
             after = after_scene.get(key, entities.get(key))
             if before is None or after is None:
                 continue
-            distance = math.hypot(after.center[0] - before.center[0], after.center[2] - before.center[2])
+            distance = horizontal_distance(after.center, before.center, (key, key),
+                                           ('later centre', 'earlier centre'), f'{clip_start}–{clip_end} s').value
             if distance < .02:
                 continue
             line = (f'{_time(clip_start)}–{_time(clip_end)}: {name} moves {_metres(distance)} from '
@@ -2317,9 +2120,11 @@ def _motion_interval_lines(analysis, view, names, entities, cardinal):
                 before_parent = _character_parent(before, before_scene)
                 after_parent = _character_parent(after, after_scene)
                 before_phrase = _orientation_phrase(
-                    _orientation_facts(before, before_scene, before_parent, cardinal), cardinal)[len('Body: '):]
+                    _orientation_facts(before, before_scene, before_parent, cardinal,
+                                       f'rendered frame at or before {clip_start} s'), cardinal)[len('Body: '):]
                 after_phrase = _orientation_phrase(
-                    _orientation_facts(after, after_scene, after_parent, cardinal), cardinal)[len('Body: '):]
+                    _orientation_facts(after, after_scene, after_parent, cardinal,
+                                       f'rendered frame at or before {clip_end} s'), cardinal)[len('Body: '):]
                 line += f'; body turns from {before_phrase} to {after_phrase}'
             lines.append(line + '.')
     return lines
@@ -2331,7 +2136,7 @@ def _movement_lines(analysis, view, edit, timeline, names, entities, cardinal, r
     subject_id = ((view.get('shot').subject or {}) if view.get('shot') else {}).get('char_id')
     subject = entities.get(subject_id) if subject_id else None
     lines = ['MOVEMENT AND CHANGES']
-    lines.extend(_camera_movement_lines(analysis, edit.get('keyframes') or [], subject, cardinal, start, end))
+    lines.extend(_camera_movement_lines(analysis, edit.get('keyframes') or [], subject, cardinal, start, end, view))
     lines.extend(_motion_interval_lines(analysis, view, names, entities, cardinal))
     events = _event_lines(analysis, view, timeline, names, entities, cardinal, report_object_occlusion)
     if events:
@@ -2373,9 +2178,15 @@ def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, enti
     initial = timeline[0][1]
     initial_entities = {entity.key: entity for entity in frames[0].get('scene_entities', analysis['entities'])}
     extras = (storage.get('extras') or {}).get(pose_key(frames[0])) or {}
-    for key, sample in (extras.get('surface_depth') or {}).items():
+    stored = storage['facts'].for_frame(frames[0]['frame_index'])
+    for key, fact in (stored.get('depth') or {}).items():
         if key in initial:
-            initial[key]['surface_depth'] = sample
+            initial[key]['depth_fact'] = fact
+            if fact.value['visible_surface']:
+                initial[key]['surface_depth'] = fact.value['visible_surface']
+    for key, fact in (stored.get('visible_centre') or {}).items():
+        if key in initial:
+            initial[key]['visible_centre'] = fact
     pose = pose_from_frame(frames[0])
     cardinal = (analysis['scene'].get('coordinate_system') or {}).get('cardinal_directions') or {}
     visible_people = [initial_entities[key] for key, state in initial.items()
@@ -2385,7 +2196,9 @@ def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, enti
     walls = [entity for entity in initial_entities.values() if entity.kind == 'wall']
     descriptors = _wall_descriptors(walls, cardinal)
     lines = [f'SHOT {edit["shot_id"]} | {_time(start)}–{_time(end)} s',
-             f'Rendered interval: frames {frames[0]["frame_index"]}–{frames[-1]["frame_index"]} at {analysis["fps"]} fps.']
+             f'Rendered interval: frames {frames[0]["frame_index"]}–{frames[-1]["frame_index"]} at {analysis["fps"]} fps.',
+             f'Composition facts describe frame {frames[0]["frame_index"]} at {_time(frames[0]["time_s"])} s; '
+             'later changes are stated with their times.']
     lines.extend(_camera_lines(analysis, view, edit, initial, names, initial_entities, cardinal))
     lines.extend(_camera_furniture_lines(pose, furniture, visible_people, initial_entities, cardinal))
     lines.extend(_projected_furniture_lines(pose, furniture, visible_people, initial, WIDTH / HEIGHT, names))
@@ -2445,6 +2258,14 @@ def _performance_source(prompt):
 
 
 def serialize(prompt, analysis, storage, peripheral, full=True, peripheral_enabled=True, report_object_occlusion=False):
+    """Serialize from one fact scope: every relation below is measured through the shared store."""
+    from .unified_spatial_facts import facts_scope
+    with facts_scope(storage['facts']):
+        return _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled,
+                          report_object_occlusion)
+
+
+def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, report_object_occlusion):
     ids, raws, entities, names = _registry(analysis, full, peripheral)
     cardinal, axes = _world_axes(analysis)
     lines = ['[REFERENCE BINDINGS]']

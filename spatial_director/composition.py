@@ -1,12 +1,12 @@
 """The computed composition of each shot, written for the prompt compiler."""
 
 import json
-import math
 
 from .camera import FPS
 from .projection import (BAND_ORDER, DEPTH_BANDS, NEAR_CLIP, REGION_ORDER, SAMPLE_COLUMNS, SAMPLE_ROWS,
                          summarize_shot, _entity, _items, _dict, pose_from_frame)
 from .scene_projection import _visibility
+from .unified_spatial_facts import anatomical_offset
 
 
 def _number(value):
@@ -88,12 +88,11 @@ def _static_line(summary):
 
 
 def _relation(entity, character):
-    dx = entity.center[0] - character.center[0]
-    dz = entity.center[2] - character.center[2]
-    forward = dx * character.forward[0] + dz * character.forward[2]
-    left = dx * character.right[0] + dz * character.right[2]
+    fact = anatomical_offset(character, entity)
+    forward = fact.value['forward_m']
+    left = fact.value['left_m']
     position = "in front of" if forward > 1e-9 else "behind" if forward < -1e-9 else "level with"
-    return position, forward, left, math.hypot(dx, dz)
+    return position, forward, left, fact.value['distance_m']
 
 
 def _relations_not_in_view(entity, characters):
@@ -198,6 +197,9 @@ def spatial_text(analysis, report_object_occlusion=True, full_spatial_context=Tr
         f"frames: {analysis['frame_count']} at {FPS} fps | shots: {len(shots)}",
         "screen coordinates are frame fractions from the top-left corner; ranges cover every frame of the shot "
         "and may leave 0-1 past a frame edge",
+        "the near clip and the camera plane are distinct: geometry wholly in front of the near plane is reported "
+        "as inside the near clip, while a behind-camera classification requires the complete bounding range at "
+        "nonpositive camera Z; frame counts use the same classification as the rendered composition",
         "character visibility samples opaque previs geometry; static boxes are reported by "
         "frame coverage",
         ("interior objects: every object whose projected bounds intersect the camera frame is reported with its "

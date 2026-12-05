@@ -3,59 +3,16 @@
 Visibility is a finite box-surface ray sample, not an exact hidden-surface solution.
 """
 from .render import uses_visual_proxy
-from .projection import (NEAR_CLIP, HIT_EPSILON, _dict, _items, _entity,
-                         _ray_box, _ray_opaque, _screen, _sub, _to_camera, pose_from_frame)
+from .projection import _dict, _items, _entity, pose_from_frame
+from .unified_spatial_facts import sampled_box_visibility
 
 SCHEMA = "spatialdirector.scene_projection/2"
 BBOX_CHANGE = 0.1  # fraction of frame width or height
 DEPTH_CHANGE_M = 0.5
 
 
-def _surface(entity):
-    # Sample all six oriented box faces, including their centres and edges.
-    for axis in range(3):
-        other = [i for i in range(3) if i != axis]
-        for sign in (-1, 1):
-            for a in (-1, 0, 1):
-                for b in (-1, 0, 1):
-                    local = [0.0, 0.0, 0.0]
-                    local[axis] = sign * entity.half[axis]
-                    local[other[0]] = a * entity.half[other[0]]
-                    local[other[1]] = b * entity.half[other[1]]
-                    yield (entity.center[0] + local[0] * entity.right[0] + local[2] * entity.forward[0],
-                           entity.center[1] + local[1],
-                           entity.center[2] + local[0] * entity.right[2] + local[2] * entity.forward[2])
-
-
 def _visibility(pose, entity, entities, aspect):
-    count = blocked = 0
-    blockers = set()
-    for point in _surface(entity):
-        view = _to_camera(pose, point)
-        if view[2] <= NEAR_CLIP:
-            continue
-        x, y = _screen(pose, view, aspect)
-        if not (0 <= x <= 1 and 0 <= y <= 1):
-            continue
-        direction = _sub(point, pose.position)
-        own_hit = _ray_box(pose.position, direction, entity)
-        if own_hit is None:
-            continue
-        count += 1
-        nearest, blocker = own_hit - HIT_EPSILON, None
-        for other in entities:
-            if other is entity or other.kind in ("opening", "placeholder"):
-                continue
-            hit = _ray_opaque(pose.position, direction, other)
-            if hit is not None and hit < nearest:
-                nearest, blocker = hit, other
-        if blocker is not None:
-            blocked += 1
-            blockers.add((blocker.kind, blocker.key, blocker.name))
-    return {"state": ("unknown" if not count else "fully_occluded_sampled" if count == blocked
-                      else "partly_occluded_sampled" if blocked else "visible_sampled"),
-            "samples_in_frame": count, "samples_blocked": blocked,
-            "occluders": [{"kind": kind, "id": key, "name": name} for kind, key, name in sorted(blockers)]}
+    return sampled_box_visibility(pose, entity, entities, aspect).value
 
 
 def _registered(scene):
@@ -115,6 +72,9 @@ def scene_projection(analysis, report_object_occlusion=True, full_spatial_contex
                     is_character = actual_entity.is_character
                     state = {"projection": "in_frame" if projected else record["state"],
                              "bbox": None, "region": None, "depth_m": None, "depth_band": None}
+                    if state['projection'] == 'behind' and record.get('bounds_far_m', 0) > 0:
+                        # analyze_frame already classified with the shared bounding-depth fact.
+                        state['projection'] = 'near_clip'
                     if report_object_occlusion or is_character:
                         state["visibility"] = {"state": "outside_projection", "occluders": []}
                     if "bbox" in record:

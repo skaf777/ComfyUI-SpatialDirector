@@ -1,11 +1,24 @@
 import json
 import unittest
+from unittest.mock import patch
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot, static_camera
 from spatial_director.compiler import compiler_input
 from spatial_director.scene_projection import scene_projection
 
 
 class SceneProjection(unittest.TestCase):
+    def test_geometry_inside_near_plane_is_not_reported_behind(self):
+        doc = scene(objects=[box('near', 'Near', (0, 0, .01), (.01, .01, .01)),
+                             box('behind', 'Behind', (0, 0, -1), (.1, .1, .1))])
+        camera = camera_doc([shot('s', 0, .125, static_camera((0, 0, 0), (0, 0, 1), 60))], .125)
+        with patch('spatial_director.projection._prepare_metric',
+                   side_effect=lambda shot, *args: (shot.keyframes, 'ok', None)):
+            analysis, _ = analyze(doc, camera, .125)
+        states = {item['id']: item['initial']['projection']
+                  for item in scene_projection(analysis)['shots'][0]['objects']}
+        self.assertEqual(states['near'], 'near_clip')
+        self.assertEqual(states['behind'], 'behind')
+
     def test_opposite_views_reverse_screen_and_depth(self):
         doc = scene(objects=[box('left', 'Left', (-1, 0, 0), (.2, 1, .2)),
                              box('near', 'Near', (0, 0, -1), (.2, 1, .2)),

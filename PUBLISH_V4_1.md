@@ -1,5 +1,9 @@
 # SpatialDirector V4.1 + PERSPECTIVE — GitHub publication handoff
 
+> **Historical baseline:** this file describes the V4.1 state. The current working tree also
+> contains the Unified Spatial Facts stage and the CUDA/ray modules. Use
+> **`PUBLISH_UNIFIED_FACTS.md`** for the current file list, test counts and publication steps.
+
 Status: **ready for maintainer review / not pushed**.
 
 This file is for the next agent or maintainer who publishes the V4.1 serializer and the

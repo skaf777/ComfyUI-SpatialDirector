@@ -281,7 +281,12 @@ def _visual_proxy_layer(pose, entity, width, height, background, depth, ids=None
 
 def visual_proxy_masks(pose, entity, width, height, background, depth, ids=None, owner=None):
     """Isolated proxy and its visible part, depth-tested only against physical geometry."""
-    isolated, visible, _, _ = _visual_proxy_layer(pose, entity, width, height, background, depth, ids, owner)
+    proxy_ids, proxy_depth = _render_id_depth_buffers(pose, visual_proxy_mesh(entity), width, height, background, floor=False)
+    isolated = proxy_ids != 0
+    unobstructed = proxy_depth >= depth - 1e-6
+    if ids is not None and owner is not None:
+        unobstructed |= ids == owner
+    visible = isolated & unobstructed
     return isolated, visible
 
 
@@ -538,7 +543,7 @@ def _draw(image, depth, surface, normals, triangle, color, part, normal, tan_hal
     normals[y0:y1 + 1, x0:x1 + 1][update] = normal
 
 
-def _rasterize(image, depth, surface, normals, pose, mesh, width, height):
+def _rasterize_cpu(image, depth, surface, normals, pose, mesh, width, height):
     if len(mesh.triangles) == 0:
         return
     offset = mesh.vertices - np.asarray(pose.position, dtype=np.float32)
@@ -557,6 +562,17 @@ def _rasterize(image, depth, surface, normals, pose, mesh, width, height):
                 _draw(image, depth, surface, normals, polygon, mesh.colors[index], mesh.parts[index], mesh.normals[index], pose.tan_half, width, height)
         else:
             _draw(image, depth, surface, normals, triangle, mesh.colors[index], mesh.parts[index], mesh.normals[index], pose.tan_half, width, height)
+
+
+def _rasterize(image, depth, surface, normals, pose, mesh, width, height):
+    from .raster_backend import active_backend, CudaBackendError
+    backend = active_backend()
+    if backend is None:
+        return _rasterize_cpu(image, depth, surface, normals, pose, mesh, width, height)
+    try:
+        backend.rasterize(image, depth, surface, normals, pose, mesh, width, height)
+    except Exception as exc:
+        raise CudaBackendError(str(exc)) from exc
 
 
 @lru_cache(maxsize=16)
@@ -591,6 +607,25 @@ def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_
     # Nearest-neighbour sampling keeps the ID and depth at exactly the same ray as colour.
     return (image[source_y, source_x], depth[source_y, source_x],
             surface[source_y, source_x], normals[source_y, source_x])
+
+
+def _render_id_depth_buffers(pose, mesh, width, height, background, floor=True):
+    from .raster_backend import active_backend
+    if active_backend() is None:
+        _, depth, ids, _ = _render_buffers(pose, mesh, width, height, background, floor=floor)
+        return ids, depth
+    inner_width, inner_height, source_y, source_x = _warp_indices(width, height, pose.distortion)
+    inner_pose = copy(pose)
+    inner_pose.tan_half *= inner_height / height
+    if floor:
+        rows = np.minimum((np.arange(inner_height) * height / inner_height).astype(np.intp), height - 1)
+        columns = np.minimum((np.arange(inner_width) * width / inner_width).astype(np.intp), width - 1)
+        _, depth = _floor_layer(inner_pose, inner_width, inner_height, background[rows[:, None], columns[None, :]].copy())
+    else:
+        depth = np.zeros((inner_height, inner_width), dtype=np.float32)
+    ids = np.zeros((inner_height, inner_width), dtype=np.int32)
+    _rasterize(None, depth, ids, None, inner_pose, mesh, inner_width, inner_height)
+    return ids[source_y, source_x], depth[source_y, source_x]
 
 
 def _outline(image, depth, surface, normals):
@@ -674,6 +709,11 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
             previous[key] = index
             if len(previous) > 256:
                 previous.popitem(last=False)
+
+    from .raster_backend import active_performance
+    performance = active_performance()
+    if performance is not None:
+        performance.count('Unique frames', len(unique))
 
     def draw(item):
         index, frame = item

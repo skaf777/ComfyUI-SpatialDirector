@@ -69,7 +69,8 @@ class RenderedComposition(unittest.TestCase):
         text = rendered_shot_composition(a)
         self.assertIn('description="Open passage to the far room."', text)
         self.assertIn('"Far wall" [id="far"', text)
-        self.assertIn('"passage" -> "far"', text)
+        self.assertIn('no raster-confirmed surface depth: "passage"', text)
+        self.assertNotIn('"passage" nearer than "far"', text)
         self.assertIn('reference-visibility=', text)
         self.assertEqual(self.state(a)['far']['status'], 'visible')
 

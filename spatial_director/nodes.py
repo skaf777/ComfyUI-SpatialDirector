@@ -12,7 +12,7 @@ from comfy_api.latest import ComfyExtension, io, ui
 from .camera import read_camera
 from .compiler import prepare_compiler_input, finish_compiler_input, compact_peripheral_data
 from .spatial_facts import serialize as semantic_compiler_input
-from .composition import diagnostics, spatial_text
+from .composition import diagnostics
 from .debug_log import begin_render
 from .debug_map import debug_json, read_debug_data
 from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_duration, parse_packet,
@@ -99,6 +99,9 @@ class SpatialDirectorRender(io.ComfyNode):
                                          "an sha256 of each input, which input changed, the result cache key, "
                                          "HIT or MISS, an sha256 of every output and the timings. It never "
                                          "changes the frames, the other outputs or the cache key."),
+                io.Boolean.Input("gpu_acceleration", display_name="GPU ACCELERATION", optional=True,
+                                 default=False, label_on="ON", label_off="OFF",
+                                 tooltip="Accelerate spatial rasterization using NVIDIA CUDA."),
                 io.Boolean.Input("report_object_occlusion", display_name="OBJECT OCCLUSION",
                                  optional=True, default=False, label_on="ON", label_off="OFF",
                                  tooltip="ON adds object occlusion status, visible-pixel counts and occluders. "
@@ -153,9 +156,40 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False) -> io.NodeOutput:
+        arguments = dict(locals())
+        arguments.pop('cls')
+        arguments.pop('gpu_acceleration')
+        import warnings
+        from .raster_backend import raster_session, CudaBackendError
+        from .ray_engine import ray_session
+        backend = None
+        try:
+            with raster_session(gpu_acceleration) as backend:
+                with ray_session(backend) as rays:
+                    try:
+                        return cls._execute(**arguments)
+                    finally:
+                        rays.report()
+        except CudaBackendError as exc:
+            if backend is not None:
+                for cache, key in backend.cache_entries:
+                    cache.discard(key)
+            warnings.warn(f'SpatialDirector CUDA failed; retrying on CPU: {exc}', RuntimeWarning)
+            with raster_session(False) as backend:
+                with ray_session(backend) as rays:
+                    try:
+                        return cls._execute(**arguments)
+                    finally:
+                        rays.report()
+
+    @classmethod
+    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4) -> io.NodeOutput:
+        from .raster_backend import active_performance, track_cache
+        performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
         cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+        track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
             trace.cache_hit(cache_key, cached)
@@ -163,18 +197,24 @@ class SpatialDirectorRender(io.ComfyNode):
         trace.cache_miss(cache_key)
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
                                    perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+        track_cache(PREVIS_BASE, base_key)
         base = PREVIS_BASE.get(base_key)
+        context = None
         if base is None:
             camera, prompt = read_camera(storyboard_result)
-            analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective)
+            with performance.measure('Scene analysis and smart camera'):
+                analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective)
             if analysis["frame_count"] == 0:
                 raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
                                  "to render.")
             camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
             report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
-            context = RenderContext(analysis)
-            frames = render_frames(analysis, context=context, contrast_previs=contrast_previs,
-                                   proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+            performance.count('Total frames', analysis['frame_count'])
+            with performance.measure('Geometry preparation'):
+                context = RenderContext(analysis)
+            with performance.measure('Previs render'):
+                frames = render_frames(analysis, context=context, contrast_previs=contrast_previs,
+                                       proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
             base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
                     "frames": frames, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)
@@ -183,22 +223,29 @@ class SpatialDirectorRender(io.ComfyNode):
                                                  report_object_occlusion, False,
                                                  full_spatial_context, peripheral_vision=False,
                                                  perspective=perspective)
+        track_cache(PREVIS_DESCRIPTION, description_key)
         prepared = PREVIS_DESCRIPTION.get(description_key)
         if prepared is None:
-            text = spatial_text(analysis, report_object_occlusion, full_spatial_context)
-            prepared = prepare_compiler_input(base["prompt"], analysis, text,
-                                              report_object_occlusion=report_object_occlusion,
-                                              full_spatial_context=full_spatial_context,
-                                              strict_visibility=True, cache_peripheral_data=True, collect_compact=True)
+            with performance.measure('Composition analysis'):
+                # One call builds SPATIAL_TEXT inside the compact fact scope and returns the same
+                # string in prepared['spatial'] for both the SPATIAL_TEXT output and the
+                # [SPATIAL_TEXT] block of COMPILER_INPUT. Do not precompute it here: an early
+                # call would measure the same relations outside the shared SpatialFactStore.
+                prepared = prepare_compiler_input(base["prompt"], analysis, spatial=None, context=context,
+                                                  report_object_occlusion=report_object_occlusion,
+                                                  full_spatial_context=full_spatial_context,
+                                                  strict_visibility=True, cache_peripheral_data=True, collect_compact=True)
             PREVIS_DESCRIPTION.put(description_key, prepared)
         text = prepared["spatial"]
         with prepared['lock']:
-            peripheral = compact_peripheral_data(prepared, analysis, peripheral_vision,
-                                                 peripheral_horizontal, peripheral_vertical,
-                                                 peripheral_left, peripheral_right)
-            compact = semantic_compiler_input(base['prompt'], analysis, prepared['compact'], peripheral,
-                                             full_spatial_context, peripheral_vision,
-                                             report_object_occlusion=report_object_occlusion)
+            with performance.measure('Peripheral context'):
+                peripheral = compact_peripheral_data(prepared, analysis, peripheral_vision,
+                                                     peripheral_horizontal, peripheral_vertical,
+                                                     peripheral_left, peripheral_right)
+            with performance.measure('Prompt serialization'):
+                compact = semantic_compiler_input(base['prompt'], analysis, prepared['compact'], peripheral,
+                                                 full_spatial_context, peripheral_vision,
+                                                 report_object_occlusion=report_object_occlusion)
             full = finish_compiler_input(prepared, analysis, peripheral_vision,
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)
