@@ -1,0 +1,858 @@
+[REFERENCE BINDINGS]
+AUTHORITY | WORLD LAYOUT is the resolved physical scene; CHARACTER STAGING is the resolved start-of-take staging; SHOT COMPOSITIONS are the rendered edit and visibility. The author text supplies appearance, performance and dialogue only; it does not change the resolved geometry.
+Стена (1): Picture 7.
+Стена (2): Picture 9.
+Стена (3): Picture 8.
+South open passage to technical room: Picture 6.
+Chara: Picture 2; blue mannequin.
+Niza: Picture 1; green mannequin.
+Tair: Picture 4; pink mannequin.
+Irma: Picture 3; orange mannequin.
+Video 1: resolved camera, framing, blocking and shot continuity.
+[/REFERENCE BINDINGS]
+[WORLD LAYOUT]
+World axes: +X = east; -X = west; +Z = south; -Z = north.
+Mapped wall extent: X -4.19 to 4.1 m; Z -3.69 to 9.35 m. The extent is not a room-area claim.
+Placement notes: "above" and "inside" describe bounding volumes, not proven contact or containment; wall proximity is geometric, not an authored attachment.
+Architecture:
+- south–north normal-axis long wall segment (Стена (1)), south–north normal-axis long wall segment (Стена (9)) are parallel within 10° of the first-listed wall axis.
+- The nearest footprint gap between south–north normal-axis long wall segment (Стена (1)) and south–north normal-axis long wall segment (Стена (9)) is 12.71 m.
+- west–east normal-axis long wall segment (Стена (2)), west–east normal-axis long wall segment (Стена (3)) are parallel within 10° of the first-listed wall axis.
+- The nearest footprint gap between west–east normal-axis long wall segment (Стена (2)) and west–east normal-axis long wall segment (Стена (3)) is 7.96 m.
+- The axes of south–north normal-axis long wall segment (Стена (1)) and west–east normal-axis long wall segment (Стена (2)) are perpendicular within 10° (90°).
+- west–east normal-axis short wall segment (Стена (5)) runs south–north; its footprint touches or overlaps the nearest wall footprint (Стена (10), Стена (2), Стена (7)).
+- south–north normal-axis short wall segment (Стена (6)) runs east–west; 0.03 m from the nearest wall footprint (Стена (3)).
+- west–east normal-axis short wall segment (Стена (8)) runs south–north; its footprint touches or overlaps the nearest wall footprint (Стена (4), Стена (9)).
+- east–west normal-axis short wall segment (Стена (10)) runs north–south; its footprint touches or overlaps the nearest wall footprint (Стена (5), Стена (9)).
+- west–east normal-axis short wall segment (Стена (4)) runs south–north; its footprint touches or overlaps the nearest wall footprint (Стена (3), Стена (8)).
+- south–north normal-axis short wall segment (Стена (7)) runs east–west; its footprint touches or overlaps the nearest wall footprint (Стена (5)).
+South–north normal-axis long wall segment (Стена (1), Picture 7): 8.11 m × 0.15 m footprint, 2.7 m high; centre X -0.02, Z -3.61 m; long axis along east–west.
+  Main laboratory door: 1.8 m × 0.25 m footprint, 2.3 m high; centre X 2.29, Z -3.46 m; long axis along east–west; top at 2.3 m above the floor.
+    Near the wall: toward the east end (21% from that end), footprints touch or overlap in plan (plan bounds).
+  Дисплей Настенный.: 1.52 m × 0.06 m footprint, 2.3 m high; centre X -2.34, Z -3.51 m; long axis along east–west; top at 2.3 m above the floor.
+    Near the wall: toward the west end (21% from that end), footprints touch or overlap in plan (plan bounds).
+  Тумба с оборудованием.: 0.4 m × 0.23 m footprint, 1.9 m high; centre X -1.06, Z -3.31 m; top at 1.9 m above the floor.
+    Near the wall: near its middle (37% from the west end), 0.02 m from the wall footprint (plan bounds).
+East–west normal-axis short wall segment (Стена (10)): 3.64 m × 0.15 m footprint, 2.7 m high; centre X 3.97, Z 7.43 m; long axis along north–south.
+West–east normal-axis long wall segment (Стена (2), Picture 9): 6.32 m × 0.15 m footprint, 2.7 m high; centre X 4.02, Z -0.45 m; long axis along south–north.
+  Storage and instrument unit: 0.41 m × 0.3 m footprint, 1.9 m high; centre X 3.76, Z -3.02 m; top at 1.9 m above the floor.
+    Near the wall: toward the north end (9% from that end), 0.04 m from the wall footprint (plan bounds).
+  a work table with wall  monitor: 0.72 m × 0.49 m footprint, 1.9 m high; centre X 3.64, Z -2.37 m; top at 1.9 m above the floor.
+    Near the wall: toward the north end (20% from that end), 0.06 m from the wall footprint (plan bounds).
+  Стол с оборудованием: 1.58 m × 0.48 m footprint, 1.9 m high; centre X 3.66, Z 1.22 m; long axis along north–south; top at 1.9 m above the floor.
+    Near the wall: toward the south end (24% from that end), 0.03 m from the wall footprint (plan bounds).
+  Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.: 2.23 m × 0.23 m footprint, 2.3 m high; centre X 3.74, Z -0.79 m; long axis along south–north; top at 2.3 m above the floor.
+    Near the wall: near its middle (45% from the north end), 0.08 m from the wall footprint (plan bounds).
+West–east normal-axis long wall segment (Стена (3), Picture 8): 7.35 m × 0.15 m footprint, 2.7 m high; centre X -4.1, Z 0.07 m; long axis along south–north.
+  Tall plant chamber (4): 0.5 m × 0.5 m footprint, 1.7 m high; centre X -3.75, Z -2.45 m; top at 1.7 m above the floor.
+    Near the wall: toward the north end (16% from that end), 0.01 m from the wall footprint (plan bounds).
+  a work table with a wall  monitors: 3.8 m × 0.47 m footprint, 1.9 m high; centre X -3.74, Z -0.01 m; long axis along north–south; top at 1.9 m above the floor.
+    Near the wall: near its middle (49% from the north end), 0.04 m from the wall footprint (plan bounds).
+    - Микроскоп.: inside the bounds of a work table with a wall  monitors (geometric placement); 0.27 m × 0.25 m footprint, 1.7 m high; centre X -3.68, Z -1.17 m.
+    - Рабочие мониторы.: inside the bounds of a work table with a wall  monitors (geometric placement); 0.27 m × 0.25 m footprint, 1.7 m high; centre X -3.69, Z 1.05 m.
+West–east normal-axis short wall segment (Стена (4)): 2.04 m × 0.15 m footprint, 2.7 m high; centre X -4.12, Z 4.76 m; long axis along south–north.
+West–east normal-axis short wall segment (Стена (5)): 2.9 m × 0.15 m footprint, 2.7 m high; centre X 4, Z 4.16 m; long axis along south–north.
+South–north normal-axis short wall segment (Стена (6)): 1.6 m × 0.15 m footprint, 2.7 m high; centre X -3.2, Z 3.17 m; long axis along east–west.
+South–north normal-axis short wall segment (Стена (7)): 1.5 m × 0.17 m footprint, 2.7 m high; centre X 3.21, Z 3.25 m; long axis along east–west.
+  Tall plant chamber (3): 0.5 m × 0.5 m footprint, 1.7 m high; centre X 3.07, Z 2.79 m; top at 1.7 m above the floor.
+    Near the wall: near its middle (41% from the west end), 0.12 m from the wall footprint (plan bounds).
+West–east normal-axis short wall segment (Стена (8)): 3.5 m × 0.15 m footprint, 2.7 m high; centre X -4.12, Z 7.53 m; long axis along south–north.
+South–north normal-axis long wall segment (Стена (9)): 8.05 m × 0.15 m footprint, 2.7 m high; centre X -0.09, Z 9.27 m; long axis along east–west.
+  Вмонтированные компьютерные консоли панели на стене.: 5.59 m × 0.57 m footprint, 1 m high; centre X -0.23, Z 8.82 m; long axis along east–west; top at 1 m above the floor.
+    Near the wall: near its middle (48% from the west end), 0.08 m from the wall footprint (plan bounds).
+Central research workstation: 3.2 m × 1.5 m footprint, 0.95 m high; centre X 0.05, Z 0 m; long axis along east–west; top at 0.95 m above the floor.
+  Items above/inside Central research workstation, in order from the west end to the east end:
+  - White articulated robotic manipulator: 17% along; 0.03 m toward north of the centreline; 0.45 m × 0.45 m footprint, 1.4 m high; centre X -1.02, Z -0.03 m.
+  - Transparent cylindrical containment chamber: 48% along; on the centreline; 0.55 m × 0.55 m footprint, 0.8 m high; centre X 0, Z 0 m.
+    - Triangular alien artefact: inside the bounds of Transparent cylindrical containment chamber (geometric containment); 0.15 m × 0.15 m footprint, 0.15 m high; centre X 0, Z 0 m.
+  - Analysis terminal: 81% along; 0.45 m toward south of the centreline; 0.4 m × 0.3 m footprint, 0.28 m high; centre X 1.03, Z 0.45 m.
+  - Automated sample scanner: 82% along; 0.06 m toward north of the centreline; 0.35 m × 0.35 m footprint, 0.3 m high; centre X 1.08, Z -0.06 m.
+  Adjacent equipment centres: White articulated robotic manipulator to Transparent cylindrical containment chamber 1.02 m; Transparent cylindrical containment chamber to Analysis terminal 1.12 m; Analysis terminal to Automated sample scanner 0.51 m.
+Glass-fronted storage unit with plant: 0.71 m × 0.69 m footprint, 1.9 m high; centre X -3.62, Z 2.62 m; top at 1.9 m above the floor.
+South open passage to technical room (reference landmark): 4.79 m × 0.38 m footprint, 2.4 m high; centre X 0.05, Z 3.26 m; long axis along east–west; Picture 6.
+Tall plant chamber (1): 0.5 m × 0.5 m footprint, 1.7 m high; centre X 3.66, Z 2.82 m; top at 1.7 m above the floor.
+Tall plant chamber (2): 0.5 m × 0.5 m footprint, 1.7 m high; centre X -3.75, Z -2.99 m; top at 1.7 m above the floor.
+Стул. (1): 0.36 m × 0.24 m footprint, 1.7 m high; centre X -2.98, Z 2.6 m; top at 1.7 m above the floor.
+Стул. (2): 0.36 m × 0.24 m footprint, 1.7 m high; centre X 3.18, Z 1.15 m; top at 1.7 m above the floor.
+Scene limitations: Системы координат метрической карты и раскадровки не подтверждены: недостаточно числовых совпадений объектов для подтверждения осей (2). Перемещения персонажей из Storyboard не применялись..
+[/WORLD LAYOUT]
+[CHARACTER STAGING]
+Start-of-take staging; later orientation changes are in SHOT COMPOSITIONS.
+Distances are centre-to-centre, not surface distances. Body direction is resolved geometry; the previs models no head turn or gaze.
+Chara:
+Station: long side of Central research workstation toward north; 86% from the west end; 0.45 m from the east end; base point to the long edge 0.25 m (base point, not body surface).
+Position: X 1.2, Z -1 m.
+Body: west, facing Tair along the Central research workstation.
+The nearest footprint edge of the Central research workstation is 0.25 m to their anatomical left, <0.01 m ahead; nearest footprint distance 0.25 m (bounds, not the visible surface).
+Relative to Chara:
+- Analysis terminal: 0.17 m ahead, 1.45 m to their anatomical left; centre distance 1.46 m.
+- Automated sample scanner: 0.12 m ahead, 0.94 m to their anatomical left; centre distance 0.95 m.
+- Transparent cylindrical containment chamber: 1.2 m ahead, 1 m to their anatomical left; centre distance 1.56 m.
+- White articulated robotic manipulator: 2.22 m ahead, 0.97 m to their anatomical left; centre distance 2.42 m.
+The south–north normal-axis long wall segment (Стена (1)) lies to their anatomical right, 2.54 m from their centre.
+The west–east normal-axis long wall segment (Стена (2)) lies behind them, 2.74 m from their centre.
+The west–east normal-axis long wall segment (Стена (3)) lies ahead of them, 5.22 m from their centre.
+The south–north normal-axis long wall segment (Стена (9)) lies to their anatomical left, 10.19 m from their centre.
+Irma is the nearest other character: centre distance 2.02 m, 2.02 m to their anatomical left, 0.03 m behind; Irma body faces north.
+Irma:
+Station: long side of Central research workstation toward south; 87% from the west end; 0.42 m from the east end; base point to the long edge 0.27 m (base point, not body surface).
+Position: X 1.23, Z 1.02 m.
+Body: north, facing Chara across the Central research workstation.
+The nearest footprint edge of the Central research workstation is on their centreline, 0.27 m ahead; nearest footprint distance 0.27 m (bounds, not the visible surface).
+Relative to Irma:
+- Analysis terminal: 0.57 m ahead, 0.2 m to their anatomical left; centre distance 0.6 m.
+- Automated sample scanner: 1.08 m ahead, 0.15 m to their anatomical left; centre distance 1.09 m.
+- Transparent cylindrical containment chamber: 1.02 m ahead, 1.23 m to their anatomical left; centre distance 1.6 m.
+- White articulated robotic manipulator: 1.05 m ahead, 2.25 m to their anatomical left; centre distance 2.48 m.
+The west–east normal-axis long wall segment (Стена (2)) lies to their anatomical right, 2.7 m from their centre.
+The south–north normal-axis long wall segment (Стена (1)) lies ahead of them, 4.55 m from their centre.
+The west–east normal-axis long wall segment (Стена (3)) lies to their anatomical left, 5.25 m from their centre.
+The south–north normal-axis long wall segment (Стена (9)) lies behind them, 8.17 m from their centre.
+Chara is the nearest other character: centre distance 2.02 m, 0.03 m to their anatomical left, 2.02 m ahead; Chara body faces west.
+Niza:
+Station: long side of Central research workstation toward south; 12% from the west end; 0.39 m from the west end; base point to the long edge 0.25 m (base point, not body surface).
+Position: X -1.16, Z 1 m.
+Body: north, facing Tair across the Central research workstation.
+The nearest footprint edge of the Central research workstation is on their centreline, 0.25 m ahead; nearest footprint distance 0.25 m (bounds, not the visible surface).
+Relative to Niza:
+- Analysis terminal: 0.55 m ahead, 2.19 m to their anatomical right; centre distance 2.26 m.
+- Automated sample scanner: 1.06 m ahead, 2.24 m to their anatomical right; centre distance 2.48 m.
+- Transparent cylindrical containment chamber: 1 m ahead, 1.16 m to their anatomical right; centre distance 1.53 m.
+- White articulated robotic manipulator: 1.03 m ahead, 0.14 m to their anatomical right; centre distance 1.04 m.
+The west–east normal-axis long wall segment (Стена (3)) lies to their anatomical left, 2.86 m from their centre.
+The south–north normal-axis long wall segment (Стена (1)) lies ahead of them, 4.53 m from their centre.
+The west–east normal-axis long wall segment (Стена (2)) lies to their anatomical right, 5.09 m from their centre.
+The south–north normal-axis long wall segment (Стена (9)) lies behind them, 8.19 m from their centre.
+Tair is the nearest other character: centre distance 2 m, 0.04 m to their anatomical left, 2 m ahead; Tair body faces east.
+Tair:
+Station: long side of Central research workstation toward north; 11% from the west end; 0.35 m from the west end; base point to the long edge 0.25 m (base point, not body surface).
+Position: X -1.2, Z -1 m.
+Body: east, facing Chara along the Central research workstation.
+The nearest footprint edge of the Central research workstation is 0.25 m to their anatomical right, <0.01 m behind; nearest footprint distance 0.25 m (bounds, not the visible surface).
+Relative to Tair:
+- Analysis terminal: 2.22 m ahead, 1.46 m to their anatomical right; centre distance 2.66 m.
+- Automated sample scanner: 2.27 m ahead, 0.95 m to their anatomical right; centre distance 2.47 m.
+- Transparent cylindrical containment chamber: 1.19 m ahead, 1.01 m to their anatomical right; centre distance 1.56 m.
+- White articulated robotic manipulator: 0.17 m ahead, 0.97 m to their anatomical right; centre distance 0.99 m.
+The south–north normal-axis long wall segment (Стена (1)) lies to their anatomical left, 2.54 m from their centre.
+The west–east normal-axis long wall segment (Стена (3)) lies behind them, 2.82 m from their centre.
+The west–east normal-axis long wall segment (Стена (2)) lies ahead of them, 5.14 m from their centre.
+The south–north normal-axis long wall segment (Стена (9)) lies to their anatomical right, 10.19 m from their centre.
+Niza is the nearest other character: centre distance 2 m, 2 m to their anatomical right, 0.03 m ahead; Niza body faces north.
+Sync: Storyboard changes were not applied for Chara, Irma, Niza, Tair (coordinate frame unverified); the Blocking Map state above is used.
+On the long side of Central research workstation toward north: Tair, Chara; adjacent centres 2.4 m apart. They face each other along the longitudinal axis.
+On the long side of Central research workstation toward south: Niza, Irma; adjacent centres 2.39 m apart. Both face the worktop.
+The two groups occupy opposite long sides of Central research workstation.
+[/CHARACTER STAGING]
+[SPATIAL SYMBOLIC MAP v1.0]
+WORLD MAP represents physical XZ layout.
+SCREEN MAP represents a specific rendered frame.
+Grid cells are quantized representations.
+Exact spatial facts override grid approximations.
+Shared cells do not establish physical contact or occlusion.
+Entity identity is defined by the canonical registry.
+[ENTITY REGISTRY]
+CODE | SOURCE_ID | NAME | KIND | CENTER_XYZ_M | BASE_XYZ_M | SIZE_XYZ_M | YAW_DEG | PICTURE
+W1 | obj_c84b593c228e | Стена (1) | wall | -0.025,1.35,-3.61 | -0.025,0,-3.61 | 8.11,2.7,0.15 | 0 | <Picture 7>
+W2 | obj_36515689916a | Стена (2) | wall | 4.015,1.35,-0.45 | 4.015,0,-0.45 | 6.32,2.7,0.15 | 269.7 | <Picture 9>
+W3 | obj_1e181b2225b1 | Стена (3) | wall | -4.095,1.35,0.065 | -4.095,0,0.065 | 7.35,2.7,0.15 | 269.8 | <Picture 8>
+W4 | obj_90b563a311c9 | Стена (4) | wall | -4.115,1.35,4.76 | -4.115,0,4.76 | 2.04,2.7,0.15 | 269.7 | -
+W5 | obj_03084f081b0a | Стена (5) | wall | 4,1.35,4.16 | 4,0,4.16 | 2.9,2.7,0.15 | 270 | -
+W6 | obj_5054f76cc26b | Стена (6) | wall | -3.2,1.35,3.17 | -3.2,0,3.17 | 1.6,2.7,0.15 | 359.3 | -
+W7 | obj_eeb2c6fac8cb | Стена (7) | wall | 3.21,1.35,3.25 | 3.21,0,3.25 | 1.5,2.7,0.17 | 1.2 | -
+W8 | obj_6fc60a542e5a | Стена (8) | wall | -4.115,1.35,7.53 | -4.115,0,7.53 | 3.5,2.7,0.15 | 270.2 | -
+W9 | obj_a4a3e0494d81 | Стена (9) | wall | -0.085,1.35,9.265 | -0.085,0,9.265 | 8.05,2.7,0.15 | 0.2 | -
+WA | obj_7166cda93cdc | Стена (10) | wall | 3.97,1.35,7.43 | 3.97,0,7.43 | 3.64,2.7,0.15 | 89.1 | -
+L1 | obj_d08e4aaf866b | South open passage to technical room | placeholder | 0.05,1.2,3.26 | 0.05,0,3.26 | 4.79,2.4,0.38 | 0 | <Picture 6>
+O1 | obj_560224de0dfc | Central research workstation | object | 0.05,0.475,0 | 0.05,0,0 | 3.2,0.95,1.5 | 0 | -
+O2 | obj_552419b6d774 | Transparent cylindrical containment chamber | object | 0,1.4,0 | 0,1,0 | 0.55,0.8,0.55 | 0 | -
+O3 | obj_b5ce5f355f63 | Triangular alien artefact | object | 0,1.375,0 | 0,1.3,0 | 0.15,0.15,0.15 | 0 | -
+O4 | obj_4ad753062d80 | White articulated robotic manipulator | object | -1.02,1.7,-0.03 | -1.02,1,-0.03 | 0.45,1.4,0.45 | 270 | -
+O5 | obj_5b0c7b8c8af0 | Automated sample scanner | object | 1.08,1.15,-0.06 | 1.08,1,-0.06 | 0.35,0.3,0.35 | 0 | -
+O6 | obj_15c32454ccd6 | Analysis terminal | object | 1.03,1.14,0.45 | 1.03,1,0.45 | 0.4,0.28,0.3 | 180 | -
+O7 | obj_d4161e713e73 | Main laboratory door | object | 2.29,1.15,-3.46 | 2.29,0,-3.46 | 1.8,2.3,0.25 | 0 | -
+O8 | obj_21d1876fe01b | a work table with wall  monitor | object | 3.64,0.95,-2.37 | 3.64,0,-2.37 | 0.72,1.9,0.49 | 90 | -
+O9 | obj_b286f5aabc99 | a work table with a wall  monitors | object | -3.74,0.95,-0.01 | -3.74,0,-0.01 | 3.8,1.9,0.47 | 90 | -
+OA | obj_19c1feac5b11 | Glass-fronted storage unit with plant | object | -3.62,0.95,2.62 | -3.62,0,2.62 | 0.71,1.9,0.69 | 90 | -
+OB | obj_5883f64f5855 | Storage and instrument unit | object | 3.76,0.95,-3.02 | 3.76,0,-3.02 | 0.41,1.9,0.3 | 270 | -
+OC | obj_8bd625dcc8cd | Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые. | object | 3.74,1.15,-0.79 | 3.74,0,-0.79 | 2.23,2.3,0.23 | 270 | -
+OD | obj_2b73929677d2 | Tall plant chamber (1) | object | 3.66,0.85,2.82 | 3.66,0,2.82 | 0.5,1.7,0.5 | 0 | -
+OE | obj_02e26400ec1c | Tall plant chamber (2) | object | -3.75,0.85,-2.99 | -3.75,0,-2.99 | 0.5,1.7,0.5 | 0 | -
+OF | obj_cfa2d2446129 | Вмонтированные компьютерные консоли панели на стене. | object | -0.23,0.5,8.82 | -0.23,0,8.82 | 5.59,1,0.57 | 0 | -
+OG | obj_e63021c78bd0 | Tall plant chamber (3) | object | 3.07,0.85,2.79 | 3.07,0,2.79 | 0.5,1.7,0.5 | 0 | -
+OH | obj_eb48a40f2191 | Дисплей Настенный. | object | -2.34,1.15,-3.51 | -2.34,0,-3.51 | 1.52,2.3,0.06 | 359.4 | -
+OI | obj_45415a0971eb | Тумба с оборудованием. | object | -1.06,0.95,-3.31 | -1.06,0,-3.31 | 0.4,1.9,0.23 | 90 | -
+OJ | obj_48b478c87856 | Стол с оборудованием | object | 3.66,0.95,1.22 | 3.66,0,1.22 | 1.58,1.9,0.48 | 90 | -
+OK | obj_9f63ea1b5d42 | Tall plant chamber (4) | object | -3.75,0.85,-2.45 | -3.75,0,-2.45 | 0.5,1.7,0.5 | 0 | -
+OL | obj_044203fbb3ca | Стул. (1) | object | -2.98,0.85,2.6 | -2.98,0,2.6 | 0.36,1.7,0.24 | 0 | -
+OM | obj_a40074cc0680 | Стул. (2) | object | 3.18,0.85,1.15 | 3.18,0,1.15 | 0.36,1.7,0.24 | 0 | -
+ON | obj_abd175dacd11 | Рабочие мониторы. | object | -3.69,0.85,1.05 | -3.69,0,1.05 | 0.27,1.7,0.25 | 0 | -
+OO | obj_cba42214f9b8 | Микроскоп. | object | -3.68,0.85,-1.17 | -3.68,0,-1.17 | 0.27,1.7,0.25 | 0 | -
+P1 | chara | Chara | character | 1.2,0.84,-1 | 1.2,0,-1 | 0.5,1.68,0.4 | 270.1 | <Picture 2>
+P2 | niza | Niza | character | -1.16,0.84,1 | -1.16,0,1 | 0.5,1.68,0.4 | 180 | <Picture 1>
+P3 | tair | Tair | character | -1.2,0.93,-1 | -1.2,0,-1 | 0.5,1.86,0.4 | 90.3 | <Picture 4>
+P4 | irma | Irma | character | 1.23,0.85,1.02 | 1.23,0,1.02 | 0.5,1.7,0.4 | 180 | <Picture 3>
+
+CAMERAS (not physical scene entities; one entry per evaluated shot)
+CODE | SHOT_ID | FRAME_INDEX | TIME_S | POSITION_XYZ_M | LOOK_AT_XYZ_M | VERTICAL_FOV_DEG
+C1 | shot_01 | 0 | 0.000 | -2.4,1.62,2.6 | 0.05,1,0 | 50
+C2 | shot_02 | 36 | 1.500 | -2.043,1.624,0.117 | -1.16,1.58,1 | 30
+C3 | shot_03 | 153 | 6.375 | 2.813,1.155,2.895 | -0.03,1.001,0 | 55
+C4 | shot_04 | 197 | 8.208 | 2.148,1.668,0.102 | 1.23,1.6,1.02 | 32
+[/ENTITY REGISTRY]
+[WORLD MAP]
+WORLD MAP
+TIME=0.000
+GRID=18x28
+CELL_M=0.5
+ORIGIN_X=-4.445
+ORIGIN_Z=-3.935
+RIGHT=+X
+DOWN=+Z
+EMPTY=.
+SHARED_CELL=+
+CARDINAL_X=+X EAST, -X WEST
+CARDINAL_Z=+Z SOUTH, -Z NORTH
+00 W1+W3 W1 W1+OH W1+OH W1+OH W1+OH W1+OI W1 W1 W1 W1 W1+O7 W1+O7 W1+O7 W1+O7 W1+O7 W1+W2 W2
+01 W3+OE OE . . . . OI . . . . O7 O7 O7 O7 O7 W2+OB W2
+02 W3+OE+OK OE+OK . . . . . . . . . . . . . O8 W2+O8+OB W2
+03 W3+OK OK . . . . . . . . . . . . . O8 W2+O8 W2
+04 W3+O9 O9 . . . . . . . . . . . . . . W2+OC W2
+05 W3+O9 O9+OO . . . . P3 . . . . P1 . . . . W2+OC W2
+06 W3+O9 O9 . . . O1 O1 O1 O1 O1 O1 O1 O1 . . . W2+OC W2
+07 W3+O9 O9 . . . O1 O1+O4 O1+O4 O1+O2+O3 O1+O2+O3 O1+O5 O1+O5 O1 . . . W2+OC W2
+08 W3+O9 O9 . . . O1 O1+O4 O1+O4 O1+O2+O3 O1+O2+O3 O1+O5+O6 O1+O5+O6 O1 . . OJ W2+OC+OJ W2
+09 W3+O9 O9+ON . . . O1 O1+P2 O1 O1 O1 O1+O6 O1+O6+P4 O1 . OM OJ+OM W2+OJ W2
+10 W3+O9 O9+ON . . . . . . . . . . . . OM OJ+OM W2+OJ W2
+11 W3+O9 O9 . . . . . . . . . . . . . OJ W2+OJ W2
+12 W3+OA OA OA+OL OL . . . . . . . . . . OG OG W2 W2
+13 W3+OA OA OA+OL OL C1 . . . . . . . . . OG OD+OG W2+W5+OD W2+W5
+14 W3+W6 W6 W6 W6 W6+L1 L1 L1 L1 L1 L1 L1 L1 L1 W7+L1 W7 W7+OD W5+W7+OD W5
+15 W3+W4 . . . . . . . . . . . . . . . W5 W5
+16 W4 . . . . . . . . . . . . . . . W5 W5
+17 W4 . . . . . . . . . . . . . . . W5 W5
+18 W4 . . . . . . . . . . . . . . . W5 W5
+19 W4+W8 . . . . . . . . . . . . . . . W5+WA W5+WA
+20 W8 . . . . . . . . . . . . . . . WA WA
+21 W8 . . . . . . . . . . . . . . . WA WA
+22 W8 . . . . . . . . . . . . . . . WA .
+23 W8 . . . . . . . . . . . . . . . WA .
+24 W8 . OF OF OF OF OF OF OF OF OF OF OF OF OF . WA .
+25 W8 . OF OF OF OF OF OF OF OF OF OF OF OF OF . WA .
+26 W8+W9 W9 W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9+OF W9 W9+WA .
+27 . . . . . . . . . . . . . . . . . .
+CELL_CODES are quantized footprint overlaps; P and C are position markers only.
+[/WORLD MAP]
+[RELATION GRAPH]
+LONG_AXIS(L1)=EAST_WEST
+LONG_AXIS(O1)=EAST_WEST
+LONG_AXIS(O7)=EAST_WEST
+LONG_AXIS(O8)=NORTH_SOUTH
+LONG_AXIS(O9)=NORTH_SOUTH
+LONG_AXIS(OC)=SOUTH_NORTH
+LONG_AXIS(OF)=EAST_WEST
+LONG_AXIS(OH)=EAST_WEST
+LONG_AXIS(OJ)=NORTH_SOUTH
+LONG_AXIS(W1)=EAST_WEST
+LONG_AXIS(W2)=SOUTH_NORTH
+LONG_AXIS(W3)=SOUTH_NORTH
+LONG_AXIS(W4)=SOUTH_NORTH
+LONG_AXIS(W5)=SOUTH_NORTH
+LONG_AXIS(W6)=EAST_WEST
+LONG_AXIS(W7)=EAST_WEST
+LONG_AXIS(W8)=SOUTH_NORTH
+LONG_AXIS(W9)=EAST_WEST
+LONG_AXIS(WA)=NORTH_SOUTH
+PARALLEL(W1,W9)
+WALL_GAP(W1,W9,12.71)
+PARALLEL(W2,W3)
+WALL_GAP(W2,W3,7.96)
+PERPENDICULAR(W1,W2)
+SHORT_WALL_NEAREST(W5,W2,W7,WA,0)
+SHORT_WALL_NEAREST(W6,W3,0.03)
+SHORT_WALL_NEAREST(W8,W4,W9,0)
+SHORT_WALL_NEAREST(WA,W5,W9,0)
+SHORT_WALL_NEAREST(W4,W3,W8,0)
+SHORT_WALL_NEAREST(W7,W5,0)
+NEAR_WALL(O8,W2,0.06)
+NEAR_WALL(OI,W1,0.02)
+NEAR_WALL(OJ,W2,0.03)
+NEAR_WALL(OB,W2,0.04)
+NEAR_WALL(OC,W2,0.08)
+NEAR_WALL(OK,W3,0.01)
+NEAR_WALL(ON,W3,0.2)
+NEAR_WALL(O9,W3,0.04)
+NEAR_WALL(OO,W3,0.2)
+NEAR_WALL(OF,W9,0.08)
+NEAR_WALL(O7,W1,0)
+NEAR_WALL(OG,W7,0.12)
+NEAR_WALL(OH,W1,0)
+ABOVE_BOUNDS(O6,O1)
+ABOVE_BOUNDS(O4,O1)
+ABOVE_BOUNDS(O2,O1)
+ABOVE_BOUNDS(O5,O1)
+INSIDE_BOUNDS(ON,O9)
+INSIDE_BOUNDS(O3,O2)
+INSIDE_BOUNDS(OO,O9)
+ORDER_WEST_TO_EAST(O4,O2,O6,O5)
+BODY_DIRECTION(P1,WEST)
+NEAR_LONG_SIDE(P1,O1,NORTH)
+ALONG_FRACTION(P1,O1,0.86)
+BODY_FACING_ALONG(P1,P3,O1)
+BODY_DIRECTION(P2,NORTH)
+NEAR_LONG_SIDE(P2,O1,SOUTH)
+ALONG_FRACTION(P2,O1,0.12)
+BODY_FACING_WORKTOP(P2,O1)
+BODY_DIRECTION(P3,EAST)
+NEAR_LONG_SIDE(P3,O1,NORTH)
+ALONG_FRACTION(P3,O1,0.11)
+BODY_FACING_ALONG(P3,P1,O1)
+BODY_DIRECTION(P4,NORTH)
+NEAR_LONG_SIDE(P4,O1,SOUTH)
+ALONG_FRACTION(P4,O1,0.87)
+BODY_FACING_WORKTOP(P4,O1)
+CHARACTER_NEAREST(P1,P4,2.02)
+CHARACTER_NEAREST(P2,P3,2)
+CHARACTER_NEAREST(P3,P2,2)
+CHARACTER_NEAREST(P4,P1,2.02)
+[/RELATION GRAPH]
+[/SPATIAL SYMBOLIC MAP]
+[SHOT COMPOSITIONS]
+EDIT | shot_01 0.000–1.500 s; shot_02 1.500–6.375 s; shot_03 6.375–8.208 s; shot_04 8.208–10.000 s. Cuts are hard and instantaneous.
+PERIPHERAL VIEW | left 40°, right 40°, vertical 21° beyond the real frame; the extended view does not make peripheral objects visible in the image.
+SHOT shot_01 | 0.000–1.500 s
+Rendered interval: frames 0–35 at 24 fps.
+Composition facts describe frame 0 at 0.000 s; later changes are stated with their times.
+CAMERA
+Composition: group view.
+Camera looks toward north-east; world +X (east) has a screen-right camera-basis component (0.73); world +Z (south) has a screen-right camera-basis component (0.69).
+Camera ground projection is at the Central research workstation's corner sector toward the west end and the south side, 2.04 m from its footprint, 3.57 m from its centre in plan; 1.62 m above the floor. Horizontal camera-to-character centre distances: 2.02–5.09 m.
+Vertical field of view: 50°.
+The camera is at the Central research workstation's corner sector toward the west end and the south side.
+Tair is at the Central research workstation's north long side.
+The horizontal line from the camera to Tair crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+Niza is at the Central research workstation's south long side.
+Chara is at the Central research workstation's north long side.
+The horizontal line from the camera to Chara crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+Irma is at the Central research workstation's south long side.
+The camera looks diagonally to the Central research workstation long axis (47°).
+The Central research workstation top-surface axis lies within the real frame from X 22%, Y 60% (nearer) to X 65%, Y 47% (farther), running diagonally upward screen-right; this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.
+The nearest Central research workstation footprint point lies to Tair's anatomical right, while its visible pixel centroid is screen-right of Tair's visible pixel centroid.
+The nearest Central research workstation footprint point lies on Niza's centreline, while its visible pixel centroid is centred on Niza's visible pixel centroid.
+The nearest Central research workstation footprint point lies to Chara's anatomical left, while its visible pixel centroid is screen-left of Chara's visible pixel centroid.
+The nearest Central research workstation footprint point lies on Irma's centreline, while its visible pixel centroid is screen-left of Irma's visible pixel centroid.
+CHARACTERS
+Visible characters: 4.
+Tair (Picture 4): horizontal 19%–26% of frame width; vertical 25%–54% of frame height; apparent height 30% of frame; camera centre depth 3.51 m. Visible body surface depth 3.21–3.57 m. Camera sees the character's anatomical right side, profile, 109° from their facing; body screen direction: toward screen-right. Body: east, facing Chara along the Central research workstation. Head, neck and shoulders, chest visible; abdomen and waist, pelvis, thighs, knees, lower legs, feet partly or fully hidden. Partly hidden by Central research workstation. About 55% of the projected area is visible.
+Niza (Picture 1): horizontal 37%–50% of frame width; vertical 30%–100% of frame height; apparent height 70% of frame; camera centre depth 2.12 m. Visible body surface depth 1.83–2.33 m. Camera sees the character's rear side, rear three-quarter, 142° from their facing; body screen direction: toward screen-left. Body: north, facing Tair across the Central research workstation. Head, neck and shoulders, chest, abdomen and waist, pelvis visible; thighs, knees, lower legs visible to the frame boundary; feet unresolved at the raster crop. The body continues beyond the bottom edge.
+Chara (Picture 2): horizontal 49%–54% of frame width; vertical 31%–47% of frame height; apparent height 16% of frame; camera centre depth 5.15 m. Visible body surface depth 4.86–5.25 m. Camera sees the character's anatomical left side, front three-quarter, 45° from their facing; body screen direction: toward screen-left. Body: west, facing Tair along the Central research workstation. Head, neck and shoulders, chest visible; abdomen and waist, pelvis, thighs, knees, lower legs, feet partly or fully hidden. Partly hidden by Central research workstation, Niza. About 45% of the projected area is visible.
+Irma (Picture 3): horizontal 72%–79% of frame width; vertical 30%–79% of frame height; apparent height 49% of frame; camera centre depth 3.72 m. Visible body surface depth 3.44–3.9 m. Camera sees the character's rear side, rear three-quarter, 114° from their facing; body screen direction: toward screen-left. Body: north, facing Chara across the Central research workstation. Head, neck and shoulders, chest, abdomen and waist, pelvis, thighs, knees, lower legs, feet visible.
+Relative scale: Tair 30%; Niza 70%; Chara 16%; Irma 49% of frame height.
+SPANS MULTIPLE DEPTH ZONES:
+- Central research workstation — spans foreground and midground; horizontal 17%–73% of frame width; vertical 45%–100% of frame height; visible surface camera-space depth 2.02–5.2 m; visible area 17.9% of frame; continues beyond the bottom edge; partly hidden by Niza, Irma; 76% of projected area visible.
+- Стена (1) — spans midground and background; horizontal 0%–53% of frame width; vertical 6%–65% of frame height; visible surface camera-space depth 4.59–8.75 m; visible area 12.8% of frame; continues beyond the left edge; partly hidden by Стена (2), Central research workstation, Main laboratory door, Storage and instrument unit, and others; 51% of projected area visible.
+- Стена (2) — spans midground and background; horizontal 53%–100% of frame width; vertical 7%–28% of frame height; visible surface camera-space depth 4.78–8.62 m; visible area 5.1% of frame; continues beyond the right edge; partly hidden by Стена (1), Central research workstation, a work table with wall  monitor, Storage and instrument unit, and others; 23% of projected area visible.
+- Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые. — spans midground and background; horizontal 60%–81% of frame width; vertical 18%–61% of frame height; visible surface camera-space depth 5.59–7.46 m; visible area 4.8% of frame; partly hidden by Central research workstation, Стол с оборудованием, Irma; 63% of projected area visible.
+FOREGROUND:
+- characters whose visible depth range intersects this zone: Niza.
+- no non-character object confined to this layer.
+MIDGROUND:
+- characters whose visible depth range intersects this zone: Chara, Tair, Irma.
+- Дисплей Настенный.: horizontal 0%–8% of frame width; vertical 15%–68% of frame height; visible surface camera-space depth 4.59–5.18 m; visible area 3.5% of frame; continues beyond the left edge.
+- Стул. (2): horizontal 84%–91% of frame width; vertical 29%–68% of frame height; visible surface camera-space depth 4.59–5.11 m; visible area 1.7% of frame.
+- Стол с оборудованием: horizontal 79%–100% of frame width; vertical 24%–69% of frame height; visible surface camera-space depth 4.46–5.76 m; visible area 6.7% of frame; continues beyond the right edge; partly hidden by Стул. (2); 80% of projected area visible.
+- Тумба с оборудованием.: horizontal 11%–18% of frame width; vertical 25%–65% of frame height; visible surface camera-space depth 4.88–5.47 m; visible area 1.6% of frame; partly hidden by Central research workstation.
+BACKGROUND:
+- Main laboratory door: horizontal 37%–50% of frame width; vertical 20%–47% of frame height; visible surface camera-space depth 6.7–8.12 m; visible area 2% of frame; partly hidden by Стена (1), Chara, Niza; 48% of projected area visible.
+- a work table with wall  monitor: horizontal 54%–61% of frame width; vertical 27%–46% of frame height; visible surface camera-space depth 7.18–7.92 m; visible area 1.1% of frame; partly hidden by Central research workstation, Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.; 63% of projected area visible.
+- Storage and instrument unit: horizontal 53%–54% of frame width; vertical 28%–44% of frame height; visible surface camera-space depth 7.99–8.29 m; visible area 0.1% of frame; partly hidden by Central research workstation, a work table with wall  monitor, Chara; 15% of projected area visible.
+UNCONFIRMED SURFACE DEPTH:
+- White articulated robotic manipulator: horizontal 25%–40% of frame width; vertical 0%–57% of frame height; camera centre depth 2.8 m; visible only as a depth-tested bounds proxy; visible area 7.4% of frame; continues beyond the top edge; partly hidden by Niza; 97% of projected area visible.
+- Transparent cylindrical containment chamber: horizontal 43%–56% of frame width; vertical 25%–52% of frame height; camera centre depth 3.52 m; visible only as a depth-tested bounds proxy; visible area 2.3% of frame; partly hidden by Niza; 66% of projected area visible.
+- Triangular alien artefact: horizontal 48%–51% of frame width; vertical 36%–41% of frame height; camera centre depth 3.53 m; visible only as a depth-tested bounds proxy; visible area 0.2% of frame; partly hidden by Niza; 96% of projected area visible.
+- Analysis terminal: horizontal 62%–69% of frame width; vertical 40%–49% of frame height; camera centre depth 3.94 m; visible only as a depth-tested bounds proxy; visible area 0.6% of frame.
+- Automated sample scanner: horizontal 56%–63% of frame width; vertical 39%–48% of frame height; camera centre depth 4.34 m; visible only as a depth-tested bounds proxy; visible area 0.6% of frame.
+EQUIPMENT ORDER IN THIS SHOT:
+  Screen groups from left to right; overlap connections do not imply every pair overlaps: [White articulated robotic manipulator (screen 25%–40%)]; [Transparent cylindrical containment chamber (screen 43%–56%)]; [Automated sample scanner (screen 56%–63%) and Analysis terminal (screen 62%–69%) are connected by overlapping intervals; no total left-right order inside this group].
+Horizontal screen overlap is a screen relationship, not physical occlusion.
+Tair's horizontal range overlaps the left portion of White articulated robotic manipulator's horizontal range.
+White articulated robotic manipulator's horizontal range overlaps the left portion of Niza's horizontal range.
+Niza's horizontal range overlaps the left portion of Transparent cylindrical containment chamber's horizontal range.
+Transparent cylindrical containment chamber's horizontal range overlaps most of Chara's horizontal range.
+Automated sample scanner's screen bounds are entirely to screen-right of Chara's screen bounds.
+Automated sample scanner's horizontal range overlaps the left portion of Analysis terminal's horizontal range.
+Irma's screen bounds are entirely to screen-right of Analysis terminal's screen bounds.
+The White articulated robotic manipulator's screen-bounds top reaches Y 0%, above the screen-bounds top of Tair (Y 25%).
+The Transparent cylindrical containment chamber's screen-bounds top reaches Y 25%, above the screen-bounds top of Niza (Y 30%).
+The White articulated robotic manipulator's screen-bounds top reaches Y 0%, above the screen-bounds top of Niza (Y 30%).
+The Transparent cylindrical containment chamber's screen-bounds top reaches Y 25%, above the screen-bounds top of Chara (Y 31%).
+The White articulated robotic manipulator's screen-bounds top reaches Y 0%, above the screen-bounds top of Chara (Y 31%).
+The ray from the camera through Tair's body centre meets Стена (1) (south–north normal-axis long wall segment) bounding geometry 2.72 m beyond that centre.
+Around Tair's visible position, the background contains Стена (1) (south–north normal-axis long wall segment) (5.42–6.34 m camera-space depth), Тумба с оборудованием. (5.19–5.33 m camera-space depth).
+Around Niza's visible position, the background contains Стена (1) (south–north normal-axis long wall segment) (6.42–8.75 m camera-space depth), Main laboratory door (6.7–8.12 m camera-space depth), Стена (2) (west–east normal-axis long wall segment) (8.24–8.62 m camera-space depth).
+The ray from the camera through Chara's body centre meets Стена (1) (south–north normal-axis long wall segment) bounding geometry 3.63 m beyond that centre.
+Around Chara's visible position, the background contains Main laboratory door (7.69–8.12 m camera-space depth), a work table with wall  monitor (7.48–7.92 m camera-space depth), Стена (1) (south–north normal-axis long wall segment) (8.26–8.75 m camera-space depth).
+The ray from the camera through Irma's body centre meets Стена (2) (west–east normal-axis long wall segment) bounding geometry 3.01 m beyond that centre.
+Around Irma's visible position, the background contains Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые. (5.59–6.56 m camera-space depth), Стол с оборудованием (5.42–5.76 m camera-space depth), Стена (2) (west–east normal-axis long wall segment) (5.85–6.68 m camera-space depth).
+OFFSCREEN
+Peripheral (outside the real frame, inside the extended view):
+- South open passage to technical room: beyond the screen-right edge; camera centre depth 1.25 m.
+- Tall plant chamber (1): beyond the screen-right edge; camera centre depth 4.07 m.
+- Tall plant chamber (2): beyond the screen-left edge; camera centre depth 3.23 m.
+- Tall plant chamber (3): beyond the screen-right edge; camera centre depth 3.69 m.
+- Tall plant chamber (4): beyond the screen-left edge; camera centre depth 2.84 m.
+- a work table with a wall  monitors: beyond the screen-left edge; camera centre depth 1.08 m.
+- Микроскоп.: beyond the screen-left edge; camera centre depth 1.97 m.
+- Рабочие мониторы.: beyond the screen-left edge; camera centre depth 0.37 m.
+- Стена (10): beyond the screen-right edge; camera centre depth 0.89 m.
+- Стена (3): beyond the screen-left edge; camera centre depth 0.72 m.
+- Стена (5): beyond the screen-right edge; camera centre depth 3.25 m.
+- Стена (7): beyond the screen-right edge; camera centre depth 3.37 m.
+Placement bounds behind the camera:
+- Glass-fronted storage unit with plant: its placement bounds are wholly behind the camera.
+- Стена (4): its placement bounds are wholly behind the camera.
+- Стена (6): its placement bounds are wholly behind the camera.
+Outside the analyzed view:
+- Стул. (1): outside the frame or the analyzed extended view.
+- 3 other static objects outside this composition remain in WORLD LAYOUT.
+MOVEMENT AND CHANGES
+0.000–1.500: camera moves 0.71 m toward east from X -2.4, Z 2.6 to X -1.7, Z 2.5 m; view direction turns 8° toward north-east.
+- 0.042 s: Triangular alien artefact is no longer partly hidden.
+- 1.333 s: camera now sees Niza from their rear side, rear.
+- Niza apparent height 70% to 74% of frame.
+- Tair apparent height 30% to 33% of frame.
+- Irma apparent height 49% to 60% of frame.
+SCREEN MAP
+SHOT=shot_01
+FRAME=0
+TIME=0.000
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+00 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+01 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+02 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+03 . . . . . . . . . . . . . . . . . . . . . . . . W2 . . . . . . .
+04 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+05 . . . . . . . . . . O4 . . . . . . . . . . . . . . . . . . . . .
+06 . . . . . . . . W1 . . . . O7 . O2 P1 OB O8 . . . . . . . . . . . . .
+07 . OH . . . . . P3 . . . . . . . O3 . . . O5 . . OC . . . . . . . . .
+08 . . . . OI . . . . . . . . . . . . . . . . O6 . . . . . . OJ+OM . . .
+09 . . . . . . . . . . . . . . . . . . . . . . . . P4 . . . . . . .
+10 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+11 . . . . . . . . . . . . . . P2 . . . . . . . . . . . . . . . . .
+12 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+13 . . . . . . . . . . . . . . O1 . . . . . . . . . . . . . . . . .
+14 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+15 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+17 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+VISIBLE_RASTER: O1=Central research workstation, O7=Main laboratory door, O8=a work table with wall  monitor, OB=Storage and instrument unit, OC=Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые., OH=Дисплей Настенный., OI=Тумба с оборудованием., OJ=Стол с оборудованием, OM=Стул. (2), P1=Chara, P2=Niza, P3=Tair, P4=Irma, W1=Стена (1), W2=Стена (2)
+VISIBLE_PROXY: O2=Transparent cylindrical containment chamber, O3=Triangular alien artefact, O4=White articulated robotic manipulator, O5=Automated sample scanner, O6=Analysis terminal
+PERIPHERAL: L1=South open passage to technical room, O9=a work table with a wall  monitors, OD=Tall plant chamber (1), OE=Tall plant chamber (2), OG=Tall plant chamber (3), OK=Tall plant chamber (4), ON=Рабочие мониторы., OO=Микроскоп., W3=Стена (3), W5=Стена (5), W7=Стена (7), WA=Стена (10)
+BEHIND_CAMERA: OA=Glass-fronted storage unit with plant, OF=Вмонтированные компьютерные консоли панели на стене., W4=Стена (4), W6=Стена (6), W8=Стена (8), W9=Стена (9)
+OUTSIDE_VIEW: OL=Стул. (1)
+[/SCREEN MAP]
+
+SHOT shot_02 | 1.500–6.375 s
+Rendered interval: frames 36–152 at 24 fps.
+Composition facts describe frame 36 at 1.500 s; later changes are stated with their times.
+CAMERA
+Composition: single-character view.
+Camera looks toward south-east; world +X (east) has a screen-left camera-basis component (-0.71); world +Z (south) has a screen-right camera-basis component (0.71).
+Views Niza from their anatomical left side, front three-quarter (45° from their facing); camera 1.25 m from their eye, 0.04 m above eye level; camera height 1.62 m above the floor.
+Vertical field of view: 30°.
+The camera is at the Central research workstation's west end.
+Niza is at the Central research workstation's south long side.
+The horizontal line from the camera to Niza crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+The camera looks diagonally to the Central research workstation long axis (45°).
+The Central research workstation projected top-surface axis lies entirely outside the real frame; it is off-frame geometry, not a visible screen edge.
+CHARACTERS
+Visible characters: 1.
+Niza (Picture 1): horizontal 34%–69% of frame width; vertical 40%–100% of frame height; apparent height 60% of frame; camera centre depth 1.28 m. Visible body surface depth 1.05–1.46 m. Camera sees the character's anatomical left side, front three-quarter, 45° from their facing; body screen direction: toward screen-left. Body: north, facing Tair across the Central research workstation. Head visible; neck and shoulders, chest visible to the frame boundary; abdomen and waist, pelvis, thighs, knees, lower legs, feet beyond the frame. The body continues beyond the bottom edge.
+SPANS MULTIPLE DEPTH ZONES:
+- Стена (2) — spans midground and background; horizontal 0%–9% of frame width; vertical 8%–96% of frame height; visible surface camera-space depth 5.69–6.04 m; visible area 6.2% of frame; continues beyond the left edge; partly hidden by Tall plant chamber (1); 84% of projected area visible.
+- Стена (7) — spans midground and background; horizontal 16%–33% of frame width; vertical 6%–99% of frame height; visible surface camera-space depth 5.31–6.35 m; visible area 10.6% of frame; partly hidden by Стена (5), Tall plant chamber (3); 71% of projected area visible.
+FOREGROUND:
+- characters whose visible depth range intersects this zone: Niza.
+- no non-character object confined to this layer.
+MIDGROUND:
+- Tall plant chamber (3): horizontal 10%–24% of frame width; vertical 41%–100% of frame height; visible surface camera-space depth 5.15–5.55 m; visible area 7.9% of frame; continues beyond the bottom edge.
+- Tall plant chamber (1): horizontal 6%–11% of frame width; vertical 41%–97% of frame height; visible surface camera-space depth 5.59–5.99 m; visible area 2.2% of frame; partly hidden by Tall plant chamber (3); 33% of projected area visible.
+BACKGROUND:
+- Стена (5): horizontal 8%–46% of frame width; vertical 10%–85% of frame height; visible surface camera-space depth 6.01–8.15 m; visible area 8.4% of frame; partly hidden by Стена (2), Стена (7), Tall plant chamber (1), Tall plant chamber (3), and others; 30% of projected area visible.
+- Вмонтированные компьютерные консоли панели на стене.: horizontal 80%–100% of frame width; vertical 56%–81% of frame height; visible surface camera-space depth 8.08–9.5 m; visible area 4.3% of frame; continues beyond the right edge.
+- Стена (9): horizontal 72%–100% of frame width; vertical 20%–74% of frame height; visible surface camera-space depth 8.66–10.62 m; visible area 10.9% of frame; continues beyond the right edge; partly hidden by Стена (10), Вмонтированные компьютерные консоли панели на стене.; 72% of projected area visible.
+- Стена (10): horizontal 46%–72% of frame width; vertical 19%–81% of frame height; visible surface camera-space depth 8.07–10.63 m; visible area 9.2% of frame; partly hidden by Стена (5), Стена (9), Niza; 59% of projected area visible.
+SPATIAL OPENINGS / REFERENCE PLANES:
+- South open passage to technical room: approximate projected plane occupying across most of the frame width (horizontal 31%–100% of frame width; vertical 0%–100% of frame height).
+  Surfaces observed beyond the plane through this opening: wall surface Стена (5) (1.93–3.47 m deeper than the opening plane in camera-space Z), Стена (7) (0.02–0.15 m deeper than the opening plane in camera-space Z), Стена (9) (5.66–6.94 m deeper than the opening plane in camera-space Z), Стена (10) (3.46–6.94 m deeper than the opening plane in camera-space Z); objects Вмонтированные компьютерные консоли панели на стене. (5.06–6.18 m deeper than the opening plane in camera-space Z).
+Around Niza's visible position, the background contains Стена (10) (east–west normal-axis short wall segment) (8.08–10.63 m camera-space depth), Стена (7) (south–north normal-axis short wall segment) (5.33–5.85 m camera-space depth), Стена (5) (west–east normal-axis short wall segment) (7.22–8.15 m camera-space depth).
+OFFSCREEN
+Peripheral (outside the real frame, inside the extended view):
+- Analysis terminal: beyond the screen-left edge; camera centre depth 2.42 m.
+- Automated sample scanner: beyond the screen-left edge; camera centre depth 2.1 m.
+- Chara: outside the frame.
+- Irma: outside the frame; camera centre depth 2.98 m.
+- Transparent cylindrical containment chamber: beyond the screen-left edge; camera centre depth 1.37 m.
+- Triangular alien artefact: beyond the screen-left edge; camera centre depth 1.37 m.
+- White articulated robotic manipulator: beyond the screen-left edge; camera centre depth 0.62 m.
+- a work table with wall  monitor: beyond the screen-left edge; camera centre depth 2.28 m.
+- Стена (4): beyond the screen-right edge; camera centre depth 1.83 m.
+- Стена (6): beyond the screen-right edge; camera centre depth 1.35 m.
+- Стена (8): beyond the screen-right edge; camera centre depth 3.78 m.
+- Стол с оборудованием: beyond the screen-left edge; camera centre depth 4.83 m.
+- Стул. (1): beyond the screen-right edge; camera centre depth 1.12 m.
+- Стул. (2): beyond the screen-left edge; camera centre depth 4.45 m.
+- Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.: beyond the screen-left edge; camera centre depth 3.46 m.
+Placement bounds behind the camera:
+- Tall plant chamber (4): its placement bounds are wholly behind the camera.
+- Микроскоп.: its placement bounds are wholly behind the camera.
+- Рабочие мониторы.: its placement bounds are wholly behind the camera.
+Outside the analyzed view:
+- Glass-fronted storage unit with plant: outside the frame or the analyzed extended view.
+- Tair: outside the frame or the analyzed extended view.
+- a work table with a wall  monitors: outside the frame or the analyzed extended view.
+- Стена (3): outside the frame or the analyzed extended view.
+Visibility unresolved:
+- Central research workstation: visibility unresolved by the render analysis.
+- 6 other static objects outside this composition remain in WORLD LAYOUT.
+MOVEMENT AND CHANGES
+1.500–6.350: camera moves 0.1 m toward south-east from X -2.04, Z 0.12 to X -1.97, Z 0.19 m; camera-to-Niza distance 1.25 m to 1.15 m.
+- No resolved character entries, exits, occlusion changes or screen-order changes.
+SCREEN MAP
+SHOT=shot_02
+FRAME=36
+TIME=1.500
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+00 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+01 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+02 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+03 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+04 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+05 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+06 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+07 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+08 . . . . . . . . W5 . . . . . . . . . WA . . . . . . . . W9 . . . .
+09 . W2 . . . . . W7 . . . . . . . . . . . . . L1 . . . . . . . . . .
+10 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+11 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+12 . . OD . . OG . . . . . . . . . . P2 . . . . . . . . . . . OF . . .
+13 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+14 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+15 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+17 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+VISIBLE_RASTER: OD=Tall plant chamber (1), OF=Вмонтированные компьютерные консоли панели на стене., OG=Tall plant chamber (3), P2=Niza, W2=Стена (2), W5=Стена (5), W7=Стена (7), W9=Стена (9), WA=Стена (10)
+REFERENCE_PLANES: L1=South open passage to technical room
+PERIPHERAL: O2=Transparent cylindrical containment chamber, O3=Triangular alien artefact, O4=White articulated robotic manipulator, O5=Automated sample scanner, O6=Analysis terminal, O8=a work table with wall  monitor, OC=Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые., OJ=Стол с оборудованием, OL=Стул. (1), OM=Стул. (2), P1=Chara, P4=Irma, W4=Стена (4), W6=Стена (6), W8=Стена (8)
+BEHIND_CAMERA: OE=Tall plant chamber (2), OH=Дисплей Настенный., OI=Тумба с оборудованием., OK=Tall plant chamber (4), ON=Рабочие мониторы., OO=Микроскоп.
+OUTSIDE_VIEW: O7=Main laboratory door, O9=a work table with a wall  monitors, OA=Glass-fronted storage unit with plant, OB=Storage and instrument unit, P3=Tair, W1=Стена (1), W3=Стена (3)
+UNRESOLVED: O1=Central research workstation
+[/SCREEN MAP]
+
+SHOT shot_03 | 6.375–8.208 s
+Rendered interval: frames 153–196 at 24 fps.
+Composition facts describe frame 153 at 6.375 s; later changes are stated with their times.
+CAMERA
+Composition: group view.
+Camera looks toward north-west; world +X (east) has a screen-right camera-basis component (0.71); world +Z (south) has a screen-left camera-basis component (-0.7).
+Camera ground projection is at the Central research workstation's corner sector toward the east end and the south side, 2.44 m from its footprint, 4 m from its centre in plan; 1.16 m above the floor. Horizontal camera-to-character centre distances: 2.45–5.59 m.
+Vertical field of view: 55° to 52°.
+The authored camera was corrected to keep the subject visible: moved 0.08 m. Only the corrected camera is described.
+The camera is at the Central research workstation's corner sector toward the east end and the south side.
+Niza is at the Central research workstation's south long side.
+Tair is at the Central research workstation's north long side.
+The horizontal line from the camera to Tair crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+Irma is at the Central research workstation's south long side.
+Chara is at the Central research workstation's north long side.
+The horizontal line from the camera to Chara crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+The camera looks diagonally to the Central research workstation long axis (46°).
+The Central research workstation top-surface axis lies within the real frame from X 72%, Y 53% (nearer) to X 39%, Y 50% (farther), running roughly horizontal toward screen-left; this is a sampled projected axis, not a confirmed visible edge; its deviation bound applies to the sampled points.
+The nearest Central research workstation footprint point lies on Niza's centreline, while its visible pixel centroid is screen-right of Niza's visible pixel centroid.
+The nearest Central research workstation footprint point lies to Tair's anatomical right, while its visible pixel centroid is screen-right of Tair's visible pixel centroid.
+The nearest Central research workstation footprint point lies on Irma's centreline, while its visible pixel centroid is screen-right of Irma's visible pixel centroid.
+The nearest Central research workstation footprint point lies to Chara's anatomical left, while its visible pixel centroid is screen-left of Chara's visible pixel centroid.
+CHARACTERS
+Visible characters: 4.
+Niza (Picture 1): horizontal 28%–33% of frame width; vertical 34%–74% of frame height; apparent height 40% of frame; camera centre depth 4.14 m. Visible body surface depth 3.93–4.22 m. Camera sees the character's rear side, rear three-quarter, 115° from their facing; body screen direction: toward screen-right. Body: north, facing Tair across the Central research workstation. Head, neck and shoulders, chest, abdomen and waist, pelvis, thighs, knees, lower legs, feet visible.
+Tair (Picture 4): horizontal 47%–50% of frame width; vertical 34%–50% of frame height; apparent height 16% of frame; camera centre depth 5.6 m. Visible body surface depth 5.37–5.57 m. Camera sees the character's anatomical right side, front three-quarter, 44° from their facing; body screen direction: toward screen-right. Body: east, facing Chara along the Central research workstation. Head, neck and shoulders, chest, abdomen and waist, pelvis, thighs, knees, lower legs, feet partly or fully hidden. Partly hidden by Central research workstation, Irma. About 39% of the projected area is visible.
+Irma (Picture 3): horizontal 50%–59% of frame width; vertical 25%–94% of frame height; apparent height 69% of frame; camera centre depth 2.46 m. Visible body surface depth 2.23–2.59 m. Camera sees the character's rear side, rear three-quarter, 140° from their facing; body screen direction: toward screen-right. Body: north, facing Chara across the Central research workstation. Head, neck and shoulders, chest, abdomen and waist, pelvis, thighs, knees, lower legs, feet visible.
+Chara (Picture 2): horizontal 70%–74% of frame width; vertical 34%–52% of frame height; apparent height 18% of frame; camera centre depth 3.92 m. Visible body surface depth 3.7–3.96 m. Camera sees the character's anatomical left side, profile, 112° from their facing; body screen direction: toward screen-left. Body: west, facing Tair along the Central research workstation. Head, neck and shoulders, chest visible; abdomen and waist, pelvis, thighs, knees, lower legs, feet partly or fully hidden. Partly hidden by Central research workstation. About 44% of the projected area is visible.
+Relative scale: Niza 40%; Tair 16%; Irma 69%; Chara 18% of frame height.
+SPANS MULTIPLE DEPTH ZONES:
+- Central research workstation — spans foreground and midground; horizontal 32%–77% of frame width; vertical 50%–93% of frame height; visible surface camera-space depth 2.35–5.63 m; visible area 11.8% of frame; partly hidden by Niza, Irma; 80% of projected area visible.
+- Стена (1) — spans midground and background; horizontal 48%–100% of frame width; vertical 15%–66% of frame height; visible surface camera-space depth 4.69–9.31 m; visible area 7.9% of frame; continues beyond the right edge; partly hidden by Стена (3), Central research workstation, Main laboratory door, Tall plant chamber (2), and others; 37% of projected area visible.
+- a work table with a wall  monitors — spans midground and background; horizontal 9%–42% of frame width; vertical 32%–68% of frame height; visible surface camera-space depth 5.11–7.85 m; visible area 7.6% of frame; partly hidden by Central research workstation, Niza; 78% of projected area visible.
+- Стена (3) — spans midground and background; horizontal 0%–48% of frame width; vertical 17%–67% of frame height; visible surface camera-space depth 5–9.33 m; visible area 6.7% of frame; continues beyond the left edge; partly hidden by Стена (1), Central research workstation, a work table with a wall  monitors, Glass-fronted storage unit with plant, and others; 35% of projected area visible.
+- Irma — spans foreground and midground.
+FOREGROUND:
+- no non-character object confined to this layer.
+MIDGROUND:
+- characters whose visible depth range intersects this zone: Chara, Niza, Tair.
+- Стул. (1): horizontal 0%–3% of frame width; vertical 34%–73% of frame height; visible surface camera-space depth 4.12–4.27 m; visible area 1% of frame; continues beyond the left edge.
+- Glass-fronted storage unit with plant: horizontal 0%–6% of frame width; vertical 30%–70% of frame height; visible surface camera-space depth 4.46–4.75 m; visible area 1.1% of frame; continues beyond the left edge; partly hidden by Стул. (1); 54% of projected area visible.
+- Main laboratory door: horizontal 83%–100% of frame width; vertical 22%–71% of frame height; visible surface camera-space depth 4.56–5.47 m; visible area 7.4% of frame; continues beyond the right edge.
+BACKGROUND:
+- Тумба с оборудованием.: horizontal 60%–64% of frame width; vertical 36%–51% of frame height; visible surface camera-space depth 6.89–7.2 m; visible area 0.5% of frame; partly hidden by Central research workstation; 57% of projected area visible.
+- Дисплей Настенный.: horizontal 52%–60% of frame width; vertical 32%–51% of frame height; visible surface camera-space depth 7.57–8.65 m; visible area 0.3% of frame; partly hidden by Central research workstation, Irma; 14% of projected area visible.
+- Tall plant chamber (4): horizontal 42%–46% of frame width; vertical 40%–50% of frame height; visible surface camera-space depth 8.04–8.41 m; visible area 0.4% of frame; partly hidden by Central research workstation, a work table with a wall  monitors; 45% of projected area visible.
+- Tall plant chamber (2): horizontal 46%–48% of frame width; vertical 40%–50% of frame height; visible surface camera-space depth 8.42–8.69 m; visible area <0.1% of frame; partly hidden by Central research workstation, Tall plant chamber (4), Tair; 6% of projected area visible.
+UNCONFIRMED SURFACE DEPTH:
+- Analysis terminal: horizontal 59%–63% of frame width; vertical 42%–52% of frame height; camera centre depth 2.99 m; visible only as a depth-tested bounds proxy; visible area 0.3% of frame; partly hidden by Irma; 39% of projected area visible.
+- Automated sample scanner: horizontal 60%–68% of frame width; vertical 42%–51% of frame height; camera centre depth 3.32 m; visible only as a depth-tested bounds proxy; visible area 0.7% of frame.
+- Transparent cylindrical containment chamber: horizontal 45%–56% of frame width; vertical 29%–50% of frame height; camera centre depth 4.02 m; visible only as a depth-tested bounds proxy; visible area 1.1% of frame; partly hidden by Irma; 54% of projected area visible.
+- Triangular alien artefact: horizontal 48.9%–49.5% of frame width; vertical 39%–43% of frame height; camera centre depth 4.03 m; visible only as a depth-tested bounds proxy; visible area <0.1% of frame; partly hidden by Irma; 22% of projected area visible.
+- White articulated robotic manipulator: horizontal 38%–46% of frame width; vertical 19%–50% of frame height; camera centre depth 4.75 m; visible only as a depth-tested bounds proxy; visible area 2.1% of frame.
+EQUIPMENT ORDER IN THIS SHOT:
+  Screen groups from left to right; overlap connections do not imply every pair overlaps: [White articulated robotic manipulator (screen 38%–46%) and Transparent cylindrical containment chamber (screen 45%–56%) are connected by overlapping intervals; no total left-right order inside this group]; [Analysis terminal (screen 59%–63%) and Automated sample scanner (screen 60%–68%) are connected by overlapping intervals; no total left-right order inside this group].
+Horizontal screen overlap is a screen relationship, not physical occlusion.
+White articulated robotic manipulator's screen bounds are entirely to screen-right of Niza's screen bounds.
+White articulated robotic manipulator's horizontal range overlaps the left portion of Transparent cylindrical containment chamber's horizontal range.
+Transparent cylindrical containment chamber's horizontal range overlaps most of Tair's horizontal range.
+Tair's horizontal range overlaps the left portion of Irma's horizontal range.
+Analysis terminal's horizontal range overlaps the left portion of Automated sample scanner's horizontal range.
+Chara's screen bounds are entirely to screen-right of Automated sample scanner's screen bounds.
+The White articulated robotic manipulator's screen-bounds top reaches Y 19%, above the screen-bounds top of Niza (Y 34%).
+The Transparent cylindrical containment chamber's screen-bounds top reaches Y 29%, above the screen-bounds top of Tair (Y 34%).
+The White articulated robotic manipulator's screen-bounds top reaches Y 19%, above the screen-bounds top of Tair (Y 34%).
+The White articulated robotic manipulator's screen-bounds top reaches Y 19%, above the screen-bounds top of Irma (Y 25%).
+The ray from the camera through Niza's body centre meets Стена (3) (west–east normal-axis long wall segment) bounding geometry 3.17 m beyond that centre.
+Around Niza's visible position, the background contains a work table with a wall  monitors (6.23–6.96 m camera-space depth), Стена (3) (west–east normal-axis long wall segment) (6.72–7.49 m camera-space depth).
+The ray from the camera through Tair's body centre meets Стена (1) (south–north normal-axis long wall segment) bounding geometry 3.64 m beyond that centre.
+Around Tair's visible position, the background contains Стена (3) (west–east normal-axis long wall segment) (8.92–9.33 m camera-space depth), Стена (1) (south–north normal-axis long wall segment) (8.81–9.31 m camera-space depth), Tall plant chamber (4) (8.29–8.41 m camera-space depth).
+The ray from the camera through Irma's body centre meets Стена (1) (south–north normal-axis long wall segment) bounding geometry 6.01 m beyond that centre.
+Around Irma's visible position, the background contains Стена (1) (south–north normal-axis long wall segment) (7.3–9.31 m camera-space depth), Дисплей Настенный. (7.57–8.65 m camera-space depth), Тумба с оборудованием. (6.89–7.07 m camera-space depth).
+The ray from the camera through Chara's body centre meets Стена (1) (south–north normal-axis long wall segment) bounding geometry 2.75 m beyond that centre.
+Around Chara's visible position, the background contains Стена (1) (south–north normal-axis long wall segment) (6.1–6.81 m camera-space depth).
+OFFSCREEN
+Peripheral (outside the real frame, inside the extended view):
+- South open passage to technical room: beyond the screen-left edge; camera centre depth 1.67 m.
+- Storage and instrument unit: beyond the screen-right edge; camera centre depth 3.56 m.
+- a work table with wall  monitor: beyond the screen-right edge; camera centre depth 3.18 m.
+- Стена (2): beyond the screen-right edge; camera centre depth 1.53 m.
+- Стена (4): beyond the screen-left edge; camera centre depth 3.51 m.
+- Стена (6): beyond the screen-left edge; camera centre depth 4.01 m.
+- Стена (8): beyond the screen-left edge; camera centre depth 1.54 m.
+- Стол с оборудованием: beyond the screen-right edge; camera centre depth 0.61 m.
+- Стул. (2): beyond the screen-right edge; camera centre depth 1 m.
+- Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.: beyond the screen-right edge; camera centre depth 1.98 m.
+Occluded:
+- Микроскоп.: fully hidden behind Central research workstation, a work table with a wall  monitors.
+- Рабочие мониторы.: fully hidden behind a work table with a wall  monitors.
+Placement bounds behind the camera:
+- Tall plant chamber (1): its placement bounds are wholly behind the camera.
+- Стена (5): its placement bounds are wholly behind the camera.
+Outside the analyzed view:
+- Стена (7): outside the frame or the analyzed extended view.
+Visibility unresolved:
+- Tall plant chamber (3): visibility unresolved by the render analysis.
+- 3 other static objects outside this composition remain in WORLD LAYOUT.
+MOVEMENT AND CHANGES
+6.350–8.200: camera moves 0.64 m toward north-west from X 2.82, Z 2.9 to X 2.32, Z 2.5 m; view direction turns 6° toward north-west; FOV narrows from 55° to 52°.
+- 6.917 s: Стул. (1) leaves the real frame but remains in the peripheral view.
+- 6.917 s: Glass-fronted storage unit with plant is no longer partly hidden.
+- 7.042 s: Automated sample scanner begins to be partly hidden.
+- 7.500 s: Glass-fronted storage unit with plant leaves the real frame but remains in the peripheral view.
+- 7.792 s: Triangular alien artefact is no longer partly hidden.
+- Chara apparent height 18% to 24% of frame.
+- Niza apparent height 40% to 49% of frame.
+- Tair apparent height 16% to 20% of frame.
+SCREEN MAP
+SHOT=shot_03
+FRAME=153
+TIME=6.375
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+00 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+01 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+02 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+03 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+04 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+05 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+06 . . . . . . . . . . . . . O4 . . . . . . . . . . . . . . . . . .
+07 . . . . . . . W3 . . . . . . . O3+P3 O2 OH . OI . . P1 W1 . . . . . . . .
+08 . . . . . . . . . . . . . . OK OE . . . O6 O5 . . . . . . . . O7 . .
+09 OA+OL . . . . . . . O9 P2 . . . . . . . . . . . . . . . . . . . . . .
+10 . . . . . . . . . . . . . . . . . P4 . . . . . . . . . . . . . .
+11 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+12 . . . . . . . . . . . . . . . . . O1 . . . . . . . . . . . . . .
+13 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+14 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+15 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+17 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+VISIBLE_RASTER: O1=Central research workstation, O7=Main laboratory door, O9=a work table with a wall  monitors, OA=Glass-fronted storage unit with plant, OE=Tall plant chamber (2), OH=Дисплей Настенный., OI=Тумба с оборудованием., OK=Tall plant chamber (4), OL=Стул. (1), P1=Chara, P2=Niza, P3=Tair, P4=Irma, W1=Стена (1), W3=Стена (3)
+VISIBLE_PROXY: O2=Transparent cylindrical containment chamber, O3=Triangular alien artefact, O4=White articulated robotic manipulator, O5=Automated sample scanner, O6=Analysis terminal
+PERIPHERAL: L1=South open passage to technical room, O8=a work table with wall  monitor, OB=Storage and instrument unit, OC=Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые., OJ=Стол с оборудованием, OM=Стул. (2), W2=Стена (2), W4=Стена (4), W6=Стена (6), W8=Стена (8)
+OCCLUDED: ON=Рабочие мониторы., OO=Микроскоп.
+BEHIND_CAMERA: OD=Tall plant chamber (1), W5=Стена (5), WA=Стена (10)
+OUTSIDE_VIEW: OF=Вмонтированные компьютерные консоли панели на стене., W7=Стена (7), W9=Стена (9)
+UNRESOLVED: OG=Tall plant chamber (3)
+[/SCREEN MAP]
+
+SHOT shot_04 | 8.208–10.000 s
+Rendered interval: frames 197–239 at 24 fps.
+Composition facts describe frame 197 at 8.208 s; later changes are stated with their times.
+CAMERA
+Composition: group view.
+Camera looks toward south-west; world +X (east) has a screen-left camera-basis component (-0.71); world +Z (south) has a screen-left camera-basis component (-0.71).
+Views Irma from their anatomical right side, front three-quarter (45° from their facing); camera 1.3 m from their eye, 0.07 m above eye level; camera height 1.67 m above the floor.
+Vertical field of view: 32° to 30°.
+The camera is at the Central research workstation's east end.
+Irma is at the Central research workstation's south long side.
+The horizontal line from the camera to Irma crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+Niza is at the Central research workstation's south long side.
+The horizontal line from the camera to Niza crosses the Central research workstation footprint; this is plan geometry, not proof of occlusion.
+The camera looks diagonally to the Central research workstation long axis (45°).
+The Central research workstation projected top-surface axis lies entirely outside the real frame; it is off-frame geometry, not a visible screen edge.
+CHARACTERS
+Visible characters: 2.
+Irma (Picture 3): horizontal 33%–64% of frame width; vertical 41%–100% of frame height; apparent height 59% of frame; camera centre depth 1.34 m. Visible body surface depth 1.11–1.51 m. Camera sees the character's anatomical right side, front three-quarter, 45° from their facing; body screen direction: toward screen-right. Body: north, facing Chara across the Central research workstation. Head visible; neck and shoulders, chest visible to the frame boundary; abdomen and waist, pelvis, thighs, knees, lower legs, feet beyond the frame. The body continues beyond the bottom edge.
+Niza (Picture 1): horizontal 99.8%–100% of frame width; vertical 94%–96% of frame height; apparent height 1% of frame; camera centre depth 3.01 m. Visible body surface depth 2.98–2.98 m. Camera sees the character's anatomical right side, profile, 75° from their facing; body screen direction: toward screen-right. Body: north, facing Tair across the Central research workstation. Pelvis visible to the frame boundary; head, neck and shoulders, chest, abdomen and waist, thighs unresolved at the raster crop; knees, lower legs, feet beyond the frame. The body continues beyond the right edge.
+Relative scale: Irma 59%; Niza 1% of frame height.
+SPANS MULTIPLE DEPTH ZONES:
+- Стена (3) — spans midground and background; horizontal 84%–100% of frame width; vertical 9%–91% of frame height; visible surface camera-space depth 5.75–6.47 m; visible area 5.4% of frame; continues beyond the right edge; partly hidden by Стена (6), Glass-fronted storage unit with plant, Стул. (1); 30% of projected area visible.
+- Стена (6) — spans midground and background; horizontal 68%–84% of frame width; vertical 7%–95% of frame height; visible surface camera-space depth 5.28–6.43 m; visible area 11.1% of frame; partly hidden by Glass-fronted storage unit with plant, Стул. (1); 85% of projected area visible.
+FOREGROUND:
+- characters whose visible depth range intersects this zone: Irma.
+- no non-character object confined to this layer.
+MIDGROUND:
+- characters whose visible depth range intersects this zone: Niza.
+- Стул. (1): horizontal 80%–88% of frame width; vertical 40%–96% of frame height; visible surface camera-space depth 5.17–5.51 m; visible area 4% of frame.
+- Glass-fronted storage unit with plant: horizontal 80%–97% of frame width; vertical 33%–94% of frame height; visible surface camera-space depth 5.35–5.94 m; visible area 6% of frame; partly hidden by Стул. (1); 62% of projected area visible.
+BACKGROUND:
+- Стена (4): horizontal 54%–68% of frame width; vertical 16%–80% of frame height; visible surface camera-space depth 7.34–8.46 m; visible area 6.6% of frame; partly hidden by Стена (6), Irma; 48% of projected area visible.
+- Вмонтированные компьютерные консоли панели на стене.: horizontal 0%–27% of frame width; vertical 52%–78% of frame height; visible surface camera-space depth 7.92–9.91 m; visible area 5.5% of frame; continues beyond the left edge.
+- Стена (9): horizontal 0%–31% of frame width; vertical 20%–69% of frame height; visible surface camera-space depth 8.48–10.88 m; visible area 10.6% of frame; continues beyond the left edge; partly hidden by Стена (8), Вмонтированные компьютерные консоли панели на стене.; 67% of projected area visible.
+- Стена (8): horizontal 31%–54% of frame width; vertical 19%–75% of frame height; visible surface camera-space depth 8.34–10.87 m; visible area 7.3% of frame; partly hidden by Стена (4), Стена (9), Irma; 59% of projected area visible.
+UNCONFIRMED SURFACE DEPTH:
+- Analysis terminal: horizontal 86%–100% of frame width; vertical 93%–100% of frame height; camera centre depth 1.06 m; visible only as a depth-tested bounds proxy; visible area 0.6% of frame; continues beyond the right, bottom edges.
+SPATIAL OPENINGS / REFERENCE PLANES:
+- South open passage to technical room: approximate projected plane occupying across most of the frame width (horizontal 0%–67% of frame width; vertical 0%–100% of frame height).
+  Surfaces observed beyond the plane through this opening: wall surface Стена (4) (2.02–3.75 m deeper than the opening plane in camera-space Z), Стена (8) (3.72–7.09 m deeper than the opening plane in camera-space Z), Стена (9) (5.53–7.1 m deeper than the opening plane in camera-space Z); objects Вмонтированные компьютерные консоли панели на стене. (4.95–6.43 m deeper than the opening plane in camera-space Z).
+Horizontal screen overlap is a screen relationship, not physical occlusion.
+Analysis terminal's screen bounds are entirely to screen-right of Irma's screen bounds.
+Analysis terminal's horizontal range overlaps most of Niza's horizontal range.
+Around Irma's visible position, the background contains Стена (8) (west–east normal-axis short wall segment) (8.36–10.87 m camera-space depth), Стена (4) (west–east normal-axis short wall segment) (7.37–8.46 m camera-space depth), Стена (6) (south–north normal-axis short wall segment) (5.31–5.79 m camera-space depth).
+The ray from the camera through Niza's body centre meets Стена (3) (west–east normal-axis long wall segment) bounding geometry 3.06 m beyond that centre.
+OFFSCREEN
+Peripheral (outside the real frame, inside the extended view):
+- Automated sample scanner: beyond the bottom-right corner of the frame; camera centre depth 0.67 m.
+- Tair: outside the frame.
+- Tall plant chamber (1): beyond the screen-left edge; camera centre depth 0.89 m.
+- Tall plant chamber (3): beyond the screen-left edge; camera centre depth 1.29 m.
+- Tall plant chamber (4): beyond the screen-right edge; camera centre depth 2.4 m.
+- Transparent cylindrical containment chamber: beyond the screen-right edge; camera centre depth 1.46 m.
+- Triangular alien artefact: beyond the screen-right edge; camera centre depth 1.46 m.
+- White articulated robotic manipulator: beyond the screen-right edge; camera centre depth 2.14 m.
+- a work table with a wall  monitors: beyond the screen-right edge; camera centre depth 4.12 m.
+- Микроскоп.: beyond the screen-right edge; camera centre depth 3.26 m.
+- Рабочие мониторы.: beyond the screen-right edge; camera centre depth 4.83 m.
+- Стена (10): beyond the screen-left edge; camera centre depth 3.9 m.
+- Стена (5): beyond the screen-left edge; camera centre depth 1.57 m.
+- Стена (7): beyond the screen-left edge; camera centre depth 1.49 m.
+Placement bounds behind the camera:
+- a work table with wall  monitor: its placement bounds are wholly behind the camera.
+- Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.: its placement bounds are wholly behind the camera.
+Outside the analyzed view:
+- Chara: outside the frame or the analyzed extended view.
+- Стена (2): outside the frame or the analyzed extended view.
+- Стол с оборудованием: outside the frame or the analyzed extended view.
+- Стул. (2): outside the frame or the analyzed extended view.
+Visibility unresolved:
+- Central research workstation: visibility unresolved by the render analysis.
+- 6 other static objects outside this composition remain in WORLD LAYOUT.
+MOVEMENT AND CHANGES
+8.200–10.000: camera moves 0.15 m toward south-west from X 2.15, Z 0.1 to X 2.04, Z 0.21 m; FOV narrows from 32° to 30°; camera-to-Irma distance 1.3 m to 1.15 m.
+- 8.250 s: Niza leaves the real frame but remains in the peripheral view.
+- 8.250 s: visible character screen order becomes Irma.
+- 9.583 s: Analysis terminal visibility becomes unresolved.
+SCREEN MAP
+SHOT=shot_04
+FRAME=197
+TIME=8.208
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+00 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+01 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+02 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+03 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+04 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+05 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+06 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+07 . . . . . W9 . . . . . . . . . . . . . . . . . . . . . . . . . .
+08 . . . . . . . . . . . . . W8 . . . . . W4 . . . . . . . . . . . .
+09 . . . . . . . . . . L1 . . . . . . . . . . . . . W6 . . . . W3 . .
+10 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+11 . . . . OF . . . . . . . . . . . . . . . . . . . . . . . OA . . .
+12 . . . . . . . . . . . . . . . P4 . . . . . . . . . . OL . . . . .
+13 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+14 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+15 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+16 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+17 . . . . . . . . . . . . . . . . . . . . . . . . . . . . . O6 . P2
+VISIBLE_RASTER: OA=Glass-fronted storage unit with plant, OF=Вмонтированные компьютерные консоли панели на стене., OL=Стул. (1), P2=Niza, P4=Irma, W3=Стена (3), W4=Стена (4), W6=Стена (6), W8=Стена (8), W9=Стена (9)
+VISIBLE_PROXY: O6=Analysis terminal
+REFERENCE_PLANES: L1=South open passage to technical room
+PERIPHERAL: O2=Transparent cylindrical containment chamber, O3=Triangular alien artefact, O4=White articulated robotic manipulator, O5=Automated sample scanner, O9=a work table with a wall  monitors, OD=Tall plant chamber (1), OG=Tall plant chamber (3), OK=Tall plant chamber (4), ON=Рабочие мониторы., OO=Микроскоп., P3=Tair, W5=Стена (5), W7=Стена (7), WA=Стена (10)
+BEHIND_CAMERA: O7=Main laboratory door, O8=a work table with wall  monitor, OB=Storage and instrument unit, OC=Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.
+OUTSIDE_VIEW: OE=Tall plant chamber (2), OH=Дисплей Настенный., OI=Тумба с оборудованием., OJ=Стол с оборудованием, OM=Стул. (2), P1=Chara, W1=Стена (1), W2=Стена (2)
+UNRESOLVED: O1=Central research workstation
+[/SCREEN MAP]
+
+[/SHOT COMPOSITIONS]
+[APPEARANCE AND PERFORMANCE]
+The author text below is preserved verbatim. Generated geometry that duplicates the resolved layout is omitted. Authored shot headings, actions and dialogue do not override the rendered edit or resolved placement.
+[SCENE LOCK]
+
+LAB-03 is the bioresearch laboratory shown in <Picture 5> and <Picture 6>: light grey segmented metal walls and ceiling panels with exposed pipes, vents and recessed channels; a dark reflective metal floor with yellow safety lines and recessed circular floor lights; and a large octagonal ceiling light fixture with a central vent above the middle of the room. The north wall carries the main LAB-03 door with yellow-and-black hazard markings, with a large wall display and equipment cabinets set to its west, while the south side opens through a wide octagonal passage into the adjacent technical room as seen in <Picture 6>. Workbenches, monitors, microscopes, glass-fronted refrigerators holding rows of white bottles, storage cabinets and tall green-lit plant cylinders line the west and east walls.
+
+At the centre stands a rounded rectangular metallic workstation with cyan-lit base panels and amber strip lights along its body. On it, a glass containment cylinder with a thick metal lid ring holds the dark bronze-green triangular artefact, its curved plates and three green-glowing circular devices faintly lit from within; a white articulated robotic arm, a sample scanner and a compact analysis terminal are mounted around it. Cool white ceiling panels, cyan instrument glow, green plant light and amber accents light the room, and the artefact is the mysterious visual focus at the centre of the table.
+
+<Picture 1>: Niza Krit. Glossy white and silver armour with cyan indicators, long dark hair, bare hands.
+
+<Picture 2>: Chara. Glossy white armour with violet panels, a violet-lit device at her temple, short chestnut hair, blue eyes.
+
+<Picture 3>: Irma. White armour with turquoise and gold accents, black gloves, dark curly hair gathered in a high bun.
+
+<Picture 4>: Tair. White, black and gold armour, broad-shouldered, short blond hair and stubble.
+
+Initial staging for this take: <Picture 1> stands on the south-west side of the central workstation, close to the table, facing north across it toward <Picture 2> and <Picture 4>, her hands free of the table edge. <Picture 4> stands on the north-west side directly across the table from her, facing south, one hand resting on the table edge. <Picture 2> stands on the north-east side, diagonally across the table from <Picture 1>, facing south, one hand resting on the table edge. <Picture 3> stands on the south-east side beside <Picture 1> on her east side, facing north, her gloved hands at her sides. The glass containment cylinder and the triangular artefact remain in place at the centre of the table between the four of them.
+
+[TAKE PROMPT]
+
+10-second cinematic take: at the central workstation of LAB-03, <Picture 1> Niza closes a briefing, plants both hands on the table edge and delivers a decision while her three colleagues listen, then straightens and <Picture 3> Irma draws breath to answer.
+
+Shot 1 | 00:00.000–00:01.500 | medium group plan from the south-west over Niza's shoulder, slow drifting lateral move | All four are present around the workstation: <Picture 1> Niza at the south-west, <Picture 3> Irma beside her on her east, and across the table <Picture 4> Tair at the north-west with one hand on the edge and <Picture 2> Chara at the north-east with one hand on the edge. Niza turns her head across the table: first to <Picture 4> Tair, then diagonally to <Picture 2> Chara, then beside her to <Picture 3> Irma, her expression settled and decided, a briefing being closed. Tair's and Chara's thoughtful gazes travel between Niza and the faintly lit artefact in its glass cylinder at the centre of the table. Niza's hands remain free of the table edge.
+
+Shot 2 | 00:01.500–00:06.350 | frontal chest-up shot of <Picture 1> Niza, camera still and level at her eye height, cut here | <Picture 1> Niza places both bare hands flat on the workstation edge in front of her and holds them there. She faces the group across the table and her gaze moves between them as she speaks. Her lips articulate in exact synchronisation with the line; she speaks between 00:01.500 and 00:06.100 while her hands stay pressed to the edge, and she remains silent, breathing, for the last quarter second of the shot. <Picture 2> Chara, <Picture 3> Irma and <Picture 4> Tair stay silent and do not articulate words.
+<Picture 1> Niza says in English: "It's settled, then. We're staying on Tessa and continuing the investigation."
+
+Shot 3 | 00:06.350–00:08.200 | wide low angle from the south-east corner of the workstation, camera rising slightly and arcing gently | Still round the table: <Picture 1> Niza at the south-west lifts both hands clear of the edge and straightens tall; <Picture 3> Irma beside her at the south-east pulls her gaze from the artefact and turns her head and upper body toward the group; across from them <Picture 4> Tair at the north-west and <Picture 2> Chara at the north-east keep one hand on the table edge, facing Niza, silent. The artefact glows faintly inside its cylinder between them.
+
+Shot 4 | 00:08.200–00:10.000 | three-quarter close shot of <Picture 3> Irma, camera at her eye height, slight push in | <Picture 3> Irma, gloved hands at her sides, has now drawn a slow, deliberate breath and opens her mouth as if about to speak, but no words come; her eyes move from Niza to the group. Behind and beyond her the workstation edge stays in frame. Final state: <Picture 1> Niza stands with her hands off the edge, <Picture 3> Irma is turned toward the group with drawn breath, and the triangular artefact remains sealed in its cylinder at the centre of the table.
+
+CAMERA STABILITY:
+All camera setups are perfectly stabilized and mechanically smooth. No camera shake, micro-jitter, vibration, unintended oscillation, or unstable framing. Camera cuts are clean and instantaneous, with no transitional warping or geometry distortion.
+[/APPEARANCE AND PERFORMANCE]

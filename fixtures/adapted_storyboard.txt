@@ -1,0 +1,141 @@
+[SCENE LOCK]
+
+The scene is the LAB-03 bioresearch laboratory, reproduced exactly from <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9>: a rectangular compartment of pale grey segmented metal wall panels with exposed conduits, pipe runs, ventilation grilles and recessed light strips; a dark reflective floor of steel plates marked with yellow safety lines and drainage grilles; and a ceiling of white rectangular light panels around a large octagonal fixture with a central circular vent. The LAB-03 BIORESEARCH marking is lettered on the wall panelling. <Picture 5> is a multi-view reference of the same laboratory; <Picture 6> shows the south open passage, and <Picture 7> shows the main door and LAB-03 wall marking. <Picture 8> and <Picture 9> show the side laboratory walls. The reference images define the actual architecture, proportions, materials and lighting.
+
+A rectangular metal research workstation on a dark floor mat occupies the centre of the room, its plinth carrying storage compartments, a small cyan display and amber-lit strips. On its top stand a transparent cylindrical containment chamber with thick metal rings at top and bottom and cool cyan internal light, holding the dark bronze-green three-sided artefact with its softly glowing green circular elements; the artefact is the mysterious focal object at the centre of the table. A white articulated robotic manipulator is mounted at the chamber's western side, and a compact sample scanner and a small analysis terminal stand beside it. Instrument benches with cyan displays and a microscope, a glass-doored refrigerator of white bottles, tall cylindrical plant chambers lit from within, storage cabinets and black stools line the east and west walls. A wide octagonal open passage in the room's south side leads into the adjoining technical room, and the main laboratory door sits in the north wall.
+
+<Picture 1>: Niza. Long dark hair, white and polished-silver armour with cyan indicators, bare hands.
+
+<Picture 2>: Chara. Short chestnut hair, white armour with metallic purple inserts and violet-lit shoulder modules.
+
+<Picture 3>: Irma. Dark curly hair in a high bun, white and turquoise armour with gold trim and black armoured gloves.
+
+<Picture 4>: Tair. Tall and broad, white, black and gold segmented armour with a blue chest light.
+
+Initial staging: <Picture 2> — Chara stands on the north side of the central workstation, east of <Picture 4> — Tair, pressed close to the table with one hand resting on its edge, her body facing south toward the table and her gaze on the artefact. <Picture 4> — Tair stands on the north side west of Chara, close to the table with one hand resting on its edge, his body facing south, silent, his gaze on the artefact. <Picture 1> — Niza stands on the south side west of <Picture 3> — Irma, pressed close to the table, her body facing north, her hands off the table edge, silent, her gaze on the artefact. <Picture 3> — Irma stands on the south side east of Niza, close to the table, her body facing north, her black armoured gloves folded in front of her, her eyes directly on Chara. Chara is directly opposite Irma across the table, and Tair is directly opposite Niza.
+
+WORLD SPATIAL RELATIONS
+
+Computed from the saved Blocking Map and the resolved state at the start of the take; where this subsection conflicts with spatial wording above, this subsection takes precedence.
+
+The room is bounded by 10 wall segments, with walls inside each group parallel within 1.2° of the 10° angular tolerance. Walls 1, 4, 5, and 10 run east–west: Wall 1 forms the north side, Wall 10 forms the south side, and Wall 4 and Wall 5 are internal partitions. Walls 2, 3, 6, 7, 8, and 9 run north–south: Wall 2, Wall 6, and Wall 8 form the east side and Wall 3, Wall 7, and Wall 9 form the west side. The east–west walls and the north–south walls are perpendicular to each other.
+
+Wall 1 (north), shown in <Picture 7>, carries the object "Дисплей Настенный" toward its west end (long axis east–west) and the object "Тумба с оборудованием" near its middle (long axis north–south), all standing against it. The main laboratory door is built into Wall 1 toward its east end.
+
+Wall 2 (east), shown in <Picture 9>, carries the storage and instrument unit toward its north end (long axis north–south), a work table with wall monitor toward its north end (long axis north–south), the object "Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые" near its middle (long axis north–south), and the object "Стол с оборудованием" toward its south end (long axis north–south), all standing against it.
+
+Wall 3 (west), shown in <Picture 8>, carries two tall plant chambers toward its north end, the object "Микроскоп" toward its north end, a work table with a wall monitors near its middle (long axis north–south), the object "Рабочие мониторы" near its middle, and the glass-fronted storage unit with plant toward its south end, all standing against it.
+
+Wall 5 (internal partition) carries the tall plant chamber near its middle, standing against it.
+
+Wall 6 (east) carries the tall plant chamber toward its north end, standing against it.
+
+Wall 10 (south) carries the object "Вмонтированные компьютерные консоли панели на стене" toward its west end (long axis east–west), standing against it. The laboratory door is built into Wall 10 near its middle. The object "Вмонтированные компьютерные консоли панели на стене" is built into Wall 10 toward its east end.
+
+The south open passage to technical room is a non-physical passage marker in the gap between Wall 4 (internal partition) and Wall 5 (internal partition), linking the central space with the further area bounded by Walls 6, 7, 8, 9, and 10.
+
+The central research workstation has a 3.2 m by 1.5 m footprint and extends east–west. Its long sides face north and south, and its short ends face east and west. It is parallel to the north wall, the south wall, and the internal partitions and perpendicular to the east walls and the west walls. Its northern long side is about 2.8 m from Wall 1 (north), its eastern short end is about 2.3 m from Wall 2 (east), its southern long side is about 2.3 m from the south open passage to technical room, its western short end is about 2.5 m from Wall 3 (west). It stands clear of the walls in the central zone.
+
+The elongated objects along the north wall and the south wall run east–west. The elongated objects along the east walls and the west walls run north–south. The object "Тумба с оборудованием" stands square to Wall 1 (north). The pieces that run parallel to a wall are perpendicular to the walls that cross it. Every wall-standing piece is within 0.2 m of the wall it serves.
+
+The object "Стул" stands clear of the other furniture. It stands about 0.38 m from Wall 4 (internal partition). Its footprint is 0.36 m by 0.24 m and does not define a room axis.
+
+The object "Стул" stands clear of the other furniture. It stands about 0.57 m from Wall 2 (east). Its footprint is 0.36 m by 0.24 m and does not define a room axis.
+
+On the top surface of the central research workstation, 0.95 m high, from west to east, stand the white articulated robotic manipulator at the western end, the transparent cylindrical containment chamber at the centre, and the analysis terminal and the automated sample scanner in the eastern portion. The analysis terminal stands about 0.51 m south of the automated sample scanner, closer to the southern long side. The triangular alien artefact is enclosed inside the transparent cylindrical containment chamber.
+
+Tair and Chara stand along the same northern long side of the central research workstation, with Tair near its western end and Chara near its eastern end, about 2.4 m apart. Tair's body is turned east and Chara's body is turned west; their bodies are turned toward each other along the central research workstation. Niza and Irma stand along the same southern long side of the central research workstation, with Niza near its western end and Irma near its eastern end, about 2.4 m apart. Niza's body is turned north and Irma's body is turned north, so they are parallel rather than turned toward each other. Northern and southern groups stand on opposite long sides of the central research workstation. For Chara, the central research workstation lies to the left of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the right of the body; Wall 2 (east) is about 2.7 m directly behind. For Niza, the central research workstation lies directly ahead, about 0.25 m away; Wall 4 (internal partition) is about 2.4 m behind and to the left; Wall 3 (west) is about 2.9 m to the left of the body; the south open passage to technical room is about 2.1 m directly behind. For Tair, the central research workstation lies to the right of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the left of the body; Wall 3 (west) is about 2.8 m directly behind. For Irma, the central research workstation lies directly ahead, about 0.27 m away; Wall 5 (internal partition) is about 2.5 m behind and to the right; Wall 2 (east) is about 2.7 m to the right of the body; the south open passage to technical room is about 2.1 m directly behind. Only body orientation is taken from the resolved take state; head direction and gaze are not asserted.
+
+[TAKE PROMPT]
+
+10-second cinematic take: in LAB-03, Irma finishes a question across the workstation to Chara, Chara silently turns her head toward her, and the laboratory lights fade to black.
+
+Four characters are present: <Picture 2> — Chara and <Picture 4> — Tair on the north long side of the central workstation, <Picture 1> — Niza and <Picture 3> — Irma on the south long side. Chara is opposite Irma; Tair is opposite Niza.
+
+Shot 1 | 00:00.000–00:02.000 | wide medium, high angle from the room's south-east, static | <Picture 3> — Irma stands at the south-east of the table, black armoured gloves folded in front of her, body facing north, eyes fixed across the table on <Picture 2> — Chara; <Picture 1> — Niza stands still beside her to the west, gaze on the containment chamber; <Picture 2> — Chara stands opposite with one hand on the table edge, and <Picture 4> — Tair stands at the north-west, silent and still. All four figures are separate and clearly readable throughout.
+
+Shot 2 | 00:02.000–00:04.600 | medium-wide over-the-shoulder framing from behind and beside <Picture 1> — Niza, camera looking north across the workstation, static | Framing goal: <Picture 3> — Irma in the foreground facing north and speaking, <Picture 2> — Chara across the table listening, <Picture 1> — Niza and <Picture 4> — Tair both within the frame. <Picture 3> (Irma) says in English: "why are its systems compatible with human biology?" Speech interval 00:00.000–00:03.300. The cyan-lit chamber and orange hardware indicators of the plinth sit low in the foreground. Only Irma's lips move; the other three remain silent and do not articulate.
+
+Shot 3 | 00:04.600–00:07.000 | medium close-up, camera at the level of the glowing green artefact, gently drifting east across the containment chamber | Framing goal: the transparent chamber and the green-lit artefact in front, with <Picture 2> — Chara and <Picture 3> — Irma both visible past it on either long side, <Picture 4> — Tair and <Picture 1> — Niza remaining within the depth of the frame. Chara's expression is thoughtful and uneasy, her eyes on the artefact.
+
+Shot 4 | 00:07.000–00:10.000 | medium two-shot from the north side of the table, looking south, slow push-in | Framing goal: <Picture 2> — Chara in the foreground turning her head from the artefact toward <Picture 3> — Irma across the table, body, stance and hand contact with the table edge unchanged; Irma behind the chamber, body and folded hands unmoved, silent, her eyes meeting Chara's without an answer. Niza and Tair stay silent in their positions. From 00:07.000 the overhead strips dim progressively and the artefact's green elements glow softly against the darkening room; the frame fades to black at 00:10.000.
+
+CAMERA STABILITY:
+All camera setups are perfectly stabilized and mechanically smooth. No camera shake, micro-jitter, vibration, unintended oscillation, or unstable framing. Camera cuts are clean and instantaneous, with no transitional warping or geometry distortion.
+
+[SPEECH EVENTS]
+{
+  "schema": "spatialdirector.speech/1",
+  "source": "take_packet",
+  "events": [
+    {
+      "event_id": "speech_01",
+      "actor_id": "irma",
+      "actor_name": "Irma",
+      "picture": 3,
+      "language": "English",
+      "start_s": "0.000",
+      "end_s": "3.300",
+      "original_start_s": "0.000",
+      "original_end_s": "3.300",
+      "text": "why are its systems compatible with human biology?",
+      "addressee": "Chara"
+    }
+  ]
+}
+[/SPEECH EVENTS]
+
+[CAMERA JSON]
+{
+  "schema": "spatialdirector.camera/1",
+  "duration_s": 10,
+  "aspect_ratio": "16:9",
+  "shots": [
+    {
+      "shot_id": "shot_01",
+      "start_s": 0,
+      "end_s": 2.0,
+      "mode": "metric",
+      "keyframes": [
+        {"time_s": 0, "position_m": [2.9, 1.95, 3.1], "look_at_m": [0.3, 1.15, 0.0], "fov_y_deg": 42},
+        {"time_s": 2.0, "position_m": [2.9, 1.95, 3.1], "look_at_m": [0.3, 1.15, 0.0], "fov_y_deg": 42}
+      ],
+      "limitations": ["Static previs characters; Irma's lip movement occurs only in adjacent shots."]
+    },
+    {
+      "shot_id": "shot_02",
+      "start_s": 2.0,
+      "end_s": 4.6,
+      "mode": "metric",
+      "keyframes": [
+        {"time_s": 2.0, "position_m": [-1.55, 1.62, 1.95], "look_at_m": [1.1, 1.45, 0.25], "fov_y_deg": 46},
+        {"time_s": 4.6, "position_m": [-1.55, 1.62, 1.95], "look_at_m": [1.1, 1.45, 0.25], "fov_y_deg": 46}
+      ],
+      "limitations": ["Over-the-shoulder framing from Niza's side; some occlusion of Irma's mouth possible during the first speech beats."]
+    },
+    {
+      "shot_id": "shot_03",
+      "start_s": 4.6,
+      "end_s": 7.0,
+      "mode": "metric",
+      "keyframes": [
+        {"time_s": 4.6, "position_m": [0.75, 1.42, 0.95], "look_at_m": [-0.1, 1.35, 0.0], "fov_y_deg": 38},
+        {"time_s": 7.0, "position_m": [1.15, 1.42, 0.95], "look_at_m": [-0.1, 1.35, 0.0], "fov_y_deg": 38}
+      ],
+      "limitations": ["Containment chamber partially between camera and figures; chamber is transparent."]
+    },
+    {
+      "shot_id": "shot_04",
+      "start_s": 7.0,
+      "end_s": 10.0,
+      "mode": "metric",
+      "keyframes": [
+        {"time_s": 7.0, "position_m": [0.2, 1.6, -2.0], "look_at_m": [0.8, 1.35, 1.05], "fov_y_deg": 44},
+        {"time_s": 10.0, "position_m": [0.35, 1.6, -1.45], "look_at_m": [0.8, 1.35, 1.05], "fov_y_deg": 44}
+      ],
+      "limitations": ["Progressive dimming and fade to black; previs has no light animation."]
+    }
+  ],
+  "limitations": ["Static graybox characters do not articulate or turn heads; only the camera is animated in previs.", "South open passage placeholder is non-obstacle."]
+}
+[/CAMERA JSON]

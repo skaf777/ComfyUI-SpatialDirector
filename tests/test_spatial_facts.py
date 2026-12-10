@@ -1,12 +1,15 @@
 import json
 import re
 import unittest
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from scene_fixtures import analyze, box, camera_doc, character, keyframe, scene, shot
 from spatial_director.compiler import (compact_peripheral_data, finish_compiler_input,
                                        prepare_compiler_input)
+from spatial_director.h3_compiler import parse_v4
+from spatial_director.h3_compiler.dialogue import extract_authored_speech
 from spatial_director.projection import CameraPose, scene_entities
 from spatial_director.spatial_facts import (_architecture_background_lines, _furniture_body_line,
                                             _layer_lines, _metres, _pct, serialize)
@@ -556,6 +559,28 @@ class SemanticCompilerInputTests(unittest.TestCase):
         analysis, prepared, data, text = build(doc, tables(doc, None), prompt)
         again = serialize(prompt, analysis, prepared['compact'], data, True, True)
         self.assertEqual(text, again)
+
+    def test_speech_events_block_is_emitted_and_readable(self):
+        prompt = ('[SCENE LOCK]\n\nA room.\n\n[TAKE PROMPT]\n'
+                  'Shot 1 | 00:00.000–00:10.000 | medium | '
+                  'Alice says in Russian, from 00:01.000 to 00:03.000: "Привет."\n')
+        doc = scene(characters=[character('a', 'Alice', (0, 0, 2), picture='<Picture 1>')])
+        cam = camera_doc([shot('s', 0, 10, [keyframe(0, (0, 1.5, 0), (0, 1, 4), 60)])], 10)
+        _, _, _, text = build(doc, cam, prompt)
+        self.assertIn('[SPEECH EVENTS]', text)
+        body = text.split('[SPEECH EVENTS]', 1)[1].split('[/SPEECH EVENTS]', 1)[0]
+        data = json.loads(body)
+        self.assertTrue(data['complete'])
+        self.assertEqual(data['events'][0]['language'], 'Russian')
+        self.assertEqual((data['events'][0]['start_s'], data['events'][0]['end_s']),
+                         ('1.000', '3.000'))
+        self.assertEqual(data['events'][0]['text'], 'Привет.')
+        facts = parse_v4(text)
+        speech = extract_authored_speech(facts)
+        self.assertEqual(len(speech), 1)
+        self.assertEqual(speech[0].actor_id, 'Alice')
+        self.assertEqual((speech[0].start_s, speech[0].end_s),
+                         (Decimal('1.000'), Decimal('3.000')))
 
     def test_full_compiler_input_does_not_depend_on_semantic_output(self):
         doc = scene(objects=[box('table', 'Table', (0, 0, 4), (2, 1, 1))],

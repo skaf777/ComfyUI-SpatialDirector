@@ -1,0 +1,448 @@
+{
+  "schema": "spatialdirector.h3.performance/1",
+  "appearance": [
+    {
+      "entity_id": "niza",
+      "description": "Glossy white and silver armour with cyan indicators, long dark hair, bare hands.",
+      "pronoun": "she",
+      "source_quote": "<Picture 1>: Niza Krit. Glossy white and silver armour with cyan indicators, long dark hair, bare hands."
+    },
+    {
+      "entity_id": "chara",
+      "description": "Glossy white armour with violet panels, a violet-lit device at her temple, short chestnut hair, blue eyes.",
+      "pronoun": "she",
+      "source_quote": "<Picture 2>: Chara. Glossy white armour with violet panels, a violet-lit device at her temple, short chestnut hair, blue eyes."
+    },
+    {
+      "entity_id": "irma",
+      "description": "White armour with turquoise and gold accents, black gloves, dark curly hair gathered in a high bun.",
+      "pronoun": "she",
+      "source_quote": "<Picture 3>: Irma. White armour with turquoise and gold accents, black gloves, dark curly hair gathered in a high bun."
+    },
+    {
+      "entity_id": "tair",
+      "description": "White, black and gold armour, broad-shouldered, short blond hair and stubble.",
+      "pronoun": "he",
+      "source_quote": "<Picture 4>: Tair. White, black and gold armour, broad-shouldered, short blond hair and stubble."
+    }
+  ],
+  "labels": [
+    {
+      "entity_id": "obj_c84b593c228e",
+      "english_name": "north wall"
+    },
+    {
+      "entity_id": "obj_36515689916a",
+      "english_name": "east wall"
+    },
+    {
+      "entity_id": "obj_1e181b2225b1",
+      "english_name": "west wall"
+    },
+    {
+      "entity_id": "obj_90b563a311c9",
+      "english_name": "near western wall of the technical room"
+    },
+    {
+      "entity_id": "obj_03084f081b0a",
+      "english_name": "near eastern wall of the technical room"
+    },
+    {
+      "entity_id": "obj_5054f76cc26b",
+      "english_name": "western segment of the southern partition"
+    },
+    {
+      "entity_id": "obj_eeb2c6fac8cb",
+      "english_name": "eastern segment of the southern partition"
+    },
+    {
+      "entity_id": "obj_6fc60a542e5a",
+      "english_name": "far western wall of the technical room"
+    },
+    {
+      "entity_id": "obj_a4a3e0494d81",
+      "english_name": "far south wall of the technical room"
+    },
+    {
+      "entity_id": "obj_7166cda93cdc",
+      "english_name": "far eastern wall of the technical room"
+    },
+    {
+      "entity_id": "obj_d08e4aaf866b",
+      "english_name": "south passage to the technical room"
+    },
+    {
+      "entity_id": "obj_560224de0dfc",
+      "english_name": "Central research workstation"
+    },
+    {
+      "entity_id": "obj_552419b6d774",
+      "english_name": "Transparent cylindrical containment chamber"
+    },
+    {
+      "entity_id": "obj_b5ce5f355f63",
+      "english_name": "Triangular alien artefact"
+    },
+    {
+      "entity_id": "obj_4ad753062d80",
+      "english_name": "White articulated robotic manipulator"
+    },
+    {
+      "entity_id": "obj_5b0c7b8c8af0",
+      "english_name": "Automated sample scanner"
+    },
+    {
+      "entity_id": "obj_15c32454ccd6",
+      "english_name": "Analysis terminal"
+    },
+    {
+      "entity_id": "obj_d4161e713e73",
+      "english_name": "Main laboratory door"
+    },
+    {
+      "entity_id": "obj_21d1876fe01b",
+      "english_name": "work table with a wall monitor"
+    },
+    {
+      "entity_id": "obj_b286f5aabc99",
+      "english_name": "work bench with wall monitors"
+    },
+    {
+      "entity_id": "obj_19c1feac5b11",
+      "english_name": "Glass-fronted storage unit with plant"
+    },
+    {
+      "entity_id": "obj_5883f64f5855",
+      "english_name": "Storage and instrument unit"
+    },
+    {
+      "entity_id": "obj_8bd625dcc8cd",
+      "english_name": "glass-fronted refrigerator cabinet with white bottles"
+    },
+    {
+      "entity_id": "obj_2b73929677d2",
+      "english_name": "Tall plant chamber (1)"
+    },
+    {
+      "entity_id": "obj_02e26400ec1c",
+      "english_name": "Tall plant chamber (2)"
+    },
+    {
+      "entity_id": "obj_cfa2d2446129",
+      "english_name": "built-in wall-mounted console bank"
+    },
+    {
+      "entity_id": "obj_e63021c78bd0",
+      "english_name": "Tall plant chamber (3)"
+    },
+    {
+      "entity_id": "obj_eb48a40f2191",
+      "english_name": "wall display"
+    },
+    {
+      "entity_id": "obj_45415a0971eb",
+      "english_name": "equipment cabinet"
+    },
+    {
+      "entity_id": "obj_48b478c87856",
+      "english_name": "equipment table"
+    },
+    {
+      "entity_id": "obj_9f63ea1b5d42",
+      "english_name": "Tall plant chamber (4)"
+    },
+    {
+      "entity_id": "obj_044203fbb3ca",
+      "english_name": "chair 1"
+    },
+    {
+      "entity_id": "obj_a40074cc0680",
+      "english_name": "chair 2"
+    },
+    {
+      "entity_id": "obj_abd175dacd11",
+      "english_name": "working monitors"
+    },
+    {
+      "entity_id": "obj_cba42214f9b8",
+      "english_name": "microscope"
+    },
+    {
+      "entity_id": "chara",
+      "english_name": "Chara"
+    },
+    {
+      "entity_id": "niza",
+      "english_name": "Niza"
+    },
+    {
+      "entity_id": "tair",
+      "english_name": "Tair"
+    },
+    {
+      "entity_id": "irma",
+      "english_name": "Irma"
+    }
+  ],
+  "environment": {
+    "description": "light grey segmented metal walls and ceiling panels with exposed pipes, vents and recessed channels. Cool white ceiling panels, cyan instrument glow, green plant light and amber accents light the room. a dark reflective metal floor with yellow safety lines and recessed circular floor lights. a large octagonal ceiling light fixture with a central vent. rounded rectangular metallic workstation with cyan-lit base panels and amber strip lights along its body. glass containment cylinder with a thick metal lid ring. dark bronze-green triangular artefact, its curved plates and three green-glowing circular devices faintly lit from within.",
+    "source_quote": "light grey segmented metal walls and ceiling panels with exposed pipes, vents and recessed channels",
+    "additional_source_quotes": [
+      "Cool white ceiling panels, cyan instrument glow, green plant light and amber accents light the room",
+      "a dark reflective metal floor with yellow safety lines and recessed circular floor lights",
+      "a large octagonal ceiling light fixture with a central vent above the middle of the room",
+      "rounded rectangular metallic workstation with cyan-lit base panels and amber strip lights along its body",
+      "glass containment cylinder with a thick metal lid ring",
+      "dark bronze-green triangular artefact, its curved plates and three green-glowing circular devices faintly lit from within"
+    ]
+  },
+  "events": [
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "keeps one hand on the edge",
+      "source_quote": "one hand on the edge"
+    },
+    {
+      "actor_id": "tair",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "keeps one hand on the edge",
+      "source_quote": "one hand on the edge"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "hands stay free of the table edge",
+      "source_quote": "Niza's hands remain free of the table edge"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "tair",
+      "action": "turns her head toward Tair",
+      "source_quote": "Niza turns her head across the table: first to <Picture 4> Tair, then diagonally to <Picture 2> Chara, then beside her to <Picture 3> Irma",
+      "sequence": 1
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "chara",
+      "action": "turns her head toward Chara",
+      "source_quote": "Niza turns her head across the table: first to <Picture 4> Tair, then diagonally to <Picture 2> Chara, then beside her to <Picture 3> Irma",
+      "sequence": 2
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "irma",
+      "action": "turns her head toward Irma",
+      "source_quote": "Niza turns her head across the table: first to <Picture 4> Tair, then diagonally to <Picture 2> Chara, then beside her to <Picture 3> Irma",
+      "sequence": 3
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "expression",
+      "target_id": null,
+      "action": "settled and decided",
+      "source_quote": "her expression settled and decided"
+    },
+    {
+      "actor_id": "tair",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "glances between Niza and the artefact",
+      "source_quote": "Tair's and Chara's thoughtful gazes travel between Niza and the faintly lit artefact"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "1.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "glances between Niza and the artefact",
+      "source_quote": "Tair's and Chara's thoughtful gazes travel between Niza and the faintly lit artefact"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_02",
+      "start_s": "1.500",
+      "end_s": "6.375",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "places both bare hands flat on the workstation edge and holds them there",
+      "source_quote": "Niza places both bare hands flat on the workstation edge in front of her and holds them there"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_02",
+      "start_s": "1.500",
+      "end_s": "6.100",
+      "time_basis": "exact",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "gaze moves between the group",
+      "source_quote": "her gaze moves between them as she speaks"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_02",
+      "start_s": "6.100",
+      "end_s": "6.375",
+      "time_basis": "within_shot",
+      "kind": "breath",
+      "target_id": null,
+      "action": "silent breathing",
+      "source_quote": "she remains silent, breathing, for the last quarter second of the shot"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_03",
+      "start_s": "6.375",
+      "end_s": "8.208",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "lifts both hands clear of the edge and straightens",
+      "source_quote": "lifts both hands clear of the edge and straightens tall"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_03",
+      "start_s": "6.375",
+      "end_s": "8.208",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "pulls her gaze from the artefact toward the group",
+      "source_quote": "pulls her gaze from the artefact and turns her head and upper body toward the group"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_03",
+      "start_s": "6.375",
+      "end_s": "8.208",
+      "time_basis": "within_shot",
+      "kind": "other_performance",
+      "target_id": null,
+      "action": "turns her head and upper body toward the group",
+      "source_quote": "turns her head and upper body toward the group"
+    },
+    {
+      "actor_id": "tair",
+      "shot_id": "shot_03",
+      "start_s": "6.375",
+      "end_s": "8.208",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "keeps one hand on the table edge",
+      "source_quote": "keep one hand on the table edge"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_03",
+      "start_s": "6.375",
+      "end_s": "8.208",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "keeps one hand on the table edge",
+      "source_quote": "keep one hand on the table edge"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_04",
+      "start_s": "8.208",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "breath",
+      "target_id": null,
+      "action": "draws a slow deliberate breath and opens her mouth without speaking",
+      "source_quote": "drawn a slow, deliberate breath and opens her mouth as if about to speak, but no words come"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_04",
+      "start_s": "8.208",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "eyes move from Niza to the group",
+      "source_quote": "her eyes move from Niza to the group"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_04",
+      "start_s": "8.208",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "gloved hands at her sides",
+      "source_quote": "gloved hands at her sides"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_04",
+      "start_s": "8.208",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "hands off the edge",
+      "source_quote": "Niza stands with her hands off the edge"
+    }
+  ],
+  "dialogue": [
+    {
+      "actor_id": "niza",
+      "start_s": "1.500",
+      "end_s": "6.100",
+      "language": "English",
+      "text": "It's settled, then. We're staying on Tessa and continuing the investigation.",
+      "delivery": "settled and decided",
+      "source_quote": "<Picture 1> Niza says in English: \"It's settled, then. We're staying on Tessa and continuing the investigation.\""
+    }
+  ],
+  "soundscape": null,
+  "music": null
+}

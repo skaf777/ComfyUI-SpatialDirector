@@ -6,6 +6,8 @@ IMAGE batch, and hands the actually computed staging and cameras to Debug Map. N
 """
 
 import json
+import hashlib
+import warnings
 
 from comfy_api.latest import ComfyExtension, io, ui
 
@@ -17,6 +19,7 @@ from .debug_log import begin_render
 from .debug_map import debug_json, read_debug_data
 from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_duration, parse_packet,
                      resolved_scene_json, spatial_brief, storyboard_input)
+from .h3_node import SpatialDirectorH3Compiler
 from .previs_cache import ResultCache
 from .peripheral_context import DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
 from .projection import PERSPECTIVE_DEFAULT, analyze_scene, read_scene
@@ -68,7 +71,7 @@ class SpatialDirectorPacket(io.ComfyNode):
             brief,
             packet_duration(packet),
             report,
-            storyboard_input(prompt, brief),
+            storyboard_input(prompt, brief, sections['take']),
             ui=ui.PreviewText(report),
         )
 
@@ -142,6 +145,10 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.Int.Input("proxy_edge_width", display_name="PROXY EDGE WIDTH (px)", optional=True,
                              default=4, min=1, max=12, step=1,
                              tooltip="Width of black OPEN and CUSTOM proxy edges in PREVIS pixels."),
+                io.String.Input("original_take", display_name="ORIGINAL TAKE", optional=True, multiline=True, default="",
+                                tooltip="Original SceneForge take for authored appearance and performance."),
+                io.String.Input("reference_metadata", display_name="REFERENCE METADATA", optional=True, multiline=True, default="",
+                                tooltip='Optional JSON declaring references, e.g. {"video":{"number":1},"audio":{"number":1,"role":"voice timbre"}}.'),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -157,11 +164,17 @@ class SpatialDirectorRender(io.ComfyNode):
                                  tooltip="The staging, the character colours and every shot's camera as they were "
                                          "computed, for SpatialDirector Debug Map. It is diagnostic only and does "
                                          "not change the take."),
+                io.String.Output(display_name="SPATIAL_FACTS_JSON",
+                                 tooltip="Versioned structured spatial-facts contract for the H3 compiler's "
+                                         "Semantic Compiler V2.0. It carries resolved geometry, cameras, screen "
+                                         "facts, visibility and timing; it contains no model instructions."),
+                io.String.Output(display_name="RESOLVED_CINEMATIC_SCENE",
+                                 tooltip="Resolved scene for the downstream cinematic prompt compiler."),
             ],
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False) -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False, original_take='', reference_metadata='') -> io.NodeOutput:
         arguments = dict(locals())
         arguments.pop('cls')
         arguments.pop('gpu_acceleration')
@@ -189,16 +202,23 @@ class SpatialDirectorRender(io.ComfyNode):
                         rays.report()
 
     @classmethod
-    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False) -> io.NodeOutput:
+    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, original_take='', reference_metadata='') -> io.NodeOutput:
         from .raster_backend import active_performance, track_cache
         performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
         cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map)
+        if original_take or reference_metadata:
+            cache_key = hashlib.sha256(json.dumps([cache_key, original_take, reference_metadata], ensure_ascii=False).encode('utf-8')).hexdigest()
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
-            trace.cache_hit(cache_key, cached)
-            return cached
+            # Never serve a cached result from before the RCS output existed, or
+            # one whose RCS export failed: those would keep the scene text empty
+            # until the process restarts.
+            args = getattr(cached, 'args', ())
+            if len(args) >= 9 and args[8]:
+                trace.cache_hit(cache_key, cached)
+                return cached
         trace.cache_miss(cache_key)
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
                                    perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
@@ -255,6 +275,61 @@ class SpatialDirectorRender(io.ComfyNode):
             full = finish_compiler_input(prepared, analysis, peripheral_vision,
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)
+        from .semantic_v2 import COMPILER_VERSION, SCHEMA as SEMANTIC_SCHEMA
+        from .semantic_v2.contract import contract_from_registry, dump_contract
+        from .semantic_v2.extract import build_registry
+        try:
+            registry = build_registry(analysis, prepared['compact'], peripheral,
+                                      prompt=base['prompt'], context=prepared['context'],
+                                      report_object_occlusion=report_object_occlusion)
+            spatial_facts_json = dump_contract(contract_from_registry(registry))
+        except Exception as exc:
+            # The legacy outputs must keep working even when a scene cannot be expressed
+            # as a complete structured contract.  The compiler rejects this payload
+            # explicitly instead of receiving a silently partial registry.
+            warnings.warn(f'SpatialDirector: SPATIAL_FACTS_JSON unavailable: '
+                          f'{type(exc).__name__}: {exc}', RuntimeWarning)
+            spatial_facts_json = json.dumps({
+                'schema': SEMANTIC_SCHEMA, 'compiler': COMPILER_VERSION,
+                'generator': 'SpatialDirector Render',
+                'error': f'{type(exc).__name__}: {exc}'}, ensure_ascii=False,
+                separators=(',', ':'))
+            registry = None
+        resolved_cinematic_scene = ''
+        rcs_failed = False
+        if registry is None:
+            try:
+                registry = build_registry(analysis, prepared['compact'], peripheral,
+                                          prompt='', context=prepared['context'],
+                                          report_object_occlusion=report_object_occlusion)
+            except Exception:
+                pass
+        if registry is not None:
+            try:
+                from .resolved_cinematic_scene import serialize as resolved_scene
+                rcs = resolved_scene(registry, original_take=original_take, reference_metadata=reference_metadata,
+                                     storyboard_text=base['prompt'], analysis=analysis, compact=prepared['compact'])
+                resolved_cinematic_scene = rcs.text
+                if rcs.diagnostics:
+                    warnings.warn('SpatialDirector RCS: ' + ' '.join(rcs.diagnostics), RuntimeWarning)
+            except Exception as exc:
+                first_error = f'{type(exc).__name__}: {exc}'
+                try:
+                    # The registry alone still yields a complete scene card.  Only
+                    # frame-derived CHANGES need the analysis/compact state, so a
+                    # state-shape problem must not empty the whole export.
+                    rcs = resolved_scene(registry, original_take=original_take,
+                                         reference_metadata=reference_metadata,
+                                         storyboard_text=base['prompt'])
+                    resolved_cinematic_scene = rcs.text
+                    warnings.warn('SpatialDirector RCS full-state export failed ('
+                                  + first_error + '); exported the registry-only scene instead.',
+                                  RuntimeWarning)
+                except Exception as fallback:
+                    rcs_failed = True
+                    warnings.warn(f'SpatialDirector RCS unavailable: {first_error}; '
+                                  f'registry-only fallback also failed: '
+                                  f'{type(fallback).__name__}: {fallback}', RuntimeWarning)
         output = io.NodeOutput(compact, base["camera_json"], text, base["report"], base["frames"],
                                full,
                                json.dumps({**json.loads(base["debug_data"]), "peripheral_vision": {
@@ -262,8 +337,11 @@ class SpatialDirectorRender(io.ComfyNode):
                                    "left_deg": min(90, peripheral_horizontal + (peripheral_left or 0)),
                                    "right_deg": min(90, peripheral_horizontal + (peripheral_right or 0)),
                                    "vertical_deg": peripheral_vertical} if peripheral_vision else {"enabled": False}}, ensure_ascii=False, separators=(",", ":")),
+                               spatial_facts_json,
+                               resolved_cinematic_scene,
                                ui=ui.PreviewText(base["report"]))
-        PREVIS_RESULT.put(cache_key, output)
+        if not rcs_failed:
+            PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
         return output
 
@@ -293,7 +371,8 @@ class SpatialDirectorDebugMap(io.ComfyNode):
 
 class SpatialDirectorExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
-        return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorDebugMap]
+        return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorDebugMap,
+                SpatialDirectorH3Compiler]
 
 
 async def comfy_entrypoint() -> SpatialDirectorExtension:

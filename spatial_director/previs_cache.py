@@ -9,7 +9,7 @@ previous frames instead of rendering the take again. One entry only: a new input
 import hashlib
 import threading
 
-VERSION = 14
+VERSION = 15
 
 
 class ResultCache:

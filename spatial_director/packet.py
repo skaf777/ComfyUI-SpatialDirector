@@ -6,6 +6,7 @@ packet JSON. The metric staging inside it was already agreed in SceneForge, so t
 """
 
 import json
+import re
 
 PACKET_SCHEMA = "sceneforge.take_packet/1"
 SCENE_SCHEMA = "sceneforge.resolved_spatial_scene/1"
@@ -96,9 +97,67 @@ def resolved_scene_json(scene):
     return json.dumps(scene, ensure_ascii=False, indent=2)
 
 
-def storyboard_input(prompt, brief):
-    """The artistic prompt followed by the spatial brief, both unchanged, for the storyboarder's user_prompt."""
-    return f"{prompt}\n\n[SPATIAL BRIEF]\n\n{brief}\n[/SPATIAL BRIEF]"
+_SPEECH_BLOCK = re.compile(
+    r'SPEAKER:\s*<Picture\s+(?P<picture>\d+)>\s*[—–-]\s*(?P<name>.+?)\.\s*'
+    r'DIALOGUE\s*\|\s*(?P<start>[\d.]+)\s*[–-]\s*(?P<end>[\d.]+)\s*s:\s*'
+    r'["“](?P<text>[^"”]*)["”]'
+    r'(?:\s*ADDRESSEE:\s*<Picture\s+(?P<addressee_picture>\d+)>\s*[—–-]\s*'
+    r'(?P<addressee>.+?)\.)?',
+    re.S | re.I)
+
+
+def _speech_slug(name):
+    return re.sub(r'[^a-z0-9]+', '_', (name or '').strip().lower()).strip('_') or 'speaker'
+
+
+def speech_events(take):
+    """Structured dialogue blocks already present in the take packet."""
+    events = []
+    for match in _SPEECH_BLOCK.finditer(take or ''):
+        try:
+            start = f'{float(match["start"]):.3f}'
+            end = f'{float(match["end"]):.3f}'
+        except ValueError:
+            continue
+        events.append({
+            'event_id': f'speech_{len(events) + 1:02d}',
+            'actor_id': _speech_slug(match['name']),
+            'actor_name': match['name'].strip(),
+            'picture': int(match['picture']),
+            'language': '<language>',
+            'start_s': '<adapted_start_s>',
+            'end_s': '<adapted_end_s>',
+            'original_start_s': start,
+            'original_end_s': end,
+            'text': match['text'],
+            'addressee': (match['addressee'] or '').strip(),
+        })
+    return events
+
+
+def speech_contract(take):
+    """A machine-readable speech handoff for the adapted-storyboard stage."""
+    events = speech_events(take)
+    payload = {'schema': 'spatialdirector.speech/1',
+               'source': 'take_packet', 'events': events}
+    return '\n'.join([
+        '[SPEECH EVENTS CONTRACT]',
+        'The adapted storyboard must include exactly one [SPEECH EVENTS] JSON block '
+        'after [TAKE PROMPT] and before [CAMERA JSON].',
+        'Copy actor_name, picture and the exact text. Set language to the spoken language.',
+        'Set start_s and end_s to the adapted edit in decimal seconds. The '
+        'original_start_s/original_end_s below are the take-packet source only and '
+        'must not be copied as the adapted timing.',
+        'If there is no dialogue, output "events": [].',
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        '[/SPEECH EVENTS CONTRACT]',
+    ])
+
+
+def storyboard_input(prompt, brief, take=""):
+    """The artistic prompt, the spatial brief and the speech handoff."""
+    base = f"{prompt}\n\n[SPATIAL BRIEF]\n\n{brief}\n[/SPATIAL BRIEF]"
+    return base if not take else base + '\n\n' + speech_contract(take)
 
 
 def packet_duration(packet):

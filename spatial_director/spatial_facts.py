@@ -20,6 +20,7 @@ from .render import HEIGHT, WIDTH
 from .scene_projection import _registered
 from .text_numbers import (degrees as _angle_text, metre_range as _metre_range,
                            metres as _metres, number as _num, percent as _pct)
+from .speech_events import build_speech_block, render_speech_block
 from .spatial_relationships import (
     furniture_axes,
     screen_axis_direction,
@@ -2289,6 +2290,7 @@ def _performance_source(prompt):
                 body = before + '\n\n' + body[take:]
     if body != original:
         body = body.lstrip('\r\n')
+    body = re.sub(r'(?ms)^\[SPEECH EVENTS\]\s*$.*?^\[/SPEECH EVENTS\]\s*$', '', body)
     return marker + lead + body
 
 
@@ -2312,6 +2314,16 @@ def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, 
 def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
                      report_object_occlusion, ids, raws, entities, names, ascii_spatial_map=False):
     cardinal, axes = _world_axes(analysis)
+    character_keys = {key for key, entity in entities.items()
+                      if key in ids and entity.is_character}
+    speech_pictures = {}
+    for kind, raw, key in raws:
+        if kind != 'character' or key not in character_keys:
+            continue
+        value = _picture(raw)
+        found = re.search(r'(\d+)', value or '')
+        if found:
+            speech_pictures[key] = int(found.group(1))
     relations = _relationships(analysis, ids, names, entities)
     present_people = [entity for entity in analysis['entities']
                       if entity.is_character and entity.present and entity.key in ids]
@@ -2386,6 +2398,8 @@ def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_ena
                                  ascii_spatial_map=ascii_spatial_map, symbols=symbols))
         lines.append('')
     lines.append('[/SHOT COMPOSITIONS]')
+    lines.extend(render_speech_block(
+        build_speech_block(prompt, names, speech_pictures, character_keys)))
     lines.extend(['[APPEARANCE AND PERFORMANCE]',
                   'The author text below is preserved verbatim. Generated geometry that duplicates the resolved layout '
                   'is omitted. Authored shot headings, actions and dialogue do not override the rendered edit or resolved placement.',

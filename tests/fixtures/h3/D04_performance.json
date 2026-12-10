@@ -1,0 +1,412 @@
+{
+  "schema": "spatialdirector.h3.performance/1",
+  "appearance": [
+    {
+      "entity_id": "niza",
+      "description": "Glossy white armour with silver metallic joint plating and grey under-suit panels, cyan indicator lights, long straight dark hair and brown eyes.",
+      "pronoun": "she",
+      "source_quote": "<Picture 1>: Niza Krit. Glossy white armour with silver metallic joint plating and grey under-suit panels, cyan indicator lights, long straight dark hair and brown eyes."
+    },
+    {
+      "entity_id": "chara",
+      "description": "Glossy white and violet armour with violet-lit circular shoulder rings, a violet-lit device at her left temple, short chestnut-brown bob with a fringe, blue eyes.",
+      "pronoun": "she",
+      "source_quote": "<Picture 2>: Chara. Glossy white and violet armour with violet-lit circular shoulder rings, a violet-lit device at her left temple, short chestnut-brown bob with a fringe, blue eyes."
+    },
+    {
+      "entity_id": "irma",
+      "description": "Glossy white armour with teal chest plates, dark under-suit panels and gold trim, black gloves, dark curly hair gathered in a high bun with loose curls, brown eyes.",
+      "pronoun": "she",
+      "source_quote": "<Picture 3>: Irma. Glossy white armour with teal chest plates, dark under-suit panels and gold trim, black gloves, dark curly hair gathered in a high bun with loose curls, brown eyes."
+    },
+    {
+      "entity_id": "tair",
+      "description": "White, black and gold armour over a dark under-suit, broad-shouldered, short wavy blond hair, light stubble, blue eyes, utility pouches at his belt and thigh.",
+      "pronoun": "he",
+      "source_quote": "<Picture 4>: Tair. White, black and gold armour over a dark under-suit, broad-shouldered, short wavy blond hair, light stubble, blue eyes, utility pouches at his belt and thigh."
+    }
+  ],
+  "labels": [
+    {
+      "entity_id": "obj_c84b593c228e",
+      "english_name": "north wall"
+    },
+    {
+      "entity_id": "obj_36515689916a",
+      "english_name": "east wall"
+    },
+    {
+      "entity_id": "obj_1e181b2225b1",
+      "english_name": "west wall"
+    },
+    {
+      "entity_id": "obj_90b563a311c9",
+      "english_name": "near western wall of the technical room"
+    },
+    {
+      "entity_id": "obj_03084f081b0a",
+      "english_name": "near eastern wall of the technical room"
+    },
+    {
+      "entity_id": "obj_5054f76cc26b",
+      "english_name": "western segment of the southern partition"
+    },
+    {
+      "entity_id": "obj_eeb2c6fac8cb",
+      "english_name": "eastern segment of the southern partition"
+    },
+    {
+      "entity_id": "obj_6fc60a542e5a",
+      "english_name": "far western wall of the technical room"
+    },
+    {
+      "entity_id": "obj_a4a3e0494d81",
+      "english_name": "far south wall of the technical room"
+    },
+    {
+      "entity_id": "obj_7166cda93cdc",
+      "english_name": "far eastern wall of the technical room"
+    },
+    {
+      "entity_id": "obj_d08e4aaf866b",
+      "english_name": "south passage to the technical room"
+    },
+    {
+      "entity_id": "obj_560224de0dfc",
+      "english_name": "Central research workstation"
+    },
+    {
+      "entity_id": "obj_552419b6d774",
+      "english_name": "Transparent cylindrical containment chamber"
+    },
+    {
+      "entity_id": "obj_b5ce5f355f63",
+      "english_name": "Triangular alien artefact"
+    },
+    {
+      "entity_id": "obj_4ad753062d80",
+      "english_name": "White articulated robotic manipulator"
+    },
+    {
+      "entity_id": "obj_5b0c7b8c8af0",
+      "english_name": "Automated sample scanner"
+    },
+    {
+      "entity_id": "obj_15c32454ccd6",
+      "english_name": "Analysis terminal"
+    },
+    {
+      "entity_id": "obj_d4161e713e73",
+      "english_name": "Main laboratory door"
+    },
+    {
+      "entity_id": "obj_21d1876fe01b",
+      "english_name": "work table with a wall monitor"
+    },
+    {
+      "entity_id": "obj_b286f5aabc99",
+      "english_name": "work bench with wall monitors"
+    },
+    {
+      "entity_id": "obj_19c1feac5b11",
+      "english_name": "Glass-fronted storage unit with plant"
+    },
+    {
+      "entity_id": "obj_5883f64f5855",
+      "english_name": "Storage and instrument unit"
+    },
+    {
+      "entity_id": "obj_8bd625dcc8cd",
+      "english_name": "glass-fronted refrigerator cabinet with white bottles"
+    },
+    {
+      "entity_id": "obj_2b73929677d2",
+      "english_name": "Tall plant chamber (1)"
+    },
+    {
+      "entity_id": "obj_02e26400ec1c",
+      "english_name": "Tall plant chamber (2)"
+    },
+    {
+      "entity_id": "obj_cfa2d2446129",
+      "english_name": "built-in wall-mounted console bank"
+    },
+    {
+      "entity_id": "obj_e63021c78bd0",
+      "english_name": "Tall plant chamber (3)"
+    },
+    {
+      "entity_id": "obj_eb48a40f2191",
+      "english_name": "wall display"
+    },
+    {
+      "entity_id": "obj_45415a0971eb",
+      "english_name": "equipment cabinet"
+    },
+    {
+      "entity_id": "obj_48b478c87856",
+      "english_name": "equipment table"
+    },
+    {
+      "entity_id": "obj_9f63ea1b5d42",
+      "english_name": "Tall plant chamber (4)"
+    },
+    {
+      "entity_id": "obj_044203fbb3ca",
+      "english_name": "chair 1"
+    },
+    {
+      "entity_id": "obj_a40074cc0680",
+      "english_name": "chair 2"
+    },
+    {
+      "entity_id": "obj_abd175dacd11",
+      "english_name": "working monitors"
+    },
+    {
+      "entity_id": "obj_cba42214f9b8",
+      "english_name": "microscope"
+    },
+    {
+      "entity_id": "chara",
+      "english_name": "Chara"
+    },
+    {
+      "entity_id": "niza",
+      "english_name": "Niza"
+    },
+    {
+      "entity_id": "tair",
+      "english_name": "Tair"
+    },
+    {
+      "entity_id": "irma",
+      "english_name": "Irma"
+    }
+  ],
+  "environment": {
+    "description": "Light grey segmented metal walls and ceiling panels with exposed pipes, vents and recessed channels. Cool white ceiling panels, cyan instrument glow, green plant light and amber accents light the room. a dark reflective metal floor with yellow safety lines and circular floor lights. a large octagonal ceiling light fixture around a central vent. rounded rectangular metallic workstation with cyan-lit base panels and amber strip lights. glass containment cylinder with thick metal rings. dark bronze-green triangular artefact, its curved plates and three green-glowing circular devices faintly lit from within.",
+    "source_quote": "Light grey segmented metal walls and ceiling panels with exposed pipes, vents and recessed channels",
+    "additional_source_quotes": [
+      "Cool white ceiling panels, cyan instrument glow, green plant light and amber accents light the room",
+      "a dark reflective metal floor with yellow safety lines and circular floor lights",
+      "a large octagonal ceiling light fixture around a central vent",
+      "rounded rectangular metallic workstation with cyan-lit base panels and amber strip lights",
+      "glass containment cylinder with thick metal rings",
+      "dark bronze-green triangular artefact, its curved plates and three green-glowing circular devices faintly lit from within"
+    ]
+  },
+  "events": [
+    {
+      "actor_id": "tair",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "one hand rests on the workstation edge",
+      "source_quote": "one hand on it"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "one hand rests on the workstation edge",
+      "source_quote": "one hand on it"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "hands remain at her sides",
+      "source_quote": "with hands at her sides"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "folds her black-gloved hands before her waist",
+      "source_quote": "her black-gloved hands folding together before her waist"
+    },
+    {
+      "actor_id": "niza",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "obj_b5ce5f355f63",
+      "action": "looks thoughtfully at the artefact",
+      "source_quote": "All four have their faces turned thoughtfully toward the faintly glowing artefact"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "obj_b5ce5f355f63",
+      "action": "looks thoughtfully at the artefact",
+      "source_quote": "All four have their faces turned thoughtfully toward the faintly glowing artefact"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "obj_b5ce5f355f63",
+      "action": "looks thoughtfully at the artefact",
+      "source_quote": "All four have their faces turned thoughtfully toward the faintly glowing artefact"
+    },
+    {
+      "actor_id": "tair",
+      "shot_id": "shot_01",
+      "start_s": "0.000",
+      "end_s": "0.500",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "obj_b5ce5f355f63",
+      "action": "looks thoughtfully at the artefact",
+      "source_quote": "All four have their faces turned thoughtfully toward the faintly glowing artefact"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_02",
+      "start_s": "0.500",
+      "end_s": "1.500",
+      "time_basis": "exact",
+      "kind": "breath",
+      "target_id": null,
+      "action": "draws breath while folding her hands",
+      "source_quote": "still folding her black-gloved hands together in front of her waist, drawing breath"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_02",
+      "start_s": "0.500",
+      "end_s": "1.500",
+      "time_basis": "exact",
+      "kind": "gaze",
+      "target_id": "obj_b5ce5f355f63",
+      "action": "eyes lowered to the artefact",
+      "source_quote": "eyes lowered on the artefact"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_02",
+      "start_s": "1.500",
+      "end_s": "8.600",
+      "time_basis": "exact",
+      "kind": "gaze",
+      "target_id": null,
+      "action": "lifts her gaze from the artefact, glancing toward the west side of the table and back toward the east",
+      "source_quote": "during the line her gaze lifts from the artefact and drifts to the west side of the table, then back across toward the east"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_02",
+      "start_s": "8.600",
+      "end_s": "9.250",
+      "time_basis": "exact",
+      "kind": "gaze",
+      "target_id": "chara",
+      "action": "looks toward Chara without speaking",
+      "source_quote": "her eyes turn to seek <Picture 2> Chara across the table without a word"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_02",
+      "start_s": "8.600",
+      "end_s": "9.250",
+      "time_basis": "exact",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "keeps her black-gloved hands folded",
+      "source_quote": "her black-gloved hands remain folded"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_03",
+      "start_s": "9.250",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "chara",
+      "action": "holds her silent look toward Chara",
+      "source_quote": "holds her silent look toward <Picture 2> Chara"
+    },
+    {
+      "actor_id": "irma",
+      "shot_id": "shot_03",
+      "start_s": "9.250",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gesture",
+      "target_id": null,
+      "action": "hands remain folded",
+      "source_quote": "Irma, hands still folded"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_03",
+      "start_s": "9.250",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "contact",
+      "target_id": "obj_560224de0dfc",
+      "action": "keeps one hand on the workstation edge",
+      "source_quote": "her hand on its edge"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_03",
+      "start_s": "9.250",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "gaze",
+      "target_id": "irma",
+      "action": "meets Irma’s look without speaking",
+      "source_quote": "meeting the look without speaking"
+    },
+    {
+      "actor_id": "chara",
+      "shot_id": "shot_03",
+      "start_s": "9.250",
+      "end_s": "10.000",
+      "time_basis": "within_shot",
+      "kind": "expression",
+      "target_id": null,
+      "action": "quiet and unreadable",
+      "source_quote": "her expression quiet and unreadable"
+    }
+  ],
+  "dialogue": [
+    {
+      "actor_id": "irma",
+      "start_s": "1.500",
+      "end_s": "8.600",
+      "language": "English",
+      "text": "There's still one question. If this technology belongs to a civilisation that existed millions of years ago,",
+      "delivery": "quiet, persistent doubt",
+      "source_quote": "<Picture 3> (Irma) says in English: \"There's still one question. If this technology belongs to a civilisation that existed millions of years ago,\""
+    }
+  ],
+  "soundscape": null,
+  "music": null
+}

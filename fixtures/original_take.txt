@@ -1,0 +1,2617 @@
+[SCENE LOCK]
+
+The scene is the LAB-03 bioresearch laboratory, reproduced exactly from <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9>: a rectangular compartment of pale grey segmented metal wall panels with exposed conduits, pipe runs, ventilation grilles and recessed light strips; a dark reflective floor of steel plates marked with yellow safety lines and drainage grilles; and a ceiling of white rectangular light panels around a large octagonal fixture with a central circular vent. The LAB-03 BIORESEARCH marking is lettered on the wall panelling. <Picture 5> is a multi-view reference of the same laboratory; <Picture 6> shows the south open passage, and <Picture 7> shows the main door and LAB-03 wall marking. <Picture 8> and <Picture 9> show the side laboratory walls. The reference images define the actual architecture, proportions, materials and lighting.
+
+A rectangular metal research workstation on a dark floor mat occupies the centre of the room, its plinth carrying storage compartments, a small cyan display and amber-lit strips. On its top stand a transparent cylindrical containment chamber with thick metal rings at top and bottom and cool cyan internal light, holding the dark bronze-green three-sided artefact with its softly glowing green circular elements; the artefact is the mysterious focal object at the centre of the table. A white articulated robotic manipulator is mounted at the chamber's western side, and a compact sample scanner and a small analysis terminal stand beside it. Instrument benches with cyan displays and a microscope, a glass-doored refrigerator of white bottles, tall cylindrical plant chambers lit from within, storage cabinets and black stools line the east and west walls. A wide octagonal open passage in the room's south side leads into the adjoining technical room, and the main laboratory door sits in the north wall.
+
+<Picture 1>: Niza. Long dark hair, white and polished-silver armour with cyan indicators, bare hands.
+
+<Picture 2>: Chara. Short chestnut hair, white armour with metallic purple inserts and violet-lit shoulder modules.
+
+<Picture 3>: Irma. Dark curly hair in a high bun, white and turquoise armour with gold trim and black armoured gloves.
+
+<Picture 4>: Tair. Tall and broad, white, black and gold segmented armour with a blue chest light.
+
+Initial staging: <Picture 2> — Chara stands on the north side of the central workstation, east of <Picture 4> — Tair, pressed close to the table with one hand resting on its edge, her body facing south toward the table and her gaze on the artefact. <Picture 4> — Tair stands on the north side west of Chara, close to the table with one hand resting on its edge, his body facing south, silent, his gaze on the artefact. <Picture 1> — Niza stands on the south side west of <Picture 3> — Irma, pressed close to the table, her body facing north, her hands off the table edge, silent, her gaze on the artefact. <Picture 3> — Irma stands on the south side east of Niza, close to the table, her body facing north, her black armoured gloves folded in front of her, her eyes directly on Chara. Chara is directly opposite Irma across the table, and Tair is directly opposite Niza.
+
+WORLD SPATIAL RELATIONS
+
+Computed from the saved Blocking Map and the resolved state at the start of the take; where this subsection conflicts with spatial wording above, this subsection takes precedence.
+
+The room is bounded by 10 wall segments, with walls inside each group parallel within 1.2° of the 10° angular tolerance. Walls 1, 4, 5, and 10 run east–west: Wall 1 forms the north side, Wall 10 forms the south side, and Wall 4 and Wall 5 are internal partitions. Walls 2, 3, 6, 7, 8, and 9 run north–south: Wall 2, Wall 6, and Wall 8 form the east side and Wall 3, Wall 7, and Wall 9 form the west side. The east–west walls and the north–south walls are perpendicular to each other.
+
+Wall 1 (north), shown in <Picture 7>, carries the object "Дисплей Настенный" toward its west end (long axis east–west) and the object "Тумба с оборудованием" near its middle (long axis north–south), all standing against it. The main laboratory door is built into Wall 1 toward its east end.
+
+Wall 2 (east), shown in <Picture 9>, carries the storage and instrument unit toward its north end (long axis north–south), a work table with wall monitor toward its north end (long axis north–south), the object "Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые" near its middle (long axis north–south), and the object "Стол с оборудованием" toward its south end (long axis north–south), all standing against it.
+
+Wall 3 (west), shown in <Picture 8>, carries two tall plant chambers toward its north end, the object "Микроскоп" toward its north end, a work table with a wall monitors near its middle (long axis north–south), the object "Рабочие мониторы" near its middle, and the glass-fronted storage unit with plant toward its south end, all standing against it.
+
+Wall 5 (internal partition) carries the tall plant chamber near its middle, standing against it.
+
+Wall 6 (east) carries the tall plant chamber toward its north end, standing against it.
+
+Wall 10 (south) carries the object "Вмонтированные компьютерные консоли панели на стене" toward its west end (long axis east–west), standing against it. The laboratory door is built into Wall 10 near its middle. The object "Вмонтированные компьютерные консоли панели на стене" is built into Wall 10 toward its east end.
+
+The south open passage to technical room is a non-physical passage marker in the gap between Wall 4 (internal partition) and Wall 5 (internal partition), linking the central space with the further area bounded by Walls 6, 7, 8, 9, and 10.
+
+The central research workstation has a 3.2 m by 1.5 m footprint and extends east–west. Its long sides face north and south, and its short ends face east and west. It is parallel to the north wall, the south wall, and the internal partitions and perpendicular to the east walls and the west walls. Its northern long side is about 2.8 m from Wall 1 (north), its eastern short end is about 2.3 m from Wall 2 (east), its southern long side is about 2.3 m from the south open passage to technical room, its western short end is about 2.5 m from Wall 3 (west). It stands clear of the walls in the central zone.
+
+The elongated objects along the north wall and the south wall run east–west. The elongated objects along the east walls and the west walls run north–south. The object "Тумба с оборудованием" stands square to Wall 1 (north). The pieces that run parallel to a wall are perpendicular to the walls that cross it. Every wall-standing piece is within 0.2 m of the wall it serves.
+
+The object "Стул" stands clear of the other furniture. It stands about 0.38 m from Wall 4 (internal partition). Its footprint is 0.36 m by 0.24 m and does not define a room axis.
+
+The object "Стул" stands clear of the other furniture. It stands about 0.57 m from Wall 2 (east). Its footprint is 0.36 m by 0.24 m and does not define a room axis.
+
+On the top surface of the central research workstation, 0.95 m high, from west to east, stand the white articulated robotic manipulator at the western end, the transparent cylindrical containment chamber at the centre, and the analysis terminal and the automated sample scanner in the eastern portion. The analysis terminal stands about 0.51 m south of the automated sample scanner, closer to the southern long side. The triangular alien artefact is enclosed inside the transparent cylindrical containment chamber.
+
+Tair and Chara stand along the same northern long side of the central research workstation, with Tair near its western end and Chara near its eastern end, about 2.4 m apart. Tair's body is turned east and Chara's body is turned west; their bodies are turned toward each other along the central research workstation. Niza and Irma stand along the same southern long side of the central research workstation, with Niza near its western end and Irma near its eastern end, about 2.4 m apart. Niza's body is turned north and Irma's body is turned north, so they are parallel rather than turned toward each other. Northern and southern groups stand on opposite long sides of the central research workstation. For Chara, the central research workstation lies to the left of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the right of the body; Wall 2 (east) is about 2.7 m directly behind. For Niza, the central research workstation lies directly ahead, about 0.25 m away; Wall 4 (internal partition) is about 2.4 m behind and to the left; Wall 3 (west) is about 2.9 m to the left of the body; the south open passage to technical room is about 2.1 m directly behind. For Tair, the central research workstation lies to the right of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the left of the body; Wall 3 (west) is about 2.8 m directly behind. For Irma, the central research workstation lies directly ahead, about 0.27 m away; Wall 5 (internal partition) is about 2.5 m behind and to the right; Wall 2 (east) is about 2.7 m to the right of the body; the south open passage to technical room is about 2.1 m directly behind. Only body orientation is taken from the resolved take state; head direction and gaze are not asserted.
+
+[TAKE PROMPT]
+
+Four characters are present: <Picture 2> — Chara, <Picture 1> — Niza, <Picture 4> — Tair and <Picture 3> — Irma. <Picture 2> — Chara stands on the north side of the central workstation, east of <Picture 4> — Tair, pressed close to the table with one hand resting on its edge, her body facing south toward the table and her gaze on the artefact inside the transparent containment chamber. <Picture 4> — Tair stands on the north side west of Chara, close to the table with one hand resting on its edge, his body facing south, silent and still, his gaze on the artefact. <Picture 1> — Niza stands on the south side west of <Picture 3> — Irma, pressed close to the table, her body facing north, her hands off the table edge, silent and still, her gaze on the artefact. <Picture 3> — Irma stands on the south side east of Niza, close to the table, her body facing north, her black armoured gloves folded in front of her, her eyes directly on Chara. Chara is directly opposite Irma across the table, and Tair is directly opposite Niza. The laboratory is quiet.
+
+At 0.0 s, <Picture 3> — Irma finishes her question at once, her eyes fixed directly on <Picture 2> — Chara. Her gloved hands remain folded in front of her, and she does not step or turn her body.
+
+SPEAKER: <Picture 3> — Irma.
+DIALOGUE | 0–3.3 s:
+"why are its systems compatible with human biology?"
+ADDRESSEE: <Picture 2> — Chara.
+During this line, <Picture 3> — Irma alone speaks and performs synchronized lip movement; <Picture 2> — Chara, <Picture 1> — Niza and <Picture 4> — Tair are silent and do not articulate words. Irma's gaze remains fixed directly on Chara. Chara listens without answering, her eyes on the artefact, her expression thoughtful and uneasy. Niza and Tair remain silent and still.
+
+At 3.3 s, <Picture 2> — Chara turns her head from the artefact and looks directly at <Picture 3> — Irma across the table without answering. Her body, stance and hand contact with the table edge remain unchanged. <Picture 3> — Irma does not move her body or her folded hands, and she does not speak again. <Picture 1> — Niza and <Picture 4> — Tair remain silent and still, their gazes on the artefact.
+
+At 7.0 s, the laboratory lights dim progressively. The artefact's green elements glow softly in the containment chamber as the room darkens, and the image fades to black. At the end, Irma's question is finished, Chara's head is turned toward Irma without an answer, Niza and Tair remain silent and still, and the laboratory lights have dimmed.
+
+[TAKE PACKET JSON]
+
+{
+  "schema": "sceneforge.take_packet/1",
+  "project_id": "proj-20261128-225802-2b052c",
+  "scene_id": "scene-01",
+  "shot_id": "shot-58",
+  "take_id": "shot-58-t2",
+  "duration_s": 10,
+  "blocking_map_revision": 37,
+  "blocking_map_saved_at": "2026-12-06T16:27:17.930Z",
+  "coordinate_system": {
+    "units": "meters",
+    "axes": {
+      "x": "right",
+      "y": "up",
+      "z": "down on plan"
+    },
+    "cardinal_directions": {
+      "positive_x": "east",
+      "negative_x": "west",
+      "positive_z": "south",
+      "negative_z": "north",
+      "positive_y": "up"
+    },
+    "facing": "0 = +z, 90 = +x, 180 = -z, 270 = -x",
+    "source": "interactive_blocking_map"
+  },
+  "geometry": {
+    "walls": [
+      {
+        "id": "obj_c84b593c228e",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -0.02499999999999991,
+          "y": 0,
+          "z": -3.61
+        },
+        "size": {
+          "x": 8.11,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "ref-20261203-152133-ef44ba",
+        "picture": "<Picture 7>",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_36515689916a",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": 4.015000000000001,
+          "y": 0,
+          "z": -0.44999999999999996
+        },
+        "size": {
+          "x": 6.320071202130559,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -90.27197159421299,
+        "reference_ref_id": "ref-20261203-171459-64d0b5",
+        "picture": "<Picture 9>",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_1e181b2225b1",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -4.095000000000001,
+          "y": 0,
+          "z": 0.06500000000000017
+        },
+        "size": {
+          "x": 7.3500612242348025,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -90.23385902587327,
+        "reference_ref_id": "ref-20261203-171454-d051b0",
+        "picture": "<Picture 8>",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_90b563a311c9",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -4.115,
+          "y": 0,
+          "z": 4.76
+        },
+        "size": {
+          "x": 2.0400245096566856,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -90.28085941468339,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_03084f081b0a",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": 4,
+          "y": 0,
+          "z": 4.16
+        },
+        "size": {
+          "x": 2.8999999999999995,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_5054f76cc26b",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -3.2,
+          "y": 0,
+          "z": 3.17
+        },
+        "size": {
+          "x": 1.6001249951175691,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -0.7161599454704091,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_eeb2c6fac8cb",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": 3.21,
+          "y": 0,
+          "z": 3.25
+        },
+        "size": {
+          "x": 1.5,
+          "y": 2.7,
+          "z": 0.17
+        },
+        "orientation_deg": 1.151518893963765,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_6fc60a542e5a",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -4.115,
+          "y": 0,
+          "z": 7.529999999999999
+        },
+        "size": {
+          "x": 3.5000142856851313,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": -89.83629821826581,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_a4a3e0494d81",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": -0.08500000000000019,
+          "y": 0,
+          "z": 9.265
+        },
+        "size": {
+          "x": 8.050055900427028,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": 0.21352365565448286,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_7166cda93cdc",
+        "name": "Стена",
+        "primitive_type": "wall",
+        "position": {
+          "x": 3.9699999999999998,
+          "y": 0,
+          "z": 7.43
+        },
+        "size": {
+          "x": 3.640494471909002,
+          "y": 2.7,
+          "z": 0.15
+        },
+        "orientation_deg": 89.05564959642037,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      }
+    ],
+    "openings": [],
+    "placeholders": [
+      {
+        "id": "obj_d08e4aaf866b",
+        "name": "South open passage to technical room",
+        "primitive_type": "placeholder",
+        "position": {
+          "x": 0.05,
+          "y": 1.2,
+          "z": 3.26
+        },
+        "size": {
+          "x": 4.79,
+          "y": 2.4,
+          "z": 0.38
+        },
+        "orientation_deg": 0,
+        "description": "Wide octagonal open passage connecting LAB-03 to the adjacent technical room.",
+        "physical_obstacle": false,
+        "reference_ref_id": "ref-20261203-152125-2f4147",
+        "picture": "<Picture 6>",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "non_physical"
+      }
+    ],
+    "objects": [
+      {
+        "id": "obj_560224de0dfc",
+        "name": "Central research workstation",
+        "primitive_type": "box",
+        "position": {
+          "x": 0.05,
+          "y": 0,
+          "z": 0
+        },
+        "size": {
+          "x": 3.2,
+          "y": 0.95,
+          "z": 1.5
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_552419b6d774",
+        "name": "Transparent cylindrical containment chamber",
+        "primitive_type": "box",
+        "position": {
+          "x": 0,
+          "y": 1,
+          "z": 0
+        },
+        "size": {
+          "x": 0.55,
+          "y": 0.8,
+          "z": 0.55
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "stored"
+      },
+      {
+        "id": "obj_b5ce5f355f63",
+        "name": "Triangular alien artefact",
+        "primitive_type": "box",
+        "position": {
+          "x": 0,
+          "y": 1.3,
+          "z": 0
+        },
+        "size": {
+          "x": 0.15,
+          "y": 0.15,
+          "z": 0.15
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "stored"
+      },
+      {
+        "id": "obj_4ad753062d80",
+        "name": "White articulated robotic manipulator",
+        "primitive_type": "box",
+        "position": {
+          "x": -1.02,
+          "y": 1,
+          "z": -0.03
+        },
+        "size": {
+          "x": 0.45,
+          "y": 1.4,
+          "z": 0.45
+        },
+        "orientation_deg": 270,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "stored"
+      },
+      {
+        "id": "obj_5b0c7b8c8af0",
+        "name": "Automated sample scanner",
+        "primitive_type": "box",
+        "position": {
+          "x": 1.08,
+          "y": 1,
+          "z": -0.06
+        },
+        "size": {
+          "x": 0.35,
+          "y": 0.3,
+          "z": 0.35
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "stored"
+      },
+      {
+        "id": "obj_15c32454ccd6",
+        "name": "Analysis terminal",
+        "primitive_type": "box",
+        "position": {
+          "x": 1.03,
+          "y": 1,
+          "z": 0.45
+        },
+        "size": {
+          "x": 0.4,
+          "y": 0.28,
+          "z": 0.3
+        },
+        "orientation_deg": 180,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "open"
+        },
+        "occlusion_source": "stored"
+      },
+      {
+        "id": "obj_d4161e713e73",
+        "name": "Main laboratory door",
+        "primitive_type": "box",
+        "position": {
+          "x": 2.29,
+          "y": 0,
+          "z": -3.46
+        },
+        "size": {
+          "x": 1.8,
+          "y": 2.3,
+          "z": 0.25
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_21d1876fe01b",
+        "name": "a work table with wall  monitor",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.64,
+          "y": 0,
+          "z": -2.37
+        },
+        "size": {
+          "x": 0.72,
+          "y": 1.9,
+          "z": 0.49
+        },
+        "orientation_deg": 90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_b286f5aabc99",
+        "name": "a work table with a wall  monitors",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.74,
+          "y": 0,
+          "z": -0.01
+        },
+        "size": {
+          "x": 3.8,
+          "y": 1.9,
+          "z": 0.47
+        },
+        "orientation_deg": 90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_19c1feac5b11",
+        "name": "Glass-fronted storage unit with plant",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.62,
+          "y": 0,
+          "z": 2.62
+        },
+        "size": {
+          "x": 0.71,
+          "y": 1.9,
+          "z": 0.69
+        },
+        "orientation_deg": 90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_5883f64f5855",
+        "name": "Storage and instrument unit",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.76,
+          "y": 0,
+          "z": -3.02
+        },
+        "size": {
+          "x": 0.41,
+          "y": 1.9,
+          "z": 0.3
+        },
+        "orientation_deg": 270,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_8bd625dcc8cd",
+        "name": "Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.74,
+          "y": 0,
+          "z": -0.79
+        },
+        "size": {
+          "x": 2.23,
+          "y": 2.3,
+          "z": 0.23
+        },
+        "orientation_deg": 270,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_2b73929677d2",
+        "name": "Tall plant chamber",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.66,
+          "y": 0,
+          "z": 2.82
+        },
+        "size": {
+          "x": 0.5,
+          "y": 1.7,
+          "z": 0.5
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_02e26400ec1c",
+        "name": "Tall plant chamber",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.75,
+          "y": 0,
+          "z": -2.99
+        },
+        "size": {
+          "x": 0.5,
+          "y": 1.7,
+          "z": 0.5
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_cfa2d2446129",
+        "name": "Вмонтированные компьютерные консоли панели на стене.",
+        "primitive_type": "box",
+        "position": {
+          "x": -2.6,
+          "y": 0.5,
+          "z": 8.98
+        },
+        "size": {
+          "x": 1.72,
+          "y": 1,
+          "z": 0.47
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_e63021c78bd0",
+        "name": "Tall plant chamber",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.07,
+          "y": 0,
+          "z": 2.79
+        },
+        "size": {
+          "x": 0.5,
+          "y": 1.7,
+          "z": 0.5
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_eb48a40f2191",
+        "name": "Дисплей Настенный.",
+        "primitive_type": "box",
+        "position": {
+          "x": -2.34,
+          "y": 0,
+          "z": -3.51
+        },
+        "size": {
+          "x": 1.52,
+          "y": 2.3,
+          "z": 0.06
+        },
+        "orientation_deg": 359.37,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_45415a0971eb",
+        "name": "Тумба с оборудованием.",
+        "primitive_type": "box",
+        "position": {
+          "x": -1.06,
+          "y": 0,
+          "z": -3.31
+        },
+        "size": {
+          "x": 0.4,
+          "y": 1.9,
+          "z": 0.23
+        },
+        "orientation_deg": 90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_48b478c87856",
+        "name": "Стол с оборудованием",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.66,
+          "y": 0,
+          "z": 1.22
+        },
+        "size": {
+          "x": 1.58,
+          "y": 1.9,
+          "z": 0.48
+        },
+        "orientation_deg": 90,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_9f63ea1b5d42",
+        "name": "Tall plant chamber",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.75,
+          "y": 0,
+          "z": -2.45
+        },
+        "size": {
+          "x": 0.5,
+          "y": 1.7,
+          "z": 0.5
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_044203fbb3ca",
+        "name": "Стул.",
+        "primitive_type": "box",
+        "position": {
+          "x": -2.98,
+          "y": 0,
+          "z": 2.6
+        },
+        "size": {
+          "x": 0.36,
+          "y": 1.7,
+          "z": 0.24
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_a40074cc0680",
+        "name": "Стул.",
+        "primitive_type": "box",
+        "position": {
+          "x": 3.18,
+          "y": 0,
+          "z": 1.15
+        },
+        "size": {
+          "x": 0.36,
+          "y": 1.7,
+          "z": 0.24
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_abd175dacd11",
+        "name": "Рабочие мониторы.",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.69,
+          "y": 0,
+          "z": 1.05
+        },
+        "size": {
+          "x": 0.27,
+          "y": 1.7,
+          "z": 0.25
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_cba42214f9b8",
+        "name": "Микроскоп.",
+        "primitive_type": "box",
+        "position": {
+          "x": -3.68,
+          "y": 0,
+          "z": -1.17
+        },
+        "size": {
+          "x": 0.27,
+          "y": 1.7,
+          "z": 0.25
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_48b3a4685143",
+        "name": "Вмонтированные компьютерные консоли панели на стене.",
+        "primitive_type": "box",
+        "position": {
+          "x": 2.49,
+          "y": 0.5,
+          "z": 8.99
+        },
+        "size": {
+          "x": 1.72,
+          "y": 1,
+          "z": 0.47
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      },
+      {
+        "id": "obj_9a51e1837297",
+        "name": "laboratory door",
+        "primitive_type": "box",
+        "position": {
+          "x": 0.06,
+          "y": 0.5,
+          "z": 8.99
+        },
+        "size": {
+          "x": 1.72,
+          "y": 1,
+          "z": 0.47
+        },
+        "orientation_deg": 0,
+        "reference_ref_id": "",
+        "picture": "",
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "default_solid"
+      }
+    ]
+  },
+  "initial_character_placement": [
+    {
+      "object_id": "obj_f5d68443ef87",
+      "char_id": "chara",
+      "name": "Chara",
+      "height_m": 1.68,
+      "eye_height_m": null,
+      "position": {
+        "x": 1.2,
+        "y": 0.84,
+        "z": -1
+      },
+      "size": {
+        "x": 0.5,
+        "y": 1.68,
+        "z": 0.4
+      },
+      "orientation_deg": 270.12,
+      "reference_ref_id": "ref-20261128-230001-36f3bc",
+      "picture": "<Picture 2>"
+    },
+    {
+      "object_id": "obj_ffd69b9f2382",
+      "char_id": "niza",
+      "name": "Niza",
+      "height_m": 1.68,
+      "eye_height_m": null,
+      "position": {
+        "x": -1.16,
+        "y": 0.84,
+        "z": 1
+      },
+      "size": {
+        "x": 0.5,
+        "y": 1.68,
+        "z": 0.4
+      },
+      "orientation_deg": 180,
+      "reference_ref_id": "ref-20261128-225949-7037ae",
+      "picture": "<Picture 1>"
+    },
+    {
+      "object_id": "obj_8b14d5f7a7e0",
+      "char_id": "tair",
+      "name": "Tair",
+      "height_m": 1.86,
+      "eye_height_m": null,
+      "position": {
+        "x": -1.2,
+        "y": 0.93,
+        "z": -1
+      },
+      "size": {
+        "x": 0.5,
+        "y": 1.86,
+        "z": 0.4
+      },
+      "orientation_deg": 90.33,
+      "reference_ref_id": "ref-20261128-230025-fbb98d",
+      "picture": "<Picture 4>"
+    },
+    {
+      "object_id": "obj_674e74e74fdc",
+      "char_id": "irma",
+      "name": "Irma",
+      "height_m": 1.7,
+      "eye_height_m": null,
+      "position": {
+        "x": 1.23,
+        "y": 0.85,
+        "z": 1.02
+      },
+      "size": {
+        "x": 0.5,
+        "y": 1.7,
+        "z": 0.4
+      },
+      "orientation_deg": 180,
+      "reference_ref_id": "ref-20261128-230018-bdab30",
+      "picture": "<Picture 3>"
+    }
+  ],
+  "take_state": {
+    "coordinate_system": {
+      "units": "meters",
+      "origin": "center of the laboratory floor, at the base of the central research workstation",
+      "axes": {
+        "x": "right (east wall)",
+        "y": "up",
+        "z": "away from the north wall, toward the south wall"
+      },
+      "facing": "0 = facing +z (south, toward the table from the north side), 90 = +x (east), 180 = -z (north), 270 = -x (west)"
+    },
+    "state_start": {
+      "chara": {
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": -1
+        },
+        "facing": 0,
+        "posture": "standing",
+        "eye_height_m": 1.58
+      },
+      "niza": {
+        "position": {
+          "x": -1.2,
+          "y": 0,
+          "z": 1
+        },
+        "facing": 180,
+        "posture": "standing",
+        "eye_height_m": 1.58
+      },
+      "tair": {
+        "position": {
+          "x": -1.2,
+          "y": 0,
+          "z": -1
+        },
+        "facing": 0,
+        "posture": "standing",
+        "eye_height_m": 1.76
+      },
+      "irma": {
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": 1
+        },
+        "facing": 180,
+        "posture": "standing",
+        "eye_height_m": 1.6
+      }
+    },
+    "state_end": {
+      "chara": {
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": -1
+        },
+        "facing": 0,
+        "posture": "standing",
+        "eye_height_m": 1.58
+      },
+      "niza": {
+        "position": {
+          "x": -1.2,
+          "y": 0,
+          "z": 1
+        },
+        "facing": 180,
+        "posture": "standing",
+        "eye_height_m": 1.58
+      },
+      "tair": {
+        "position": {
+          "x": -1.2,
+          "y": 0,
+          "z": -1
+        },
+        "facing": 0,
+        "posture": "standing",
+        "eye_height_m": 1.76
+      },
+      "irma": {
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": 1
+        },
+        "facing": 180,
+        "posture": "standing",
+        "eye_height_m": 1.6
+      }
+    }
+  },
+  "reference_bindings": [
+    {
+      "ref_id": "ref-20261128-225949-7037ae",
+      "name": "NIZA KRIT Character Sheet",
+      "category": "characters",
+      "picture": "<Picture 1>",
+      "char_id": "niza",
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261128-230001-36f3bc",
+      "name": "ChatGPT Image 23 окт. 2026 г., 21_29_16",
+      "category": "characters",
+      "picture": "<Picture 2>",
+      "char_id": "chara",
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261128-230018-bdab30",
+      "name": "Cyborg Turnaround Sheet with Glowing Armor",
+      "category": "characters",
+      "picture": "<Picture 3>",
+      "char_id": "irma",
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261128-230025-fbb98d",
+      "name": "Photorealistic Sci-Fi Armor Turnaround Sheet",
+      "category": "characters",
+      "picture": "<Picture 4>",
+      "char_id": "tair",
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261128-230051-df6d72",
+      "name": "ComfyUI_temp_udukm_00002_",
+      "category": "locations",
+      "picture": "<Picture 5>",
+      "char_id": null,
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261203-152125-2f4147",
+      "name": "33ceef13-3a0f-48ff-9b8b-b4c0ce858b0e",
+      "category": "locations",
+      "picture": "<Picture 6>",
+      "char_id": null,
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261203-152133-ef44ba",
+      "name": "ff0e8672-34af-461d-9196-c7c455652434",
+      "category": "locations",
+      "picture": "<Picture 7>",
+      "char_id": null,
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261203-171454-d051b0",
+      "name": "Symmetrical Cyan HUD Laboratory",
+      "category": "locations",
+      "picture": "<Picture 8>",
+      "char_id": null,
+      "object_id": null
+    },
+    {
+      "ref_id": "ref-20261203-171459-64d0b5",
+      "name": "Futuristic Bioresearch Lab Wall",
+      "category": "locations",
+      "picture": "<Picture 9>",
+      "char_id": null,
+      "object_id": null
+    }
+  ],
+  "resolved_spatial_scene": {
+    "schema": "sceneforge.resolved_spatial_scene/1",
+    "state_reference": "start_of_take",
+    "coordinate_system": {
+      "units": "meters",
+      "axes": {
+        "x": "horizontal (right, +x)",
+        "y": "height (up, +y)",
+        "z": "depth (+z is facing 0)"
+      },
+      "facing": "0 = +z, 90 = +x, 180 = -z, 270 = -x",
+      "cardinal_directions": {
+        "positive_x": "east",
+        "negative_x": "west",
+        "positive_z": "south",
+        "negative_z": "north",
+        "positive_y": "up"
+      },
+      "y_origin": "floor plane of the saved blocking map",
+      "position_semantics": "base (bottom-centre) coordinates for static objects and characters",
+      "source": "interactive_blocking_map"
+    },
+    "frame_check": {
+      "verified": false,
+      "units_match": true,
+      "facing_convention_match": true,
+      "vertical_axis_match": true,
+      "numeric_anchors": 2,
+      "x_axis_samples": 0,
+      "z_axis_samples": 0
+    },
+    "geometry": {
+      "walls": [
+        {
+          "id": "obj_c84b593c228e",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -0.02499999999999991,
+            "y": 0,
+            "z": -3.61
+          },
+          "size": {
+            "x": 8.11,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -0.02499999999999991,
+            "y": 0,
+            "z": -3.61
+          },
+          "reference_ref_id": "ref-20261203-152133-ef44ba",
+          "picture": "<Picture 7>",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_36515689916a",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 4.015000000000001,
+            "y": 0,
+            "z": -0.44999999999999996
+          },
+          "size": {
+            "x": 6.320071202130559,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -90.27197159421299,
+          "source_position": {
+            "x": 4.015000000000001,
+            "y": 0,
+            "z": -0.44999999999999996
+          },
+          "reference_ref_id": "ref-20261203-171459-64d0b5",
+          "picture": "<Picture 9>",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_1e181b2225b1",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -4.095000000000001,
+            "y": 0,
+            "z": 0.06500000000000017
+          },
+          "size": {
+            "x": 7.3500612242348025,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -90.23385902587327,
+          "source_position": {
+            "x": -4.095000000000001,
+            "y": 0,
+            "z": 0.06500000000000017
+          },
+          "reference_ref_id": "ref-20261203-171454-d051b0",
+          "picture": "<Picture 8>",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_90b563a311c9",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -4.115,
+            "y": 0,
+            "z": 4.76
+          },
+          "size": {
+            "x": 2.0400245096566856,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -90.28085941468339,
+          "source_position": {
+            "x": -4.115,
+            "y": 0,
+            "z": 4.76
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_03084f081b0a",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 4,
+            "y": 0,
+            "z": 4.16
+          },
+          "size": {
+            "x": 2.8999999999999995,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -90,
+          "source_position": {
+            "x": 4,
+            "y": 0,
+            "z": 4.16
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_5054f76cc26b",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.2,
+            "y": 0,
+            "z": 3.17
+          },
+          "size": {
+            "x": 1.6001249951175691,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -0.7161599454704091,
+          "source_position": {
+            "x": -3.2,
+            "y": 0,
+            "z": 3.17
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_eeb2c6fac8cb",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.21,
+            "y": 0,
+            "z": 3.25
+          },
+          "size": {
+            "x": 1.5,
+            "y": 2.7,
+            "z": 0.17
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": 1.151518893963765,
+          "source_position": {
+            "x": 3.21,
+            "y": 0,
+            "z": 3.25
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_6fc60a542e5a",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -4.115,
+            "y": 0,
+            "z": 7.529999999999999
+          },
+          "size": {
+            "x": 3.5000142856851313,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": -89.83629821826581,
+          "source_position": {
+            "x": -4.115,
+            "y": 0,
+            "z": 7.529999999999999
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_a4a3e0494d81",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -0.08500000000000019,
+            "y": 0,
+            "z": 9.265
+          },
+          "size": {
+            "x": 8.050055900427028,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": 0.21352365565448286,
+          "source_position": {
+            "x": -0.08500000000000019,
+            "y": 0,
+            "z": 9.265
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_7166cda93cdc",
+          "name": "Стена",
+          "primitive_type": "wall",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.9699999999999998,
+            "y": 0,
+            "z": 7.43
+          },
+          "size": {
+            "x": 3.640494471909002,
+            "y": 2.7,
+            "z": 0.15
+          },
+          "base_y": 0,
+          "top_y": 2.7,
+          "orientation_deg": 89.05564959642037,
+          "source_position": {
+            "x": 3.9699999999999998,
+            "y": 0,
+            "z": 7.43
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        }
+      ],
+      "openings": [],
+      "placeholders": [
+        {
+          "id": "obj_d08e4aaf866b",
+          "name": "South open passage to technical room",
+          "primitive_type": "placeholder",
+          "anchor": "center",
+          "anchor_source": "stored",
+          "position": {
+            "x": 0.05,
+            "y": 0,
+            "z": 3.26
+          },
+          "size": {
+            "x": 4.79,
+            "y": 2.4,
+            "z": 0.38
+          },
+          "base_y": 0,
+          "top_y": 2.4,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 0.05,
+            "y": 1.2,
+            "z": 3.26
+          },
+          "reference_ref_id": "ref-20261203-152125-2f4147",
+          "picture": "<Picture 6>",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "non_physical",
+          "description": "Wide octagonal open passage connecting LAB-03 to the adjacent technical room.",
+          "physical_obstacle": false
+        }
+      ],
+      "objects": [
+        {
+          "id": "obj_560224de0dfc",
+          "name": "Central research workstation",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 0.05,
+            "y": 0,
+            "z": 0
+          },
+          "size": {
+            "x": 3.2,
+            "y": 0.95,
+            "z": 1.5
+          },
+          "base_y": 0,
+          "top_y": 0.95,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 0.05,
+            "y": 0,
+            "z": 0
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_552419b6d774",
+          "name": "Transparent cylindrical containment chamber",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          },
+          "size": {
+            "x": 0.55,
+            "y": 0.8,
+            "z": 0.55
+          },
+          "base_y": 1,
+          "top_y": 1.8,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "stored"
+        },
+        {
+          "id": "obj_b5ce5f355f63",
+          "name": "Triangular alien artefact",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 0,
+            "y": 1.3,
+            "z": 0
+          },
+          "size": {
+            "x": 0.15,
+            "y": 0.15,
+            "z": 0.15
+          },
+          "base_y": 1.3,
+          "top_y": 1.45,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 0,
+            "y": 1.3,
+            "z": 0
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "stored"
+        },
+        {
+          "id": "obj_4ad753062d80",
+          "name": "White articulated robotic manipulator",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -1.02,
+            "y": 1,
+            "z": -0.03
+          },
+          "size": {
+            "x": 0.45,
+            "y": 1.4,
+            "z": 0.45
+          },
+          "base_y": 1,
+          "top_y": 2.4,
+          "orientation_deg": 270,
+          "source_position": {
+            "x": -1.02,
+            "y": 1,
+            "z": -0.03
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "stored"
+        },
+        {
+          "id": "obj_5b0c7b8c8af0",
+          "name": "Automated sample scanner",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 1.08,
+            "y": 1,
+            "z": -0.06
+          },
+          "size": {
+            "x": 0.35,
+            "y": 0.3,
+            "z": 0.35
+          },
+          "base_y": 1,
+          "top_y": 1.3,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 1.08,
+            "y": 1,
+            "z": -0.06
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "stored"
+        },
+        {
+          "id": "obj_15c32454ccd6",
+          "name": "Analysis terminal",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 1.03,
+            "y": 1,
+            "z": 0.45
+          },
+          "size": {
+            "x": 0.4,
+            "y": 0.28,
+            "z": 0.3
+          },
+          "base_y": 1,
+          "top_y": 1.28,
+          "orientation_deg": 180,
+          "source_position": {
+            "x": 1.03,
+            "y": 1,
+            "z": 0.45
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "open"
+          },
+          "occlusion_source": "stored"
+        },
+        {
+          "id": "obj_d4161e713e73",
+          "name": "Main laboratory door",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 2.29,
+            "y": 0,
+            "z": -3.46
+          },
+          "size": {
+            "x": 1.8,
+            "y": 2.3,
+            "z": 0.25
+          },
+          "base_y": 0,
+          "top_y": 2.3,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 2.29,
+            "y": 0,
+            "z": -3.46
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_21d1876fe01b",
+          "name": "a work table with wall  monitor",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.64,
+            "y": 0,
+            "z": -2.37
+          },
+          "size": {
+            "x": 0.72,
+            "y": 1.9,
+            "z": 0.49
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 90,
+          "source_position": {
+            "x": 3.64,
+            "y": 0,
+            "z": -2.37
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_b286f5aabc99",
+          "name": "a work table with a wall  monitors",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.74,
+            "y": 0,
+            "z": -0.01
+          },
+          "size": {
+            "x": 3.8,
+            "y": 1.9,
+            "z": 0.47
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 90,
+          "source_position": {
+            "x": -3.74,
+            "y": 0,
+            "z": -0.01
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_19c1feac5b11",
+          "name": "Glass-fronted storage unit with plant",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.62,
+            "y": 0,
+            "z": 2.62
+          },
+          "size": {
+            "x": 0.71,
+            "y": 1.9,
+            "z": 0.69
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 90,
+          "source_position": {
+            "x": -3.62,
+            "y": 0,
+            "z": 2.62
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_5883f64f5855",
+          "name": "Storage and instrument unit",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.76,
+            "y": 0,
+            "z": -3.02
+          },
+          "size": {
+            "x": 0.41,
+            "y": 1.9,
+            "z": 0.3
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 270,
+          "source_position": {
+            "x": 3.76,
+            "y": 0,
+            "z": -3.02
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_8bd625dcc8cd",
+          "name": "Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.74,
+            "y": 0,
+            "z": -0.79
+          },
+          "size": {
+            "x": 2.23,
+            "y": 2.3,
+            "z": 0.23
+          },
+          "base_y": 0,
+          "top_y": 2.3,
+          "orientation_deg": 270,
+          "source_position": {
+            "x": 3.74,
+            "y": 0,
+            "z": -0.79
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_2b73929677d2",
+          "name": "Tall plant chamber",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.66,
+            "y": 0,
+            "z": 2.82
+          },
+          "size": {
+            "x": 0.5,
+            "y": 1.7,
+            "z": 0.5
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 3.66,
+            "y": 0,
+            "z": 2.82
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_02e26400ec1c",
+          "name": "Tall plant chamber",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.75,
+            "y": 0,
+            "z": -2.99
+          },
+          "size": {
+            "x": 0.5,
+            "y": 1.7,
+            "z": 0.5
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -3.75,
+            "y": 0,
+            "z": -2.99
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_cfa2d2446129",
+          "name": "Вмонтированные компьютерные консоли панели на стене.",
+          "primitive_type": "box",
+          "anchor": "center",
+          "anchor_source": "stored",
+          "position": {
+            "x": -2.6,
+            "y": 0,
+            "z": 8.98
+          },
+          "size": {
+            "x": 1.72,
+            "y": 1,
+            "z": 0.47
+          },
+          "base_y": 0,
+          "top_y": 1,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -2.6,
+            "y": 0.5,
+            "z": 8.98
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_e63021c78bd0",
+          "name": "Tall plant chamber",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.07,
+            "y": 0,
+            "z": 2.79
+          },
+          "size": {
+            "x": 0.5,
+            "y": 1.7,
+            "z": 0.5
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 3.07,
+            "y": 0,
+            "z": 2.79
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_eb48a40f2191",
+          "name": "Дисплей Настенный.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -2.34,
+            "y": 0,
+            "z": -3.51
+          },
+          "size": {
+            "x": 1.52,
+            "y": 2.3,
+            "z": 0.06
+          },
+          "base_y": 0,
+          "top_y": 2.3,
+          "orientation_deg": 359.37,
+          "source_position": {
+            "x": -2.34,
+            "y": 0,
+            "z": -3.51
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_45415a0971eb",
+          "name": "Тумба с оборудованием.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -1.06,
+            "y": 0,
+            "z": -3.31
+          },
+          "size": {
+            "x": 0.4,
+            "y": 1.9,
+            "z": 0.23
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 90,
+          "source_position": {
+            "x": -1.06,
+            "y": 0,
+            "z": -3.31
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_48b478c87856",
+          "name": "Стол с оборудованием",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.66,
+            "y": 0,
+            "z": 1.22
+          },
+          "size": {
+            "x": 1.58,
+            "y": 1.9,
+            "z": 0.48
+          },
+          "base_y": 0,
+          "top_y": 1.9,
+          "orientation_deg": 90,
+          "source_position": {
+            "x": 3.66,
+            "y": 0,
+            "z": 1.22
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_9f63ea1b5d42",
+          "name": "Tall plant chamber",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.75,
+            "y": 0,
+            "z": -2.45
+          },
+          "size": {
+            "x": 0.5,
+            "y": 1.7,
+            "z": 0.5
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -3.75,
+            "y": 0,
+            "z": -2.45
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_044203fbb3ca",
+          "name": "Стул.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -2.98,
+            "y": 0,
+            "z": 2.6
+          },
+          "size": {
+            "x": 0.36,
+            "y": 1.7,
+            "z": 0.24
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -2.98,
+            "y": 0,
+            "z": 2.6
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_a40074cc0680",
+          "name": "Стул.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": 3.18,
+            "y": 0,
+            "z": 1.15
+          },
+          "size": {
+            "x": 0.36,
+            "y": 1.7,
+            "z": 0.24
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 3.18,
+            "y": 0,
+            "z": 1.15
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_abd175dacd11",
+          "name": "Рабочие мониторы.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.69,
+            "y": 0,
+            "z": 1.05
+          },
+          "size": {
+            "x": 0.27,
+            "y": 1.7,
+            "z": 0.25
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -3.69,
+            "y": 0,
+            "z": 1.05
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_cba42214f9b8",
+          "name": "Микроскоп.",
+          "primitive_type": "box",
+          "anchor": "base",
+          "anchor_source": "stored",
+          "position": {
+            "x": -3.68,
+            "y": 0,
+            "z": -1.17
+          },
+          "size": {
+            "x": 0.27,
+            "y": 1.7,
+            "z": 0.25
+          },
+          "base_y": 0,
+          "top_y": 1.7,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": -3.68,
+            "y": 0,
+            "z": -1.17
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_48b3a4685143",
+          "name": "Вмонтированные компьютерные консоли панели на стене.",
+          "primitive_type": "box",
+          "anchor": "center",
+          "anchor_source": "stored",
+          "position": {
+            "x": 2.49,
+            "y": 0,
+            "z": 8.99
+          },
+          "size": {
+            "x": 1.72,
+            "y": 1,
+            "z": 0.47
+          },
+          "base_y": 0,
+          "top_y": 1,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 2.49,
+            "y": 0.5,
+            "z": 8.99
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        },
+        {
+          "id": "obj_9a51e1837297",
+          "name": "laboratory door",
+          "primitive_type": "box",
+          "anchor": "center",
+          "anchor_source": "stored",
+          "position": {
+            "x": 0.06,
+            "y": 0,
+            "z": 8.99
+          },
+          "size": {
+            "x": 1.72,
+            "y": 1,
+            "z": 0.47
+          },
+          "base_y": 0,
+          "top_y": 1,
+          "orientation_deg": 0,
+          "source_position": {
+            "x": 0.06,
+            "y": 0.5,
+            "z": 8.99
+          },
+          "reference_ref_id": "",
+          "picture": "",
+          "occlusion_geometry": {
+            "mode": "solid"
+          },
+          "occlusion_source": "default_solid"
+        }
+      ]
+    },
+    "characters": [
+      {
+        "char_id": "chara",
+        "name": "Chara",
+        "object_id": "obj_f5d68443ef87",
+        "picture": "<Picture 2>",
+        "reference_ref_id": "ref-20261128-230001-36f3bc",
+        "height_m": 1.68,
+        "eye_height_m": 1.58,
+        "posture": "standing",
+        "anchor": "center",
+        "anchor_source": "stored",
+        "position": {
+          "x": 1.2,
+          "y": 0,
+          "z": -1
+        },
+        "base_y": 0,
+        "size": {
+          "x": 0.5,
+          "y": 1.68,
+          "z": 0.4
+        },
+        "orientation_deg": 270.12,
+        "present_in_take": true,
+        "moves_during_take": false,
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "character_mannequin",
+        "sync": {
+          "applied": false,
+          "orientation_applied": false,
+          "fallback": "blocking_map_initial_placement",
+          "reasons": [
+            "coordinate_frame_unverified"
+          ],
+          "delta": null,
+          "blocking_map": {
+            "position": {
+              "x": 1.2,
+              "y": 0.84,
+              "z": -1
+            },
+            "base_y": 0,
+            "vertical_anchor": "center",
+            "anchor_source": "stored"
+          },
+          "storyboard_initial": {
+            "x": 1.2,
+            "y": 0,
+            "z": -1,
+            "facing": 0
+          },
+          "storyboard_take_start": {
+            "x": 1.2,
+            "y": 0,
+            "z": -1,
+            "facing": 0
+          }
+        }
+      },
+      {
+        "char_id": "niza",
+        "name": "Niza",
+        "object_id": "obj_ffd69b9f2382",
+        "picture": "<Picture 1>",
+        "reference_ref_id": "ref-20261128-225949-7037ae",
+        "height_m": 1.68,
+        "eye_height_m": 1.58,
+        "posture": "standing",
+        "anchor": "center",
+        "anchor_source": "stored",
+        "position": {
+          "x": -1.16,
+          "y": 0,
+          "z": 1
+        },
+        "base_y": 0,
+        "size": {
+          "x": 0.5,
+          "y": 1.68,
+          "z": 0.4
+        },
+        "orientation_deg": 180,
+        "present_in_take": true,
+        "moves_during_take": false,
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "character_mannequin",
+        "sync": {
+          "applied": false,
+          "orientation_applied": false,
+          "fallback": "blocking_map_initial_placement",
+          "reasons": [
+            "coordinate_frame_unverified"
+          ],
+          "delta": null,
+          "blocking_map": {
+            "position": {
+              "x": -1.16,
+              "y": 0.84,
+              "z": 1
+            },
+            "base_y": 0,
+            "vertical_anchor": "center",
+            "anchor_source": "stored"
+          },
+          "storyboard_initial": {
+            "x": -1.2,
+            "y": 0,
+            "z": 1,
+            "facing": 180
+          },
+          "storyboard_take_start": {
+            "x": -1.2,
+            "y": 0,
+            "z": 1,
+            "facing": 180
+          }
+        }
+      },
+      {
+        "char_id": "tair",
+        "name": "Tair",
+        "object_id": "obj_8b14d5f7a7e0",
+        "picture": "<Picture 4>",
+        "reference_ref_id": "ref-20261128-230025-fbb98d",
+        "height_m": 1.86,
+        "eye_height_m": 1.76,
+        "posture": "standing",
+        "anchor": "center",
+        "anchor_source": "stored",
+        "position": {
+          "x": -1.2,
+          "y": 0,
+          "z": -1
+        },
+        "base_y": 0,
+        "size": {
+          "x": 0.5,
+          "y": 1.86,
+          "z": 0.4
+        },
+        "orientation_deg": 90.33,
+        "present_in_take": true,
+        "moves_during_take": false,
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "character_mannequin",
+        "sync": {
+          "applied": false,
+          "orientation_applied": false,
+          "fallback": "blocking_map_initial_placement",
+          "reasons": [
+            "coordinate_frame_unverified"
+          ],
+          "delta": null,
+          "blocking_map": {
+            "position": {
+              "x": -1.2,
+              "y": 0.93,
+              "z": -1
+            },
+            "base_y": 0,
+            "vertical_anchor": "center",
+            "anchor_source": "stored"
+          },
+          "storyboard_initial": {
+            "x": -1.2,
+            "y": 0,
+            "z": -1,
+            "facing": 0
+          },
+          "storyboard_take_start": {
+            "x": -1.2,
+            "y": 0,
+            "z": -1,
+            "facing": 0
+          }
+        }
+      },
+      {
+        "char_id": "irma",
+        "name": "Irma",
+        "object_id": "obj_674e74e74fdc",
+        "picture": "<Picture 3>",
+        "reference_ref_id": "ref-20261128-230018-bdab30",
+        "height_m": 1.7,
+        "eye_height_m": 1.6,
+        "posture": "standing",
+        "anchor": "center",
+        "anchor_source": "stored",
+        "position": {
+          "x": 1.23,
+          "y": 0,
+          "z": 1.02
+        },
+        "base_y": 0,
+        "size": {
+          "x": 0.5,
+          "y": 1.7,
+          "z": 0.4
+        },
+        "orientation_deg": 180,
+        "present_in_take": true,
+        "moves_during_take": false,
+        "occlusion_geometry": {
+          "mode": "solid"
+        },
+        "occlusion_source": "character_mannequin",
+        "sync": {
+          "applied": false,
+          "orientation_applied": false,
+          "fallback": "blocking_map_initial_placement",
+          "reasons": [
+            "coordinate_frame_unverified"
+          ],
+          "delta": null,
+          "blocking_map": {
+            "position": {
+              "x": 1.23,
+              "y": 0.85,
+              "z": 1.02
+            },
+            "base_y": 0,
+            "vertical_anchor": "center",
+            "anchor_source": "stored"
+          },
+          "storyboard_initial": {
+            "x": 1.2,
+            "y": 0,
+            "z": 1,
+            "facing": 180
+          },
+          "storyboard_take_start": {
+            "x": 1.2,
+            "y": 0,
+            "z": 1,
+            "facing": 180
+          }
+        }
+      }
+    ],
+    "movement_in_take": [],
+    "limitations": [
+      "Системы координат метрической карты и раскадровки не подтверждены: недостаточно числовых совпадений объектов для подтверждения осей (2). Перемещения персонажей из Storyboard не применялись.",
+      "Персонаж chara: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.",
+      "Персонаж niza: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.",
+      "Персонаж tair: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.",
+      "Персонаж irma: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты."
+    ],
+    "unknown_anchor_object_ids": []
+  }
+}
+
+[/TAKE PACKET JSON]

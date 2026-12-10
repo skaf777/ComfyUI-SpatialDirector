@@ -1,0 +1,64 @@
+subject_definitions:
+
+<Subject 1> Niza, <Picture 1>: long straight dark brown hair, pale skin, glossy white segmented armour with polished silver components and small cyan indicators. Green mannequin in <Video 1>.
+<Subject 2> Chara, <Picture 2>: short layered chestnut hair with a side-swept fringe, blue eyes, glossy white armour with metallic violet panels, violet-lit modules and a small violet device at her right temple. Blue mannequin in <Video 1>.
+<Subject 3> Irma, <Picture 3>: warm brown skin, dark curly hair in a high gold-fastened bun, glossy white armour with turquoise panels, gold trim, cyan-lit modules and black gloves. Orange mannequin in <Video 1>.
+<Subject 4> Tair, <Picture 4>: blond man in white and black segmented armour with gold trim and a blue chest light. Pink mannequin in <Video 1>. He remains outside the image throughout this take.
+
+<Subject 5> LAB-03: one laboratory connected to a deeper technical room through a wide octagonal open passage in its south side. <Picture 5> supplies the overall laboratory design; <Picture 6> supplies the open passage and connected technical room; <Picture 7>, <Picture 8> and <Picture 9> supply the north, west and east walls respectively. The laboratory has light grey segmented metal panels, recessed vents and conduits, dark polished floor plates with yellow safety markings, an octagonal white ceiling light, cyan displays and amber counter lights.
+
+The central rounded workstation measures 3.2 m east–west by 1.5 m north–south, with its worktop 0.95 m above the floor. Its long edges are parallel to the north wall and the southern passage. Its west end carries the white articulated manipulator, its centre carries the cylindrical glass containment chamber with the green-glowing triangular artefact inside, and its east end carries the automated sample scanner and analysis terminal. The terminal is 0.51 m south of the scanner. All instruments remain on their assigned parts of this single worktop. The north wall carries the main laboratory door toward its east end. The west wall carries the work benches, monitors, microscope and glass-fronted plant cabinet. The east wall carries the instrument unit, monitor work table, glass-fronted bottle refrigerator and equipment bench. The computer console bank belongs to the far south wall of the adjacent technical room.
+
+Chara and Tair stand along the SAME northern long edge of the workstation, Chara near its eastern end and Tair near its western end, 2.4 m apart. Chara's torso faces west along the worktop; Tair's torso faces east along it. Niza and Irma stand along the opposite, southern long edge, Niza at the western end and Irma at the eastern end, both facing north. Irma stands directly opposite Chara across the workstation's short north–south dimension. The southern passage is behind Irma. These stations and torso orientations remain fixed during this take; head movement and gestures supply the performance.
+
+<Video 1> is the reference for the camera, edit, framing, projected placement, body orientations and relative scale. Reproduce its three successive compositions with the real character and room appearance from the corresponding Pictures. Replace the coloured proxies with their assigned characters at the same projected positions. The Pictures provide appearance rather than alternate camera viewpoints. The authored gestures, expressions and speech are performed naturally within this layout.
+
+summary:
+[reference generation] A ten-second dialogue take in LAB-03. Irma addresses Chara across the eastern portion of the workstation. The image sequence is a right-side front three-quarter shot of Irma with a narrow fragment of Niza at the extreme right, an over-the-shoulder shot with Chara cropped into the right foreground and Irma beyond her, and a frontal single of Irma. One continuous English utterance runs from 1.500 to 8.600 seconds. The south passage remains behind Irma across all three viewpoints.
+
+retention_analysis:
+<Subject 1> Niza: fully_preserved — identity and appearance; only the narrow right-edge fragment in Shot 1.
+<Subject 2> Chara: fully_preserved — identity and appearance; right foreground fragment in Shot 2.
+<Subject 3> Irma: fully_preserved — identity and appearance; visible speaker in all three shots.
+<Subject 4> Tair: weak_reference — off-screen throughout.
+<Subject 5> LAB-03: fully_preserved — fixed layout, assigned architecture, equipment and materials, seen from the actual shot viewpoints.
+<Video 1>: partially_preserved — camera, framing, staging, relative scale, body orientations and cuts; replace proxy appearance and supply natural articulated performance.
+
+detailed_description:
+Clean cinematic science-fiction realism, matching the character armour and laboratory materials in the Pictures. Cool white ceiling light, cyan instrument illumination, warm amber counter accents, polished surfaces. Stable camera movement and instantaneous cuts.
+
+[Shot 1] 00:00.000–00:03.500. A medium close view of Irma from her anatomical right, at a 45-degree front three-quarter angle. The camera is east and north of Irma, close to the eastern end of the workstation, looking diagonally southwest at her. Eye-level height approximately 1.65 m, initially about 1.55 m from her eye, with a 30-degree vertical field of view. A gentle 20 cm diagonal approach and slight narrowing to 28 degrees gradually increase her projected scale.
+
+Exactly two people are visible. Irma (<Subject 3>, <Picture 3>, orange proxy) occupies the central 37–61% of frame width, with her head starting near 43% of frame height and her torso extending through the bottom edge. Her head, shoulders, chest and waist are visible, with the pelvis at or beyond the lower crop. She grows from roughly 24% to 29% of frame width as the camera approaches. Her body remains directed north and her attention is on Chara off-screen. Niza (<Subject 1>, <Picture 1>, green proxy) is much farther away at the extreme right edge: a narrow right-side profile fragment, roughly 92–100% of frame width, with her head near 45% of frame height. Her lower torso is interrupted by the foreground terminal and workstation corner. Her exposed fragment narrows from about 8% to 4% of frame width. She remains at her station, without stepping into the centre.
+
+The visible room has a distinct asymmetric arrangement: the open south passage from <Picture 6> spans the left portion of the image, behind Irma, and exposes the deeper technical room. The far south wall and its long built-in console bank are visible in the left background, approximately 8 m from the camera. The distant room's walls and partitions create additional depth behind the opening. The west wall from <Picture 8> occupies the rightmost fifth of the frame. Against it are the cropped monitor work table, glass-fronted plant cabinet and chair, farther away than Niza. In the lower-right foreground, the analysis terminal is about 1.3 m from the camera; a small corner of its supporting workstation appears at the right edge during the camera movement. These foreground elements stay at the right; the open technical-room view stays on the left. The north and east wall views are outside this composition. Chara and Tair are off-screen.
+
+Irma draws her black-gloved hand away from the analysis terminal, settles her stance and fixes her attention on Chara. She speaks calmly, her face and lips visible in three-quarter view. At 00:01.500, <Subject 3> Irma (<Picture 3>), (S1), begins the following continuous English line, ending at 00:08.600: <d>[English] If those are autonomous maintenance modules, that might explain how the guardians remained operational for so long.</d> She gestures toward the white manipulator at the west end of the workstation, beyond the right edge of the image, then toward the wall displays. Niza remains a silent listener at the edge.
+
+<scenetrans>
+<scenetrans>
+
+[Shot 2] At 00:03.500, cut to an over-the-shoulder composition from behind Chara's anatomical right shoulder, looking south toward Irma across the eastern portion of the workstation. The camera is north and slightly east of Chara's station, about 1.38 m high, fixed in position and aimed slightly upward toward Irma. Its vertical field of view narrows smoothly from 17.1 to 15.7 degrees.
+
+Exactly two people are visible. Chara (<Subject 2>, <Picture 2>, blue proxy) is a large cropped rear three-quarter fragment on the extreme right, occupying approximately 81–100% of frame width, cut by the top, right and bottom edges. Her chestnut hair and the back of her violet-panelled shoulder and upper torso occupy this foreground strip. Her face is turned away from the camera. Irma (<Subject 3>, <Picture 3>, orange proxy) stands beyond the workstation, near the centre, about 2.78 m from the camera, spanning roughly 36–63% of frame width with her head near 30% of frame height. Her head and shoulders are clear, her upper torso partially obscured below them by the instruments. The scanner at 1.74 m and the terminal at 2.25 m lie in front of Irma across the lower-right area. About 79% of her otherwise in-frame projection remains exposed. Chara's large foreground fragment remains on the right, separate from Irma's central figure.
+
+Behind Irma, the south opening from <Picture 6> spans almost the whole frame. The deeper technical room is seen through this opening: its far south wall is about 11.1 m from the camera, with the cyan-lit console bank against that wall about 10.7 m away. The console bank runs across most of the lower background, from roughly 12% to 93% of frame width. A very narrow full-height strip of the near flanking partition appears at the extreme left until about 4.875 seconds, then leaves the image as the lens tightens. The composition looks into the connected technical room rather than at an opaque wall or closed door. Niza and Tair stay outside the frame.
+
+Irma continues the same utterance in her own voice, without restarting it, looking toward Chara. Her gloved hand remains clear of the terminal after the gesture. Chara listens silently and gives a single slow nod. The view of Chara remains a rear shoulder fragment; Irma's face supplies the visible speech articulation.
+
+<scenetrans>
+<scenetrans>
+
+[Shot 3] At 00:07.000, cut to a stationary frontal single of Irma. The camera stands directly north of her at approximately 1.65 m height, looking south, about 1.30 m from her eye, with a fixed 26-degree vertical field of view.
+
+Exactly one person is visible: Irma (<Subject 3>, <Picture 3>, orange proxy), centred from approximately 31% to 69% of frame width, with the top of her head near 40% of frame height and her torso cropped by the lower edge around the waist. Her face, gold-fastened bun, shoulders and turquoise-and-gold upper armour are clearly visible. Her gaze remains on Chara, off-screen on the northern side of the workstation. The frontal framing remains unchanged through the end of the take.
+
+A full-height strip of the partition occupies the left 16% of the frame, about 3.54 m from the camera, with a narrow plant-chamber edge at the extreme left. The wide south opening from <Picture 6> occupies the remaining background from approximately 14% of frame width to the right edge. Through it, the far south wall of the technical room is visible from approximately 21% of frame width across the background, at 9.55 m. The bank of built-in computer consoles is on that distant wall, visible toward the right from about 34% of frame width, at 9.13 m. Irma remains in front of this open through-view. The other three characters and the central worktop remain outside the actual image.
+
+Irma finishes the same spoken line at 00:08.600, then holds a quietly satisfied expression and her gaze toward Chara. Off-screen, Chara lifts her chin and draws breath to reply, her hand resting on the worktop. Hold the frontal image of Irma until 00:10.000, without further speech.
+
+overall_soundscape:
+Continuous quiet laboratory ventilation and electronic room tone. Irma's single calm English utterance is uninterrupted across both cuts and ends at 8.600. Subtle armour movement during her gesture. The other characters are silent. Quiet room tone remains until the end.
+
+non_diegetic_music:
+N/A

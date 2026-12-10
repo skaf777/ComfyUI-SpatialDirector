@@ -8,9 +8,10 @@ a spatial report for a prompt compiler.
 | `SpatialDirector Packet` | Splits a `TAKE_PACKET` into the artistic prompt, the resolved scene JSON and a compact spatial brief. |
 | `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
+| `SpatialDirector H3 Compiler` | Compiles `SPATIAL_FACTS_JSON` with Semantic Compiler V2.0, or `PROMPT` with the explicit legacy V4 path, into the six-field MiniMax H3 prompt. No LLM is used. |
 | `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
 
-Version 1.15.0. Versions follow Semantic Versioning.
+Version 1.16.0. Versions follow Semantic Versioning.
 
 ## Requirements
 
@@ -46,6 +47,64 @@ camera and rendered visibility; the last is the original artistic prompt. An opt
 `[SHOT COMPOSITIONS]`. `COMPILER_INPUT`
 remains the original full diagnostic package. `CAMERA_JSON`, `SPATIAL_TEXT`, `DIAGNOSTICS`,
 `PREVIS_FRAMES`, and `DEBUG_DATA` retain their existing roles.
+
+`SPATIAL_FACTS_JSON` is the versioned structured contract for Semantic Compiler V2.0. It is
+built from the same resolved analysis and contains typed facts (identity, reference, position,
+orientation, relative position, distance, alignment, support, containment, contact, screen
+bounds, screen order/overlap, screen axis, visible area, depth, visibility, occlusion, crop,
+camera relation and temporal events) with explicit coordinate frames, temporal scopes, source
+and certainty. It contains no model instructions and never carries the rendered prose.
+
+`RESOLVED_CINEMATIC_SCENE` is an English scene description for a downstream cinematic
+prompt compiler. Connect the original SceneForge take to the optional `ORIGINAL TAKE`
+input to include its authored appearance and timed performance. Optional `REFERENCE
+METADATA` is a JSON object; for example, `{"video":{"number":1},"audio":{"number":1,
+"role":"voice timbre only","speaker_id":"character-id","voice_id":"S1"}}` declares
+the actual reference assignments. Unspecified video/audio numbers are not inferred.
+Frame-derived changes use Render's stored ID/depth states; without the original take or
+reference metadata, the output reports only the available information.
+
+## Semantic Compiler V2.0
+
+The V2.0 pipeline is:
+
+```text
+Render analysis
+  -> typed Semantic Fact Registry (SPATIAL_FACTS_JSON)
+  -> Semantic Content Planner
+  -> Semantic Validator
+  -> Controlled Language Realizer (named templates)
+  -> protected spatial fragments + compilation manifest
+  -> restricted artistic additions
+  -> protected six-field H3 assembly
+```
+
+Connect `SpatialDirector Render` `SPATIAL_FACTS_JSON` to `SpatialDirector H3 Compiler`
+`PROMPT`. Connect `PERFORMANCE_JSON` when curated appearance, actions, delivery, soundscape
+or music are available; otherwise appearance and environment are read from the author block
+and speech from the structured `[SPEECH EVENTS]` block.
+
+The compiler is fail-closed:
+
+- Every mandatory fact is traced to a fragment and to a manifest entry.
+- A required fact without a realization stops compilation; it is not shortened away.
+- Contradictory screen order/overlap, screen facts on non-visible entities, unknown
+  identifiers, invalid ranges and unresolved temporal intervals are rejected.
+- Full mathematical projection and visible bounds are separate: `projected_bounds` may lie
+  outside the frame and keeps its source coordinates; `screen_bounds` is only confirmed or
+  approximate visible bounds inside the frame. Clipping is a derived intersection, not proof
+  of visibility.
+- Protected fragments carry a checksum and template parameters; editing one is rejected.
+- Unknown visibility stays `unresolved`; it is never rewritten as visible, occluded or
+  behind-camera.
+- The editor may add only structured, non-spatial performance additions. Text that could
+  introduce a position, direction, crop, camera or reference instruction is rejected and
+  diagnosed while the valid spatial prompt is kept.
+- The compilation manifest, fact ids, JSON contract and diagnostics never reach H3.
+
+The old path remains available unchanged: connect Render `PROMPT` (V4 text) to the same
+node for the legacy text parser. It is an explicit compatibility mode, not the source of
+V2.0 spatial facts.
 
 V4 gives each permanent fact once in `[WORLD LAYOUT]`, states character stations and body
 directions in `[CHARACTER STAGING]`, and gives each rendered shot a camera, character,

@@ -1,0 +1,23 @@
+# H3 — журнал экспериментов: B01 / B02
+Дата: 2026-12-06.
+
+B01 — отрицательный результат по оценке автора: усиление осевой симметрии, исчезновение контейнера с артефактом. Добавление одной физической привязки Ирмы к южному длинному краю стола у восточного конца не устранило ошибку. Не переносить эту добавку как доказанное улучшение. Видео B01 было 6 секунд, поэтому контроль условий неполный.
+
+B02 — положительный результат по оценке автора: «Да, подействовало. В этот раз точно лучше получилось». Видео H3_Stage1_00004-audio (3)(1).mp4. Превиз AnimateDiff_00002 (3).mp4; исходная генерация H3_Stage1_00002-audio (11)(1).mp4. Проверка кадров на 2, 4, 6 секундах показывает: правый край проёма уходит за границу изображения, композиция менее симметрична; верхняя часть арки всё ещё видна, поэтому полного совпадения с превизом нет. Точное положение персонажа на полу по портрету не устанавливается.
+
+Проверенная разница исходного промпта и B02: заменён только фрагмент описания фона Shot 2; всё остальное текстовое содержание неизменно (проверено сравнением).
+
+БЫЛО:
+On the left of the image a tall plant chamber with green-lit plants stands in front of a wall segment that runs the full height of the left fifth of frame; through the wide octagonal passage the adjoining technical room opens beyond her, its far wall carrying the built-in computer console panels across the centre and right of the frame and a short wall segment standing between them left of centre, all of it far deeper than her.
+
+СТАЛО:
+A full-height portion of the southern partition occupies the left fifth of the image, with the green-lit plant chamber at the extreme left in front of it. The view through the opening starts at this left-side boundary and extends out past the right edge of the image; the opposite boundary and the upper arch are outside the crop. Far beyond Irma, the adjoining technical room shows its broad distant wall and the built-in computer console bank stretching from mid-frame toward the right edge, with the nearer short wall segment on the left. This is an off-axis view through the passage, with its opening extending to Irma's screen-right.
+
+Паттерн-кандидат для будущих SKILL: описывать видимую часть архитектурного объекта, а не его целостную форму; фиксировать конкретные видимые границы, обрезанные стороны, направление продолжения пространства за краем кадра и расположение фоновых слоёв относительно персонажа. Если проём частично виден, не предлагать модели полноценный симметричный портал. Применять только по подтверждённым данным SpatialDirector/превиза, не превращать асимметрию в универсальное требование для симметричных кадров.
+
+Статус: положительное наблюдение B02, не окончательно доказанный причинный механизм. Параметры и seed фактических запусков независимо не проверены. SKILL пока не изменён.
+
+Файлы для воспроизведения:
+Вставленный текст(20261206-111141).txt SHA256 3c6889eced18f28b531a5ffeba3b25cfbe5184224e135f1b983e26e259a55e67
+H3_Test_B02_AsymmetricBackground.txt SHA256 645f7eb8d5538106c3a07ac4bbb260c706c845ac579e4c9e266a988c2f85132f
+H3_B02_Verification.jpg — выборочное визуальное сравнение.
