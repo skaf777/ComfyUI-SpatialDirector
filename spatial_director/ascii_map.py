@@ -407,9 +407,26 @@ class _Grid:
                 unique.append(entry.code)
         return SHARED_CELL.join(unique) if len(unique) > 1 else unique[0]
 
-    def lines(self):
+    def row_tokens(self, row, run_length=False):
+        """One row of cell tokens; ``run_length`` folds consecutive empty cells into ``.n``."""
+        tokens = []
+        empty_run = 0
+        for col in range(self.cols):
+            token = self.token(row, col)
+            if run_length and token == EMPTY_CELL:
+                empty_run += 1
+                continue
+            if empty_run:
+                tokens.append(EMPTY_CELL if empty_run == 1 else f'{EMPTY_CELL}{empty_run}')
+                empty_run = 0
+            tokens.append(token)
+        if empty_run:
+            tokens.append(EMPTY_CELL if empty_run == 1 else f'{EMPTY_CELL}{empty_run}')
+        return tokens
+
+    def lines(self, run_length=False):
         width = max(2, len(str(max(self.rows - 1, 0))))
-        return [f'{row:0{width}d} ' + ' '.join(self.token(row, col) for col in range(self.cols))
+        return [f'{row:0{width}d} ' + ' '.join(self.row_tokens(row, run_length))
                 for row in range(self.rows)]
 
 
@@ -502,8 +519,12 @@ def _front_camera(analysis, symbols):
     return symbols.camera(first.get('shot_id'))
 
 
-def serialize_world_map(analysis, symbols, ids, cardinal=None):
-    """Start-of-take physical XZ layout: footprints for geometry, markers for people/cameras."""
+def serialize_world_map(analysis, symbols, ids, cardinal=None, compact=False):
+    """Start-of-take physical XZ layout: footprints for geometry, markers for people/cameras.
+
+    ``compact`` folds consecutive empty cells into ``.n`` and adds the legend for that
+    run notation. The grid size, the cells and the codes are unchanged.
+    """
     frames = analysis.get('frames') or []
     if frames:
         first = frames[0]
@@ -552,7 +573,9 @@ def serialize_world_map(analysis, symbols, ids, cardinal=None):
              f'ORIGIN_X={_num(grid.origin_x, 3)}', f'ORIGIN_Z={_num(grid.origin_z, 3)}',
              'RIGHT=+X', 'DOWN=+Z', f'EMPTY={EMPTY_CELL}', f'SHARED_CELL={SHARED_CELL}']
     lines.extend(_cardinal_lines(cardinal))
-    lines.extend(grid.lines())
+    if compact:
+        lines.append(f'DOTS=n means n consecutive {EMPTY_CELL} cells; every other token is one cell.')
+    lines.extend(grid.lines(run_length=compact))
     lines.append('CELL_CODES are quantized footprint overlaps; P and C are position markers only.')
     entries = ((symbol.id, by_key.get(symbol.id) or symbol.entity) for symbol in symbols.for_ids(ids))
     if any(not _has_geometry(entity) for _, entity in entries):
@@ -748,8 +771,13 @@ def _screen_bounds(state):
     return state.get('bounds')
 
 
-def serialize_screen_map(frame, states, symbols, aspect=16 / 9, aspect_text=None):
-    """Initial rendered frame of one shot, placed from the existing screen bounds."""
+def serialize_screen_map(frame, states, symbols, aspect=16 / 9, aspect_text=None, compact=False):
+    """Initial rendered frame of one shot, placed from the existing screen bounds.
+
+    ``compact`` folds consecutive empty cells into ``.n`` and lists the visibility codes
+    without repeating names that the ENTITY REGISTRY already states uniquely. The grid
+    resolution, the cells and the classification are unchanged.
+    """
     columns = SCREEN_COLUMNS
     rows = max(2, int(round(columns / float(aspect)))) if aspect else SCREEN_BASE_ROWS
     grid = _Grid(0.0, 0.0, 1.0, columns, rows)
@@ -771,7 +799,11 @@ def serialize_screen_map(frame, states, symbols, aspect=16 / 9, aspect_text=None
     grouped = {name: [] for _, name in _VISIBILITY_TITLES}
     for key, state in states.items():
         kind = _screen_kind(state)
-        grouped[_KIND_TITLES.get(kind, 'UNRESOLVED')].append(f'{symbols.code(key)}={symbols.label(key)}')
+        if compact:
+            # Identity is already unique in ENTITY REGISTRY; the code alone is unambiguous.
+            grouped[_KIND_TITLES.get(kind, 'UNRESOLVED')].append(symbols.code(key))
+        else:
+            grouped[_KIND_TITLES.get(kind, 'UNRESOLVED')].append(f'{symbols.code(key)}={symbols.label(key)}')
 
     shot_id = frame.get('shot_id') or ''
     lines = ['SCREEN MAP', f'SHOT={shot_id}', f'FRAME={frame.get("frame_index")}',
@@ -780,7 +812,9 @@ def serialize_screen_map(frame, states, symbols, aspect=16 / 9, aspect_text=None
     if aspect_text:
         lines.append(f'ASPECT={aspect_text}')
     lines.append('SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.')
-    lines.extend(grid.lines())
+    if compact:
+        lines.append(f'DOTS=n means n consecutive {EMPTY_CELL} cells; every other token is one cell.')
+    lines.extend(grid.lines(run_length=compact))
     for _, title in _VISIBILITY_TITLES:
         items = sorted(grouped[title])
         if items:

@@ -11,6 +11,7 @@ import math
 import re
 from collections import OrderedDict
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from .compiler import compiler_scene, rendered_edit
 from .orientation import BODY_PHRASES, _link, _orientation
@@ -2311,27 +2312,30 @@ def _serialize(prompt, analysis, storage, peripheral, full, peripheral_enabled, 
                                 report_object_occlusion, ids, raws, entities, names, ascii_spatial_map)
 
 
-def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
-                     report_object_occlusion, ids, raws, entities, names, ascii_spatial_map=False):
-    cardinal, axes = _world_axes(analysis)
-    character_keys = {key for key, entity in entities.items()
-                      if key in ids and entity.is_character}
-    speech_pictures = {}
-    for kind, raw, key in raws:
-        if kind != 'character' or key not in character_keys:
-            continue
-        value = _picture(raw)
-        found = re.search(r'(\d+)', value or '')
-        if found:
-            speech_pictures[key] = int(found.group(1))
-    relations = _relationships(analysis, ids, names, entities)
-    present_people = [entity for entity in analysis['entities']
-                      if entity.is_character and entity.present and entity.key in ids]
-    staging = _staging_facts(present_people, entities, cardinal)
-    symbols = None
-    if ascii_spatial_map:
-        from .ascii_map import build_symbol_registry
-        symbols = build_symbol_registry(analysis)
+@dataclass(frozen=True)
+class SpatialContextBlocks:
+    """The five resolved spatial sections of V4, reusable outside the full prompt.
+
+    ``PROMPT`` joins these sections with the speech and appearance material. The
+    resolved cinematic scene reuses the same sections as its detailed reconstruction
+    layer, so both outputs come from one serialization and one spatial fact scope.
+    Empty sections mean the forming data was unavailable, never that geometry was
+    re-estimated elsewhere.
+    """
+
+    reference_bindings: tuple[str, ...]
+    world_layout: tuple[str, ...]
+    character_staging: tuple[str, ...]
+    symbolic_map: tuple[str, ...]
+    shot_compositions: tuple[str, ...]
+
+    def lines(self):
+        """Every detailed section in the order used by ``PROMPT``."""
+        return [*self.reference_bindings, *self.world_layout, *self.character_staging,
+                *self.symbolic_map, *self.shot_compositions]
+
+
+def _reference_bindings_lines(analysis, ids, raws, names):
     lines = ['[REFERENCE BINDINGS]']
     lines.append('AUTHORITY | WORLD LAYOUT is the resolved physical scene; CHARACTER STAGING is the resolved start-of-take '
                  'staging; SHOT COMPOSITIONS are the rendered edit and visibility. The author text supplies appearance, '
@@ -2364,15 +2368,13 @@ def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_ena
         lines.append('Characters without a declared picture binding: ' + ', '.join(missing) + '.')
     lines.append('Video 1: resolved camera, framing, blocking and shot continuity.')
     lines.append('[/REFERENCE BINDINGS]')
-    lines.extend(_world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
-                                relations=relations))
-    lines.extend(_character_staging(analysis, ids, raws, entities, names, cardinal,
-                                     relations=relations, staging=staging))
-    if ascii_spatial_map:
-        from .ascii_map import serialize as serialize_symbolic_map
-        lines.extend(serialize_symbolic_map(analysis, ids, entities, cardinal,
-                                            relations, staging, symbols=symbols))
-    lines.append('[SHOT COMPOSITIONS]')
+    return tuple(lines)
+
+
+def _shot_compositions_lines(analysis, storage, peripheral, ids, names, entities,
+                             report_object_occlusion, peripheral_enabled, ascii_spatial_map,
+                             symbols):
+    lines = ['[SHOT COMPOSITIONS]']
     edits = rendered_edit(analysis)
     lines.append(_edit_line(analysis, edits['shots']))
     if peripheral_enabled:
@@ -2398,10 +2400,94 @@ def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_ena
                                  ascii_spatial_map=ascii_spatial_map, symbols=symbols))
         lines.append('')
     lines.append('[/SHOT COMPOSITIONS]')
+    return tuple(lines)
+
+
+def _context_blocks_named(analysis, storage, peripheral, report_object_occlusion,
+                          peripheral_enabled, ids, raws, entities, names, ascii_spatial_map):
+    """Form the reusable V4 sections once inside the active fact and name scopes."""
+    cardinal, _axes = _world_axes(analysis)
+    relations = _relationships(analysis, ids, names, entities)
+    present_people = [entity for entity in analysis['entities']
+                      if entity.is_character and entity.present and entity.key in ids]
+    staging = _staging_facts(present_people, entities, cardinal)
+    symbols = None
+    if ascii_spatial_map:
+        from .ascii_map import build_symbol_registry, serialize as serialize_symbolic_map
+        symbols = build_symbol_registry(analysis)
+    symbolic = ()
+    if ascii_spatial_map:
+        symbolic = tuple(serialize_symbolic_map(analysis, ids, entities, cardinal,
+                                                relations, staging, symbols=symbols))
+    return SpatialContextBlocks(
+        reference_bindings=_reference_bindings_lines(analysis, ids, raws, names),
+        world_layout=tuple(_world_layout(analysis, ids, raws, entities, names,
+                                         report_object_occlusion, relations=relations)),
+        character_staging=tuple(_character_staging(analysis, ids, raws, entities, names,
+                                                   cardinal, relations=relations,
+                                                   staging=staging)),
+        symbolic_map=symbolic,
+        shot_compositions=_shot_compositions_lines(
+            analysis, storage, peripheral, ids, names, entities, report_object_occlusion,
+            peripheral_enabled, ascii_spatial_map, symbols))
+
+
+def _prompt_lines(blocks, prompt, names, raws, ids, entities):
+    """Join the shared sections with the speech and appearance material."""
+    character_keys = {key for key, entity in entities.items()
+                      if key in ids and entity.is_character}
+    speech_pictures = {}
+    for kind, raw, key in raws:
+        if kind != 'character' or key not in character_keys:
+            continue
+        found = re.search(r'(\d+)', _picture(raw) or '')
+        if found:
+            speech_pictures[key] = int(found.group(1))
+    lines = blocks.lines()
     lines.extend(render_speech_block(
         build_speech_block(prompt, names, speech_pictures, character_keys)))
     lines.extend(['[APPEARANCE AND PERFORMANCE]',
                   'The author text below is preserved verbatim. Generated geometry that duplicates the resolved layout '
                   'is omitted. Authored shot headings, actions and dialogue do not override the rendered edit or resolved placement.',
                   _performance_source(prompt), '[/APPEARANCE AND PERFORMANCE]'])
+    return lines
+
+
+def _serialize_named(prompt, analysis, storage, peripheral, full, peripheral_enabled,
+                     report_object_occlusion, ids, raws, entities, names, ascii_spatial_map=False):
+    blocks = _context_blocks_named(analysis, storage, peripheral, report_object_occlusion,
+                                   peripheral_enabled, ids, raws, entities, names,
+                                   ascii_spatial_map)
+    lines = _prompt_lines(blocks, prompt, names, raws, ids, entities)
     return '\n'.join(lines).rstrip() + '\n'
+
+
+def spatial_context_blocks(analysis, storage, peripheral, full=True, peripheral_enabled=True,
+                           report_object_occlusion=False, ascii_spatial_map=True):
+    """Build the five detailed sections without formatting the complete prompt.
+
+    This is the same formation ``serialize`` uses; it is not a second spatial engine.
+    Every measurement stays inside one shared ``SpatialFactStore`` scope.
+    """
+    from .unified_spatial_facts import facts_scope
+    with facts_scope(storage['facts']):
+        ids, raws, entities, names = _registry(analysis, full, peripheral)
+        with names_scope(names):
+            return _context_blocks_named(analysis, storage, peripheral,
+                                         report_object_occlusion, peripheral_enabled,
+                                         ids, raws, entities, names, ascii_spatial_map)
+
+
+def serialize_with_blocks(prompt, analysis, storage, peripheral, full=True,
+                          peripheral_enabled=True, report_object_occlusion=False,
+                          ascii_spatial_map=False):
+    """Serialize ``PROMPT`` and return the sections it was assembled from."""
+    from .unified_spatial_facts import facts_scope
+    with facts_scope(storage['facts']):
+        ids, raws, entities, names = _registry(analysis, full, peripheral)
+        with names_scope(names):
+            blocks = _context_blocks_named(analysis, storage, peripheral,
+                                           report_object_occlusion, peripheral_enabled,
+                                           ids, raws, entities, names, ascii_spatial_map)
+            lines = _prompt_lines(blocks, prompt, names, raws, ids, entities)
+            return '\n'.join(lines).rstrip() + '\n', blocks

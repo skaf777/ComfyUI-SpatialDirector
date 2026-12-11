@@ -27,6 +27,10 @@ class ResolvedScene:
     text: str
     sources: tuple
     diagnostics: tuple
+    context_status: str = 'INCOMPLETE'
+
+
+RCS_VERSION = '2.1'
 
 
 @dataclass(frozen=True)
@@ -327,11 +331,11 @@ def _environment_identity(scene, pictures, take_name, number):
     return f'{label} | <Subject {number}> | ' + '; '.join(parts) + '.'
 
 
-def _task_line(video, has_speech, has_performance):
-    reference = f'<Video {video["number"]}>' if video.get('number') else 'the structure reference'
-    task = 'Task: Ref2VA reference generation' + (' + audio reference' if has_speech else '')
+def _task_line(video, has_audio_reference, has_performance):
+    reference = f'<Video {video["number"]}>' if video.get('number') else 'the resolved scene card'
+    task = 'Task: Ref2VA reference generation' + (' + audio reference' if has_audio_reference else '')
     parts = [task + '.',
-             f'Pictures define appearance; {reference} defines actual spatial and cinematic structure.',
+             f'Pictures define appearance; {reference} specifies the spatial and cinematic structure.',
              'All positions, shot boundaries and body orientations below are resolved for this take.']
     if has_performance:
         parts.append('Performance is authored, not a reconstruction of mannequin facial expressions.')
@@ -939,8 +943,129 @@ def _raster_changes(view, states, labels, fps, character_ids=None):
     return changes
 
 
-def serialize(registry, *, original_take='', reference_metadata='', storyboard_text='', analysis=None, compact=None):
-    """Return text with internal fact trace and separately available diagnostics."""
+def _vector_text(values):
+    return ', '.join(f'{float(value):.3f}' for value in values)
+
+
+def _camera_keyframe_lines(analysis, shots, fps):
+    """Resolved camera keyframes from the existing rendered edit, not the author text."""
+    if not analysis:
+        return ()
+    from .compiler import rendered_edit
+    edit = rendered_edit(analysis)
+    records = {item['shot_id']: item for item in edit.get('shots', ())}
+    lines = ['[CAMERA KEYFRAMES]',
+             'Camera states after Smart Camera correction. A static shot states one pose for '
+             'the whole interval; a moving shot states its resolved keyframes and times. '
+             'Interpolation between keyframes is the rendered edit, never a new estimate. '
+             'A keyframe time is the resolved trajectory control time and may lie just outside '
+             'the rendered shot interval at a cut.']
+    for index, shot in enumerate(shots):
+        start, end = _range(shot, fps)
+        record = records.get(shot.shot_id) or {}
+        keys = [key for key in (record.get('keyframes') or ())
+                if key.get('position_m') is not None and key.get('look_at_m') is not None]
+        header = f'SHOT {index + 1:02d} | {_time(start)}–{_time(end)} s | '
+        if record.get('status') != 'rendered':
+            lines.append(header + 'not rendered; no resolved camera state.')
+            continue
+        if not keys:
+            lines.append(header + 'no resolved camera keyframe is recorded.')
+            continue
+        first = keys[0]
+        static = all(tuple(key['position_m']) == tuple(first['position_m'])
+                     and tuple(key['look_at_m']) == tuple(first['look_at_m'])
+                     and key.get('fov_y_deg') == first.get('fov_y_deg') for key in keys)
+        first_fov = (f'{float(first["fov_y_deg"]):g}°' if first.get('fov_y_deg') is not None
+                     else 'not recorded')
+        if static:
+            lines.append(header + 'static camera | position '
+                         + _vector_text(first['position_m']) + ' m | look-at '
+                         + _vector_text(first['look_at_m']) + ' m | vertical FOV ' + first_fov)
+            continue
+        lines.append(header + f'moving camera | {len(keys)} resolved keyframes')
+        for key in keys:
+            fov = (f'{float(key["fov_y_deg"]):g}°' if key.get('fov_y_deg') is not None
+                   else 'not recorded')
+            lines.append(f'  {_time(Decimal(key["time_s"]))} s | position '
+                         + _vector_text(key['position_m']) + ' m | look-at '
+                         + _vector_text(key['look_at_m']) + ' m | vertical FOV ' + fov)
+    projection = edit.get('projection') or {}
+    parts = []
+    if projection.get('fov_limit_deg') is not None:
+        parts.append(f'vertical FOV cap {float(projection["fov_limit_deg"]):g}°')
+    if projection.get('fov_tangent_scale') is not None:
+        parts.append(f'tangent scale {float(projection["fov_tangent_scale"]):g}')
+    if projection.get('barrel_distortion') is not None:
+        parts.append(f'barrel distortion {float(projection["barrel_distortion"]):g}')
+    if parts:
+        lines.append('PROJECTION | ' + '; '.join(parts)
+                     + '; applied by the renderer to every shot.')
+    lines.append('[/CAMERA KEYFRAMES]')
+    return tuple(lines)
+
+
+def _context_video_bindings(reference_bindings, video):
+    """State the verified video reference, never a hard-coded Video 1 claim."""
+    lines = []
+    for line in reference_bindings:
+        if line == 'Video 1: resolved camera, framing, blocking and shot continuity.':
+            if video.get('number'):
+                lines.append(f'<Video {video["number"]}>: resolved camera, framing, blocking and '
+                             'shot continuity from the assigned reference.')
+            else:
+                lines.append('Video reference: unassigned; no video reference number is supplied. '
+                             'Camera, framing, blocking and shot continuity below are resolved '
+                             'geometry, not a connection claim.')
+            continue
+        lines.append(line)
+    return tuple(lines)
+
+
+@dataclass
+class PreparedScene:
+    """Everything ``serialize`` resolves once, shared by every renderer.
+
+    The V4 blocks and the RCS v2.1 Context-IR read the same prepared values, so a fact
+    is resolved once and never re-derived from prose. ``diagnostics`` is mutable on
+    purpose: a renderer may add the limits it discovered while formatting.
+    """
+
+    registry: object
+    diagnostics: list
+    plan: object
+    realizer: object
+    moving_ids: frozenset
+    initial_station: object
+    entities: dict
+    characters: tuple
+    pictures: tuple
+    numbers: dict
+    support_ids: tuple
+    support_id: str | None
+    support_entity: object
+    support_box: object
+    support_label: str
+    support_axis: str | None
+    scene: str
+    environment: str
+    events: tuple
+    addressee: int | None
+    gestures: tuple
+    sound: tuple
+    directions: tuple
+    speech_addressees: dict
+    appearances: dict
+    video: dict
+    audio: dict
+    fps: object
+    title: str
+    storyboard_text: str
+    original_take: str
+
+
+def _prepare(registry, *, original_take='', reference_metadata='', storyboard_text=''):
+    """Resolve the shared scene card inputs once, before any section is written."""
     metadata, diagnostics = _metadata(reference_metadata)
     storyboard_text = storyboard_text or registry.author_text or ''
     speech, speech_complete, speech_unresolved = _rcs_speech(registry, storyboard_text)
@@ -962,17 +1087,18 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
                        if not item.startswith('structured speech block is incomplete:'))
     realizer = Realizer(plan)
     realizer._occluder_names = lambda ids: [realizer.name(item) for item in ids if item in realizer.entities] or ['foreground geometry']
-    moving_ids = {f.subject_id for f in registry.facts if f.predicate == Predicate.CHARACTER_MOVE}
+    moving_ids = frozenset(f.subject_id for f in registry.facts if f.predicate == Predicate.CHARACTER_MOVE)
     initial_station = realizer._station_phrase
     realizer._station_phrase = lambda identity: None if identity in moving_ids else initial_station(identity)
     entities = registry.entity_map()
-    characters = sorted(registry.characters(), key=lambda e: (e.picture is None, e.picture or 0, e.source_id))
+    characters = tuple(sorted(registry.characters(),
+                              key=lambda e: (e.picture is None, e.picture or 0, e.source_id)))
     pictures = [e.picture for e in characters if e.picture is not None]
     if len(pictures) != len(set(pictures)):
         diagnostics.append('A Picture is assigned to multiple characters; verify the reference bindings.')
     numbers = {e.source_id: i + 1 for i, e in enumerate(characters)}
     realizer.subject_numbers = lambda: numbers
-    support_ids = list(realizer._primary_support_ids())
+    support_ids = tuple(realizer._primary_support_ids())
     support_id = (max(support_ids, key=lambda key: (
         sum(1 for fact in registry.facts
             if fact.predicate == Predicate.RELATIVE_POSITION
@@ -1045,9 +1171,44 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
     if fps <= 0:
         diagnostics.append('FPS is missing or invalid; authored shot times are retained.')
     title = _take_name(scene, metadata)
-    lines = ['RESOLVED CINEMATIC SCENE v1.0a',
+    return PreparedScene(
+        registry=registry, diagnostics=diagnostics, plan=plan, realizer=realizer,
+        moving_ids=moving_ids, initial_station=initial_station, entities=entities,
+        characters=characters, pictures=tuple(pictures), numbers=numbers,
+        support_ids=support_ids, support_id=support_id, support_entity=support_entity,
+        support_box=support_box, support_label=support_label, support_axis=support_axis,
+        scene=scene, environment=environment, events=tuple(events), addressee=addressee,
+        gestures=tuple(gestures), sound=tuple(sound), directions=tuple(directions),
+        speech_addressees=speech_addressees, appearances=appearances, video=video,
+        audio=audio, fps=fps, title=title, storyboard_text=storyboard_text,
+        original_take=original_take or '')
+
+
+def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
+    """The v2.0 readable card plus the full V4 reconstruction layer.
+
+    Kept as the regression reference the v2.1 compact export is measured against; the
+    node no longer serves it. Its text is byte-identical to the published v2.0 output.
+    """
+    registry = prep.registry
+    diagnostics = prep.diagnostics
+    realizer = prep.realizer
+    entities = prep.entities
+    characters = prep.characters
+    numbers = prep.numbers
+    moving_ids = prep.moving_ids
+    initial_station = prep.initial_station
+    support_id, support_box, support_label = prep.support_id, prep.support_box, prep.support_label
+    support_axis = prep.support_axis
+    scene, environment = prep.scene, prep.environment
+    events, addressee, gestures, sound = prep.events, prep.addressee, prep.gestures, prep.sound
+    directions = prep.directions
+    speech_addressees, appearances = prep.speech_addressees, prep.appearances
+    video, audio, fps, title = prep.video, prep.audio, prep.fps, prep.title
+    pictures = list(prep.pictures)
+    lines = ['RESOLVED CINEMATIC SCENE v2.0',
              f'Take: {title} / {_time(registry.duration_s)} s / {registry.aspect} / {_fps_text(fps)} fps',
-             _task_line(video, bool(registry.speech), bool(original_take)),
+             _task_line(video, bool(registry.speech), bool(prep.original_take)),
              '', '[IDENTITY]']
     trace = []
     for entity in characters:
@@ -1057,6 +1218,9 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
         proxy = ref.typed_value().proxy_color if ref else None
         if proxy and video.get('number'):
             description = f'{proxy} mannequin in <Video {video["number"]}>. {description}'
+        elif proxy:
+            description = (f'{proxy} proxy in the structural preview (identity only; '
+                           'no video reference assigned). ' + description)
         elif description and not description.rstrip().endswith('.'):
             description += '.'
         lines.append(f'{entity.label} | {picture} | <Subject {numbers[entity.source_id]}> | {description}')
@@ -1066,7 +1230,7 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
     environment_pictures = sorted({int(item) for item in re.findall(r'<Picture\s+(\d+)>', scene)} - set(pictures))
     if environment_pictures:
         lines.append(_environment_identity(scene, environment_pictures, title, len(characters) + 1))
-        trace.append(('identity:environment', ('original_take:SCENE LOCK' if original_take else 'storyboard:SCENE LOCK',)))
+        trace.append(('identity:environment', ('original_take:SCENE LOCK',)))
     if video.get('number'):
         role = video.get('role') if isinstance(video.get('role'), str) and video['role'].strip() else (
             'Structure reference only: retain the actual camera, cuts, body orientation, blocking, '
@@ -1101,7 +1265,7 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
         environment_line += (' The appearance references are not additional camera viewpoints to insert '
                              'into the edit.')
     lines.append('ENVIRONMENT: ' + environment_line)
-    trace.append(('ENVIRONMENT', ('original_take:SCENE LOCK' if original_take else 'render_prompt:SCENE LOCK',)))
+    trace.append(('ENVIRONMENT', ('original_take:SCENE LOCK',)))
     realizer._world()
     world_fragments = list(realizer.fragments)
     anchor_title, _ = _anchor_title(realizer, support_id)
@@ -1564,7 +1728,7 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
             context.append('Audible from the first frame; no duplicate utterance.')
         if registry.speech_complete and len(registry.speech) == 1:
             context.append('No other spoken line.')
-        articulation = _articulation_sentence(original_take, actor.label)
+        articulation = _articulation_sentence(prep.original_take, actor.label)
         if articulation:
             context.append(articulation)
         if audio.get('number') and audio.get('speaker_id') == actor.source_id:
@@ -1574,7 +1738,81 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
                            'newly generated speech. No source audio signal is copied.')
         if context:
             lines.append(' '.join(context))
-    if original_take and not re.search(r'\b(?:music|score)\b', original_take, re.I):
+    if prep.original_take and not re.search(r'\b(?:music|score)\b', prep.original_take, re.I):
         lines.append('Non-diegetic music: none authored.')
     lines.append('[/AUDIO]')
-    return ResolvedScene('\n'.join(lines) + '\n', tuple(trace), tuple(diagnostics))
+    lines += ['', '[SPATIAL CONTEXT]']
+    if spatial_context is not None:
+        lines.append('CONTEXT STATUS: COMPLETE')
+        sections = [('reference bindings', spatial_context.reference_bindings),
+                    ('world layout', spatial_context.world_layout),
+                    ('character staging', spatial_context.character_staging),
+                    ('symbolic map', spatial_context.symbolic_map),
+                    ('shot compositions', spatial_context.shot_compositions)]
+        supplied = [name for name, section in sections if section]
+        missing = [name for name, section in sections if not section]
+        if supplied:
+            lines.append('Sections supplied from the shared serialization: '
+                         + ', '.join(supplied) + '.')
+        if missing:
+            lines.append('Sections unavailable from the current inputs: '
+                         + ', '.join(missing) + '.')
+        if not analysis:
+            lines.append('Camera keyframes are unavailable: rendered frame data was not supplied.')
+        lines.append('This layer is the shared V4 spatial serialization: the same resolved sections '
+                     'that form PROMPT, formed once in one shared fact scope. Geometry is stated '
+                     'once here; the readable sections above summarize it and never override it. '
+                     'Sampled visibility, approximate bounds, unresolved geometry and peripheral '
+                     'states keep their stated evidence limits. COMPLETE means every calculated '
+                     'category that the current inputs provide is present; it does not assert '
+                     'that a generated video is artistically correct.')
+        lines.extend(_context_video_bindings(spatial_context.reference_bindings, video))
+        lines.extend(spatial_context.world_layout)
+        lines.extend(spatial_context.character_staging)
+        if spatial_context.symbolic_map:
+            lines.extend(spatial_context.symbolic_map)
+        else:
+            lines += ['[SPATIAL SYMBOLIC MAP v1.0]',
+                      'Not formed for this export: the symbolic map was not requested.',
+                      '[/SPATIAL SYMBOLIC MAP]']
+        lines.extend(spatial_context.shot_compositions)
+        lines.extend(_camera_keyframe_lines(analysis, shots, fps))
+    else:
+        lines.append('CONTEXT STATUS: INCOMPLETE')
+        lines.append('No detailed spatial context was supplied with this export. The readable '
+                     'scene card above covers the structured fact registry only; the rendered '
+                     'frame states, screen maps and full world inventory are unavailable here. '
+                     'This is not a full RCS v2.0 spatial export and must not be treated as one.')
+        lines.append('Sections unavailable: reference bindings, world layout, character staging, '
+                     'symbolic map, shot compositions and camera keyframes.')
+        diagnostics.append('Detailed spatial context is unavailable; CONTEXT STATUS: INCOMPLETE.')
+    lines.append('[/SPATIAL CONTEXT]')
+    status = 'COMPLETE' if spatial_context is not None else 'INCOMPLETE'
+    return ResolvedScene('\n'.join(lines) + '\n', tuple(trace), tuple(diagnostics),
+                         context_status=status)
+
+
+def serialize(registry, *, original_take='', reference_metadata='', storyboard_text='',
+              analysis=None, compact=None, spatial_context=None, version=None,
+              peripheral=None, report_object_occlusion=False, peripheral_enabled=True):
+    """Return the resolved scene card for this take.
+
+    ``version='2.1'`` (the default) returns the compact Context-IR export; ``'2.0'``
+    returns the previous readable card plus the full V4 reconstruction layer, which is
+    kept only as the regression reference. ``spatial_context`` is an internal Python
+    value produced by ``spatial_facts.spatial_context_blocks``; it is not a node input.
+    Without it the export is marked ``CONTEXT STATUS: INCOMPLETE`` and is never cached
+    as a complete one.
+    """
+    version = version or RCS_VERSION
+    prep = _prepare(registry, original_take=original_take,
+                    reference_metadata=reference_metadata,
+                    storyboard_text=storyboard_text)
+    if version == '2.0':
+        return _serialize_v20(prep, analysis=analysis, compact=compact,
+                              spatial_context=spatial_context)
+    from . import rcs_context_ir
+    return rcs_context_ir.render(prep, analysis=analysis, compact=compact,
+                                 spatial_context=spatial_context, peripheral=peripheral,
+                                 report_object_occlusion=report_object_occlusion,
+                                 peripheral_enabled=peripheral_enabled)

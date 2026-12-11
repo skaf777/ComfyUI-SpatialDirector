@@ -1,0 +1,14 @@
+Python: D:\ComfyUI-torch2.9-cu130-cp313-v1.2\python_embeded\python.exe
+Repository: D:\ComfyUI-torch2.9-cu130-cp313-v1.2\ComfyUI\custom_nodes\ComfyUI-SpatialDirector
+resolved_cinematic_scene.py f8010e717c70b68da9d80e2c53d08e95ef65923bdb8fb0b502e184fb15c60a55
+rcs_shot_projection.py 3abc2973969faa89b3dc5abcde1d401ec7c92348fc96317884823d4bd4c14acb
+rcs_projection_bridge.py 73f24a6fd1316f7336d41d20c8ae580d70fbb17d72de3ef5bd5ce3bec4103496
+previs_cache.py 729abd62f89df0d032c2c0192535c720fd992d0cd0bdebbd3c39ae1eaaeb302e
+D:\ComfyUI-torch2.9-cu130-cp313-v1.2\python_embeded\Lib\site-packages\torch\cuda\__init__.py:63: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+Serializer: D:\ComfyUI-torch2.9-cu130-cp313-v1.2\ComfyUI\custom_nodes\ComfyUI-SpatialDirector\spatial_director\resolved_cinematic_scene.py
+Registry: 721 facts, 3 shots
+Output length: 24041
+First line: RESOLVED CINEMATIC SCENE v1.0c
+Diagnostics: ('Video reference assignment is not supplied.', 'Audio reference assignment is not supplied.')
+REGISTRY_ONLY_PASS: live analysis/compact and UI/cache paths remain untested.

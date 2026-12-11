@@ -14,6 +14,7 @@ from comfy_api.latest import ComfyExtension, io, ui
 from .camera import read_camera
 from .compiler import prepare_compiler_input, finish_compiler_input, compact_peripheral_data
 from .spatial_facts import serialize as semantic_compiler_input
+from .spatial_facts import serialize_with_blocks, spatial_context_blocks
 from .composition import diagnostics
 from .debug_log import begin_render
 from .debug_map import debug_json, read_debug_data
@@ -207,8 +208,13 @@ class SpatialDirectorRender(io.ComfyNode):
         performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
         cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map)
-        if original_take or reference_metadata:
-            cache_key = hashlib.sha256(json.dumps([cache_key, original_take, reference_metadata], ensure_ascii=False).encode('utf-8')).hexdigest()
+        try:
+            from .resolved_cinematic_scene import RCS_VERSION
+        except Exception:
+            RCS_VERSION = 'unavailable'
+        cache_key = hashlib.sha256(json.dumps(
+            [cache_key, original_take, reference_metadata, RCS_VERSION],
+            ensure_ascii=False).encode('utf-8')).hexdigest()
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
@@ -262,16 +268,38 @@ class SpatialDirectorRender(io.ComfyNode):
                                                   strict_visibility=True, cache_peripheral_data=True, collect_compact=True)
             PREVIS_DESCRIPTION.put(description_key, prepared)
         text = prepared["spatial"]
+        spatial_blocks = None
         with prepared['lock']:
             with performance.measure('Peripheral context'):
                 peripheral = compact_peripheral_data(prepared, analysis, peripheral_vision,
                                                      peripheral_horizontal, peripheral_vertical,
                                                      peripheral_left, peripheral_right)
             with performance.measure('Prompt serialization'):
-                compact = semantic_compiler_input(base['prompt'], analysis, prepared['compact'], peripheral,
-                                                 full_spatial_context, peripheral_vision,
-                                                 report_object_occlusion=report_object_occlusion,
-                                                 ascii_spatial_map=ascii_spatial_map)
+                if full_spatial_context and ascii_spatial_map:
+                    # PROMPT already requests exactly the RCS v2.0 configuration:
+                    # form the shared sections once and reuse them in both outputs.
+                    compact, spatial_blocks = serialize_with_blocks(
+                        base['prompt'], analysis, prepared['compact'], peripheral,
+                        True, peripheral_vision,
+                        report_object_occlusion=report_object_occlusion,
+                        ascii_spatial_map=True)
+                else:
+                    compact = semantic_compiler_input(
+                        base['prompt'], analysis, prepared['compact'], peripheral,
+                        full_spatial_context, peripheral_vision,
+                        report_object_occlusion=report_object_occlusion,
+                        ascii_spatial_map=ascii_spatial_map)
+                    # The reconstruction layer is always the complete shared
+                    # serialization, independent of the PROMPT switches.
+                    try:
+                        spatial_blocks = spatial_context_blocks(
+                            analysis, prepared['compact'], peripheral, True, peripheral_vision,
+                            report_object_occlusion=report_object_occlusion,
+                            ascii_spatial_map=True)
+                    except Exception as exc:
+                        spatial_blocks = None
+                        warnings.warn('SpatialDirector: detailed spatial context unavailable: '
+                                      f'{type(exc).__name__}: {exc}', RuntimeWarning)
             full = finish_compiler_input(prepared, analysis, peripheral_vision,
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)
@@ -297,6 +325,7 @@ class SpatialDirectorRender(io.ComfyNode):
             registry = None
         resolved_cinematic_scene = ''
         rcs_failed = False
+        rcs_complete = False
         if registry is None:
             try:
                 registry = build_registry(analysis, prepared['compact'], peripheral,
@@ -308,23 +337,28 @@ class SpatialDirectorRender(io.ComfyNode):
             try:
                 from .resolved_cinematic_scene import serialize as resolved_scene
                 rcs = resolved_scene(registry, original_take=original_take, reference_metadata=reference_metadata,
-                                     storyboard_text=base['prompt'], analysis=analysis, compact=prepared['compact'])
+                                     storyboard_text=base['prompt'], analysis=analysis,
+                                     compact=prepared['compact'],
+                                     spatial_context=spatial_blocks, peripheral=peripheral,
+                                     report_object_occlusion=report_object_occlusion,
+                                     peripheral_enabled=peripheral_vision)
                 resolved_cinematic_scene = rcs.text
+                rcs_complete = rcs.context_status == 'COMPLETE'
                 if rcs.diagnostics:
                     warnings.warn('SpatialDirector RCS: ' + ' '.join(rcs.diagnostics), RuntimeWarning)
             except Exception as exc:
                 first_error = f'{type(exc).__name__}: {exc}'
                 try:
-                    # The registry alone still yields a complete scene card.  Only
-                    # frame-derived CHANGES need the analysis/compact state, so a
-                    # state-shape problem must not empty the whole export.
+                    # The registry alone still yields the readable scene card, but it cannot
+                    # carry the rendered frame states or screen maps. The result is marked
+                    # CONTEXT STATUS: INCOMPLETE and is never cached as a complete export.
                     rcs = resolved_scene(registry, original_take=original_take,
                                          reference_metadata=reference_metadata,
                                          storyboard_text=base['prompt'])
                     resolved_cinematic_scene = rcs.text
                     warnings.warn('SpatialDirector RCS full-state export failed ('
-                                  + first_error + '); exported the registry-only scene instead.',
-                                  RuntimeWarning)
+                                  + first_error + '); exported the registry-only scene with '
+                                  'CONTEXT STATUS: INCOMPLETE instead.', RuntimeWarning)
                 except Exception as fallback:
                     rcs_failed = True
                     warnings.warn(f'SpatialDirector RCS unavailable: {first_error}; '
@@ -340,7 +374,7 @@ class SpatialDirectorRender(io.ComfyNode):
                                spatial_facts_json,
                                resolved_cinematic_scene,
                                ui=ui.PreviewText(base["report"]))
-        if not rcs_failed:
+        if not rcs_failed and rcs_complete:
             PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
         return output

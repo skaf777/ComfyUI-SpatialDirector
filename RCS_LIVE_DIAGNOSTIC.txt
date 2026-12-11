@@ -1,0 +1,8 @@
+Render entered: D:\ComfyUI-torch2.9-cu130-cp313-v1.2/ComfyUI/custom_nodes/ComfyUI-SpatialDirector\spatial_director\nodes.py
+Registry built: 26 facts, 1 shots
+Serializer: D:\ComfyUI-torch2.9-cu130-cp313-v1.2/ComfyUI/custom_nodes/ComfyUI-SpatialDirector\spatial_director\resolved_cinematic_scene.py
+Full-state call: original_take=0, storyboard=126
+Full-state result: 3008 characters
+RCS before NodeOutput: 3008 characters
+RCS saved locally: D:\ComfyUI-torch2.9-cu130-cp313-v1.2\ComfyUI\custom_nodes\ComfyUI-SpatialDirector\RCS_LIVE_OUTPUT.txt
+NodeOutput slot 8: 3008

@@ -14,29 +14,53 @@ class AuthorError(ValueError):
     """The author block does not provide the appearance needed by the edit."""
 
 
-def _lines(source):
-    return [line.strip() for line in source.replace('\r\n', '\n').replace('\r', '\n').splitlines()
-            if line.strip()]
-
-
 def _description(body):
     match = re.match(r'[^.]+\.\s*(.+)', body)
     return match.group(1).strip() if match else body.strip()
 
 
+# A definition is marked by the colon after the reference. A plain mention of
+# ``<Picture N>`` inside prose is not a definition and must not start a block.
+_PICTURE_DEFINITION = re.compile(r'<Picture\s+(\d+)>\s*:', re.I)
+
+
+def _appearance_block(source):
+    """The authored appearance definitions, without generated or staging sections."""
+    text = (source or '').replace('\r\n', '\n').replace('\r', '\n')
+    lock = re.search(r'(?ms)^\[SCENE LOCK\]\s*$\n?(.*?)(?=^\[[A-Z][^\]]*\]\s*$|\Z)', text)
+    body = lock.group(1) if lock else text
+    body = body.split('WORLD SPATIAL RELATIONS', 1)[0]
+    body = re.split(r'(?m)^Initial staging:', body, 1)[0]
+    return body
+
+
 def likeness(registry: FactRegistry) -> dict[str, dict]:
-    by_picture = {entity.picture: entity for entity in registry.characters()
-                  if entity.picture is not None}
+    """Every Picture definition, keyed by its canonical entity, not by line."""
+    by_picture = {}
+    for entity in registry.characters():
+        if entity.picture is not None:
+            by_picture.setdefault(int(entity.picture), []).append(entity)
+    body = _appearance_block(registry.author_text)
+    headers = list(_PICTURE_DEFINITION.finditer(body))
     result = {}
-    for line in _lines(registry.author_text):
-        match = re.fullmatch(r'<Picture (\d+)>:\s*(.+)', line)
-        if not match:
+    for index, header in enumerate(headers):
+        end = headers[index + 1].start() if index + 1 < len(headers) else len(body)
+        content = re.sub(r'\s+', ' ', body[header.end():end]).strip()
+        if not content:
             continue
-        entity = by_picture.get(int(match.group(1)))
-        if entity is None:
+        entities = by_picture.get(int(header.group(1))) or []
+        if len(entities) != 1:
             continue
-        result[entity.source_id] = {'description': _description(match.group(2)),
-                                    'source_quote': line}
+        entity = entities[0]
+        entry = {'description': _description(content),
+                 'source_quote': body[header.start():end].strip()}
+        if entity.source_id in result:
+            # Keep the first definition and expose the conflict instead of
+            # silently letting the later block replace the earlier one.
+            result[entity.source_id].setdefault('conflicting_definitions', []).append(
+                entry['source_quote'])
+            continue
+        result[entity.source_id] = entry
     return result
 
 

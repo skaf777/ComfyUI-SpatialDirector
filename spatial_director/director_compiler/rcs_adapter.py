@@ -43,6 +43,101 @@ _MUSIC = re.compile(r'^Non-diegetic music:\s*(?P<text>.*)$')
 _PROXY = re.compile(r'^[A-Za-z][A-Za-z -]{0,24}?\b(?:mannequin in <Video\s+\d+>'
                     r'|proxy in the structural preview[^.]*)\.\s*', re.I)
 _TOLERANCE = Decimal('0.0006')
+_RECORD = re.compile(r'^(?:[A-Z][A-Z _/&-]{0,32}:\s*)?R(?P<number>\d{3})'
+                     r'(?P<lock>\s+LOCK)?\s*\|\s*(?P<body>.*)$')
+_HEADER_FIELD = re.compile(r'^(?P<key>[A-Z][A-Z0-9_]*(?: [A-Z][A-Z0-9_]*)*)[=:]\s*(?P<value>.*)$')
+
+
+def _version_tuple(version: str) -> tuple[int, ...]:
+    found = re.findall(r'\d+', version or '')
+    return tuple(int(item) for item in found[:2]) or (0,)
+
+
+_RECORD_SUFFIX = re.compile(r'\|\s*R(?P<number>\d{3})(?P<lock>\s+LOCK)?\s*$')
+
+
+def _registry_codes(text):
+    """code → name from the ENTITY REGISTRY rows, used to address suffix records."""
+    codes = {}
+    for line in text.lstrip('\ufeff').splitlines():
+        parts = [part.strip() for part in line.split('|')]
+        if len(parts) >= 3 and re.fullmatch(r'[WDAVOLPC][0-9A-Z]{1,2}', parts[0]):
+            codes[parts[2]] = parts[0]
+    return codes
+
+
+def parse_context_records(text: str, shot_ids=()) -> tuple[RcsContextRecord, ...]:
+    """Read the v2.1 ``Rnnn [LOCK] | ...`` records in document order.
+
+    A record keeps the identifiers it was written with: the enclosing section name, the
+    entity codes or source ids its body starts with, and the ``F=`` fact list when the
+    body carries one. Cast lines carry their record id at the end so the readable
+    ``Label | <Subject n> | Picture n`` prefix stays in place; both placements are read.
+    Records are an index over already resolved data, so nothing here reconstructs
+    geometry.
+    """
+    if not isinstance(text, str):
+        return ()
+    by_name = _registry_codes(text)
+    records = []
+    section = ''
+    shot_id = None
+    shot_index = 0
+    for line in text.lstrip('\ufeff').splitlines():
+        stripped = line.strip()
+        marker = _SECTION.match(stripped)
+        if marker:
+            section, shot_id = marker.group('name').strip(), None
+            continue
+        if _CLOSE.match(stripped):
+            section, shot_id = '', None
+            continue
+        header = _SHOT.match(stripped)
+        if header:
+            shot_id = shot_ids[shot_index] if shot_index < len(shot_ids) else None
+            shot_index += 1
+            continue
+        match = _RECORD.match(stripped)
+        suffix = None if match else _RECORD_SUFFIX.search(stripped)
+        if not match and not suffix:
+            continue
+        number = match.group('number') if match else suffix.group('number')
+        lock = match.group('lock') if match else suffix.group('lock')
+        body = match.group('body') if match else stripped
+        entity_ids = []
+        for token in (part.strip() for part in body.split('|')):
+            if re.fullmatch(r'[WDAVOLPC][0-9A-Z]{1,2}', token):
+                entity_ids.append(token)
+            else:
+                break
+        if not entity_ids:
+            first = body.split('|', 1)[0].strip()
+            if first in by_name:
+                entity_ids.append(by_name[first])
+        fact_ids = []
+        found = re.search(r'(?:\||^)\s*F=(?P<ids>[0-9A-Za-z_,]+)', body)
+        if found:
+            fact_ids = [item for item in found.group('ids').split(',') if item]
+        records.append(RcsContextRecord(
+            record_id='R' + number, section=section, entity_ids=tuple(entity_ids),
+            shot_id=shot_id, fact_ids=tuple(fact_ids), protected=bool(lock),
+            text=body))
+    return tuple(records)
+
+
+def context_header(text: str) -> tuple[tuple[str, str], ...]:
+    """The ``KEY=value`` declarations of an RCS v2.1 ``[CONTEXT HEADER]`` block."""
+    if not isinstance(text, str):
+        return ()
+    lines = text.lstrip('\ufeff').splitlines()
+    body = _region(lines, _sections(lines), 'CONTEXT HEADER')
+    found = []
+    for line in body:
+        match = _HEADER_FIELD.match(line.strip())
+        if match:
+            found.append((match.group('key'), match.group('value').strip()))
+    return tuple(found)
+
 
 
 class RcsError(DirectorError):
@@ -69,6 +164,19 @@ class RcsCastEntry:
     label: str
     subject_number: int
     picture_number: int | None
+    text: str
+
+
+@dataclass(frozen=True)
+class RcsContextRecord:
+    """One addressable record of an RCS v2.1 compact Context-IR card."""
+
+    record_id: str
+    section: str
+    entity_ids: tuple[str, ...]
+    shot_id: str | None
+    fact_ids: tuple[str, ...]
+    protected: bool
     text: str
 
 
@@ -120,6 +228,8 @@ class ResolvedSceneCard:
     soundscape: str
     music: str
     video_number: int | None
+    context_header: tuple[tuple[str, str], ...] = ()
+    records: tuple[RcsContextRecord, ...] = ()
 
 
 def _sections(lines: list[str]):
@@ -131,6 +241,11 @@ def _sections(lines: list[str]):
         elif _CLOSE.match(line.strip()):
             found.append(('/' + _CLOSE.match(line.strip()).group('name').strip(), index))
     return found
+
+
+def _section_body(lines, sections, name):
+    """One section as a single line, without its blank lines."""
+    return ' '.join(line.strip() for line in _region(lines, sections, name) if line.strip())
 
 
 def _region(lines, sections, name):
@@ -540,6 +655,14 @@ def parse_rcs(text: str, registry) -> ResolvedSceneCard:
     identities, environment = _parse_identity(identity_lines)
     environment_text, architecture, anchors, staging = _parse_world(
         _region(lines, sections, 'WORLD'))
+    if _version_tuple(scene.group(1)) >= (2, 1) and not (environment_text or architecture
+                                                         or staging):
+        # v2.1 keeps no readable [WORLD] card. The canonical records are the world
+        # statement, so the compiler reads them instead of a second narrative copy.
+        architecture = _section_body(lines, sections, 'WORLD LAYOUT')
+        staging = _section_body(lines, sections, 'CHARACTER STAGING')
+        if environment is not None:
+            environment_text = environment.description
     shots = tuple(sorted(registry.shots, key=lambda shot: shot.index))
     parsed_shots = _parse_shots(_region(lines, sections, 'SHOTS'),
                                 tuple(shot.shot_id for shot in shots))
@@ -562,7 +685,10 @@ def parse_rcs(text: str, registry) -> ResolvedSceneCard:
         speech=speech,
         soundscape=soundscape,
         music=music,
-        video_number=int(video.group(1)) if video else None)
+        video_number=int(video.group(1)) if video else None,
+        context_header=context_header(text),
+        records=(parse_context_records(text, tuple(shot.shot_id for shot in shots))
+                 if _version_tuple(scene.group(1)) >= (2, 1) else ()))
 
     _check_take(card, registry)
     _check_identity(card, registry)

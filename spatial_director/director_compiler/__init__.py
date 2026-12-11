@@ -22,15 +22,17 @@ from .contracts import (DIAGNOSTICS_SCHEMA, HEADINGS, PACKET_SCHEMA, REQUEST_SCH
                         packet_id)
 from .director_request import build_director_request, build_request_payload
 from .performance import PerformanceError, validate_performance
-from .rcs_adapter import ResolvedSceneCard, RcsError, parse_rcs
+from .rcs_adapter import (RcsContextRecord, ResolvedSceneCard, RcsError,
+                          context_header, parse_context_records, parse_rcs)
 from .spatial_writer import ProtectedScene, build_protected_scene
 
 __all__ = [
     'DIAGNOSTICS_SCHEMA', 'HEADINGS', 'PACKET_SCHEMA', 'REQUEST_SCHEMA', 'RESPONSE_SCHEMA',
     'DirectorError', 'DirectorPacket', 'PerformanceError', 'PerformanceEvent',
-    'PerformanceSource', 'ProtectedScene', 'ProtectedShot', 'RcsError', 'ResolvedSceneCard',
+    'PerformanceSource', 'ProtectedScene', 'ProtectedShot', 'RcsError', 'RcsContextRecord', 'ResolvedSceneCard',
     'SpeechBinding', 'SubjectBinding', 'ValidatedPerformance', 'assemble_h3', 'assembly_trace',
     'build_director_request', 'build_packet', 'build_protected_scene', 'build_request_payload',
+    'context_header', 'parse_context_records',
     'dump_packet', 'format_seconds', 'load_packet', 'packet_id', 'parse_rcs',
     'protected_fragments', 'validate_performance', 'verify_protected',
 ]

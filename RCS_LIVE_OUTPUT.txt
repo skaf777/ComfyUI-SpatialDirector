@@ -1,0 +1,29 @@
+RESOLVED CINEMATIC SCENE v1.0c
+Take: Resolved take / 1.000 s / 16:9 / 24 fps
+Task: Ref2VA reference generation. Pictures define appearance; the resolved scene card specifies the spatial and cinematic structure. All positions, shot boundaries and body orientations below are resolved for this take. Screen left/right always means the viewer's screen; anatomical left/right means the character's own side. Depth values are optical-axis depths, not distance from the lens. Time intervals use seconds from the beginning of the take.
+
+[IDENTITY]
+Niza | <Picture 1> | <Subject 1> | green proxy in the structural preview (identity only; no video reference assigned). Appearance not supplied.
+Chara | <Picture 2> | <Subject 2> | blue proxy in the structural preview (identity only; no video reference assigned). Appearance not supplied.
+
+[WORLD]
+ENVIRONMENT: Authored appearance only; all physical placement and orientation are resolved by the following WORLD and SHOT sections. Authored environment is unavailable.
+ARCHITECTURE: Not established.
+STRUCTURAL ANCHORS: Not established.
+STAGING: At take start: Niza (<Subject 1>) has no named station established. Chara is 1 m to the anatomical left and 0 m level of Niza. Torso faces world +Z. Chara (<Subject 2>) has no named station established. Niza is 1 m to the anatomical right and 0 m level of Chara. Torso faces world +Z. No resolved station change is recorded during the take. Torso orientation is independent of head turns and gaze.
+
+[SHOTS]
+Each card describes the resolved composition at the opening frame of the shot, then the actual changes recorded inside it. Percentages are approximate screen extents from the left/top of the frame; height is the visible image height, not stature. Approximate (proxy) bounds supply structural placement only; real shape, material and detailed visibility follow the appearance references. Overlapping screen ranges do not by themselves establish occlusion.
+
+SHOT 01 | 0.000–1.000 s | frames 0–23
+CAMERA: Opening camera at 1.6 m above floor, looking world +Z and 11.3° downward, vertical FOV 40°.
+CAST (at opening; 2 confirmed visible characters):
+Chara | <Subject 2> | Picture 2 | screen-left, width 19–32%, height 69%, centre depth 3.09 m, vertical extent 22–91% from the top. Rear view. Torso faces world +Z, projects away from camera.
+Niza | <Subject 1> | Picture 1 | screen-centre, width 44–56%, height 69%, centre depth 3.09 m, vertical extent 22–91% from the top. Rear view. Torso faces world +Z, projects away from camera.
+COMPOSITION: No additional composition established.
+PERFORMANCE: Authored performance source (requested framing and layout do not override the resolved cards; 0.000–1.000 s; storyboard shot 1): <Picture 1> — Niza says in English from 00:00.100 to 00:00.800: "Hello.".
+CHANGES: No camera or resolved character-composition change is recorded before the end of the take.
+
+[AUDIO]
+Structured speech unavailable or incomplete: [SPEECH EVENTS] block is missing from STORYBOARD_RESULT.
+[/AUDIO]

@@ -5,7 +5,15 @@ from dataclasses import replace
 from decimal import Decimal
 
 from spatial_director.semantic_v2.contract import parse_contract
-from spatial_director.resolved_cinematic_scene import serialize, _raster_changes, _storyboard_directions
+from spatial_director.resolved_cinematic_scene import (
+    _raster_changes, _storyboard_directions)
+from spatial_director.resolved_cinematic_scene import serialize as _serialize
+
+
+def serialize(*args, **kwargs):
+    """This module pins the v2.0 readable card, kept as the regression reference."""
+    kwargs.setdefault('version', '2.0')
+    return _serialize(*args, **kwargs)
 
 ROOT = Path(__file__).resolve().parents[1]
 

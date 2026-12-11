@@ -1,0 +1,20 @@
+test_conflicting_bounds_fail_closed (__main__.ProjectionTests.test_conflicting_bounds_fail_closed) ... ok
+test_final_shot_overlap_latest_report (__main__.ProjectionTests.test_final_shot_overlap_latest_report) ... ok
+test_golden_depths (__main__.ProjectionTests.test_golden_depths) ... ok
+test_golden_final_shot (__main__.ProjectionTests.test_golden_final_shot) ... ok
+test_invalid_bounds_fail_closed (__main__.ProjectionTests.test_invalid_bounds_fail_closed) ... ok
+test_manual_reference_cast (__main__.ProjectionTests.test_manual_reference_cast) ... ok
+test_missing_axis_not_invented (__main__.ProjectionTests.test_missing_axis_not_invented) ... ok
+test_moving_character_world_station_not_reused (__main__.ProjectionTests.test_moving_character_world_station_not_reused) ... ok
+test_no_anchor_scene (__main__.ProjectionTests.test_no_anchor_scene) ... ok
+test_reference_bindings_from_real_registry (__main__.ProjectionTests.test_reference_bindings_from_real_registry) ... ok
+test_repeated_result_is_deterministic (__main__.ProjectionTests.test_repeated_result_is_deterministic) ... ok
+test_sector_end_corner_inside_and_rotated (__main__.ProjectionTests.test_sector_end_corner_inside_and_rotated) ... ok
+test_single_cast_does_not_assert_whole_shot (__main__.ProjectionTests.test_single_cast_does_not_assert_whole_shot) ... ok
+test_west_end_latest_report_regression (__main__.ProjectionTests.test_west_end_latest_report_regression) ... ok
+test_world_stations_and_pairs (__main__.ProjectionTests.test_world_stations_and_pairs) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.163s
+
+OK
