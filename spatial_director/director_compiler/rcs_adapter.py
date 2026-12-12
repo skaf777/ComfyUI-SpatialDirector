@@ -34,7 +34,8 @@ _PICTURE = re.compile(r'Picture\s+(?P<picture>\d+)\s*\|')
 _VISIBLE_COUNT = re.compile(r'(?P<count>\d+)\s+confirmed visible character')
 _SPEECH = re.compile(r'^A(?P<number>\d+)\s*\|\s*Speaker:\s*(?P<speaker>.+?)\s*\|\s*'
                      r'<Subject\s+(?P<subject>\d+)>\s*\|\s*<Picture\s+(?P<picture>\d+)>')
-_ADDRESSEE = re.compile(r'^Addressee:\s*(?P<value>.+?)\s*$')
+_ADDRESSEE = re.compile(r'^Addressee:\s*(?P<value>.+?)'
+                        r'(?:\s*\|\s*(?:CODE|F)=[^|]*)?\s*$')
 _INTERVAL = re.compile(r'^Start:\s*(?P<start>[0-9.]+)\s*s\s*\|\s*End:\s*(?P<end>[0-9.]+)'
                        r'\s*s\s*\|\s*Language:\s*(?P<language>.+?)\s*$')
 _DIALOGUE = re.compile(r'^Exact dialogue:\s*(?P<text>.*)$')
@@ -123,6 +124,26 @@ def parse_context_records(text: str, shot_ids=()) -> tuple[RcsContextRecord, ...
             shot_id=shot_id, fact_ids=tuple(fact_ids), protected=bool(lock),
             text=body))
     return tuple(records)
+
+
+_COUNT_LINE = re.compile(r'^SCENE\s*\|(?P<body>.*)$')
+
+
+def declared_counts(text: str) -> tuple[tuple[str, int], ...]:
+    """The ``SCENE | entities=… | characters=…`` counts of an RCS v2.1 context header."""
+    if not isinstance(text, str):
+        return ()
+    found = []
+    for line in text.lstrip('\ufeff').splitlines():
+        match = _COUNT_LINE.match(line.strip())
+        if not match:
+            continue
+        for part in match.group('body').split('|'):
+            key, _, value = part.partition('=')
+            key, value = key.strip(), value.strip()
+            if key and value.isdigit():
+                found.append((key, int(value)))
+    return tuple(found)
 
 
 def context_header(text: str) -> tuple[tuple[str, str], ...]:

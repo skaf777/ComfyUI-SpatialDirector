@@ -1,5 +1,7 @@
 """ComfyUI loads this folder as a custom node pack."""
 
+import logging
+
 WEB_DIRECTORY = "./web"
 
 from .spatial_director.nodes import SpatialDirectorExtension
@@ -7,16 +9,25 @@ from .spatial_director.aligned_previs import SpatialDirectorAlignedPrevis
 from .spatial_director.structure_control import SpatialDirectorStructureControl
 from .spatial_director.director_compiler.nodes import (SpatialDirectorDirectorCompiler,
                                                        SpatialDirectorDirectorInput)
+from .spatial_director.cinematic_keyframes.nodes import (SpatialDirectorCinematicKeyframeControl,
+                                                         SpatialDirectorKeyframeResolver,
+                                                         SpatialDirectorShotLibrary)
+from .spatial_director.cinematic_keyframes.server import register_routes
 
 
 class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
     async def get_node_list(self):
         return [*(await super().get_node_list()), SpatialDirectorStructureControl,
                 SpatialDirectorAlignedPrevis, SpatialDirectorDirectorInput,
-                SpatialDirectorDirectorCompiler]
+                SpatialDirectorDirectorCompiler, SpatialDirectorShotLibrary,
+                SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl]
 
 
 async def comfy_entrypoint():
+    try:
+        register_routes()
+    except Exception as error:  # the gallery is optional; the nodes must still load
+        logging.warning("SpatialDirector shot library endpoints are unavailable: %s", error)
     return SpatialDirectorWithStructureControl()
 
 

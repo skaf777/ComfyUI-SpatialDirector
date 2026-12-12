@@ -85,8 +85,6 @@ def build_request_payload(packet: DirectorPacket) -> dict:
     payload = {
         'schema': REQUEST_SCHEMA,
         'packet_id': packet_id(packet),
-        'task': ('Extract the authored performance of this take into structured artistic events. '
-                 'Do not restate or correct the resolved spatial structure.'),
         'take': {
             'duration_s': format_seconds(packet.duration_s),
             'fps': format_seconds(packet.fps),
@@ -99,7 +97,7 @@ def build_request_payload(packet: DirectorPacket) -> dict:
              'picture': subject.picture_number, 'appearance': subject.appearance}
             for subject in packet.subjects],
         'shots': shots,
-        'output_contract': {
+        'response_schema': {
             'schema': RESPONSE_SCHEMA,
             'packet_id': packet_id(packet),
             'top_level_fields': ['schema', 'packet_id', 'shots', 'soundscape', 'music',
@@ -109,22 +107,7 @@ def build_request_payload(packet: DirectorPacket) -> dict:
             'event_fields_optional': ['actor_id', 'target_id', 'speech_event_id'],
             'allowed_kinds': list(ALLOWED_KINDS),
             'excluded_kinds': list(EXCLUDED_KINDS),
-            'time_format': 'decimal seconds as strings; an instant event may use equal start_s '
-                           'and end_s',
-            'identity_rule': ('Use only the supplied entity_id values. Do not create, rename or '
-                              'renumber characters, Pictures, Subjects or Videos.'),
-            'source_rule': ('Every performance source must be represented by at least one event '
-                            'or reported in "unresolved" with its source_id.'),
-            'unresolved_entry': {'source_id': 'performance_NN_NN', 'reason': 'short reason'},
-            'example_event': {
-                'source_id': 'performance_02_01',
-                'actor_id': 'niza',
-                'kind': 'head_turn',
-                'target_id': 'irma',
-                'start_s': '3.300',
-                'end_s': '3.300',
-                'text': 'lifts her head and turns it',
-            },
+            'unresolved_entry_fields': ['source_id', 'reason'],
         },
     }
     return payload
@@ -137,3 +120,151 @@ def build_director_request(packet: DirectorPacket) -> str:
     """
     payload = build_request_payload(packet)
     return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+# --- protected placeholder mode -----------------------------------------------------------------------------------
+
+_PLACEHOLDER_PURPOSE = {
+    'WORLD:LAYOUT': 'world layout: architecture, room orientation, wall segments, openings and '
+                    'fixed equipment',
+    'WORLD:STAGING': 'start-of-take character stations, physical placement and body orientation',
+}
+_SHOT_PURPOSE = {
+    'CAMERA': 'shot timing, camera placement, viewing direction, movement, angle and spatial '
+              'anchor',
+    'CAST': 'visible cast identity, Subject/Picture binding, screen position, body orientation, '
+            'view angle, established occlusion and crop',
+    'COMPOSITION': 'key spatial relations, equipment placement, perspective, architectural '
+                   'background and visibility in this shot',
+}
+
+
+def placeholder_purposes(token: str) -> str:
+    body = token.strip('{}').split(':', 1)[-1]
+    if body in _PLACEHOLDER_PURPOSE:
+        return _PLACEHOLDER_PURPOSE[body]
+    if body.startswith('SHOT_'):
+        return _SHOT_PURPOSE.get(body.rsplit(':', 1)[-1], 'resolved shot data')
+    if body.startswith('SPEECH:'):
+        return ('the exact dialogue line, speaker, reference identity, language, addressee and '
+                'start and end time')
+    return 'resolved protected data'
+
+
+def build_placeholder_request(packet, rcs_text: str) -> str:
+    """The request for the placeholder mode. It carries the RCS once, not inside the list."""
+    from .placeholders import (PLACEHOLDER_DRAFT_SCHEMA, PLACEHOLDER_REQUEST_SCHEMA,
+                               placeholder_packet_id)
+    identifier = placeholder_packet_id(packet)
+    shots = []
+    for shot in packet.shots:
+        shots.append({
+            'shot_id': shot.shot_id,
+            'shot_number': shot.shot_number,
+            'start_s': format_seconds(shot.start_s),
+            'end_s': format_seconds(shot.end_s),
+            'frames': [shot.first_frame, shot.last_frame],
+            'tokens': list(packet.shot_tokens(shot.shot_id)),
+        })
+    placeholders = []
+    for token in packet.world_tokens():
+        placeholders.append({'token': token, 'scope': 'world', 'required': True,
+                             'purpose': placeholder_purposes(token)})
+    for shot in packet.shots:
+        for token in packet.shot_tokens(shot.shot_id):
+            placeholders.append({'token': token, 'scope': shot.shot_id, 'required': True,
+                                 'purpose': placeholder_purposes(token)})
+    speech = []
+    for index, record in enumerate(packet.speech, 1):
+        token = f'{{{{SD:SPEECH:A{index}}}}}'
+        speech.append({
+            'token': token,
+            'event_id': record.event_id,
+            'start_shot': packet.speech_start_shot(token),
+            'scope': packet.speech_start_shot(token),
+            'required': True,
+            'purpose': placeholder_purposes(token),
+        })
+        placeholders.append({'token': token, 'scope': packet.speech_start_shot(token),
+                             'required': True, 'purpose': placeholder_purposes(token)})
+    payload = {
+        'schema': PLACEHOLDER_REQUEST_SCHEMA,
+        'packet_id': identifier,
+        'take': {
+            'duration_s': format_seconds(packet.duration_s),
+            'fps': format_seconds(packet.fps),
+            'aspect': packet.aspect,
+            'title': packet.title,
+            'shot_count': len(packet.shots),
+        },
+        'subjects': [
+            {'entity_id': subject.entity_id, 'name': subject.label,
+             'subject': f'<Subject {subject.subject_number}>',
+             'picture': (None if subject.picture_number is None
+                         else f'<Picture {subject.picture_number}>')}
+            for subject in packet.subjects],
+        'shots': shots,
+        'placeholders': placeholders,
+        'speech': speech,
+        'rcs': rcs_text,
+        'response_schema': {
+            'schema': PLACEHOLDER_DRAFT_SCHEMA,
+            'packet_id': identifier,
+            'top_level_fields': ['schema', 'packet_id', 'summary', 'retention_analysis', 'world',
+                                 'shots', 'overall_soundscape', 'non_diegetic_music'],
+            'shot_fields': ['shot_id', 'body'],
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+# --- semantic fact contract mode -----------------------------------------------------------------------------------
+
+
+def build_semantic_request(contract, rcs_text: str, packet_id_text: str) -> str:
+    """The source-data request for the semantic contract mode.
+
+    The complete RCS appears exactly once, followed by the compact contract and
+    the technical identifiers of the same Render.  The request carries no
+    language-model instruction, no writing rule and no compiler/auditor text:
+    those live only in the external SKILLs.  The same data is sent to the
+    existing DeepSeek Compiler and to the existing DeepSeek Auditor.
+    """
+    from ..semantic_v2.prompt_contract import CONTRACT_SCHEMA
+
+    contract_text = _contract_text(contract)
+    stats = dict(contract.stats)
+    payload = {
+        'schema': 'spatialdirector.semantic_contract_request/1',
+        'context_id': contract.context_id,
+        'packet_id': packet_id_text,
+        'contract_sha256': contract.contract_sha256,
+        'source_status': contract.source_status,
+        'take': {
+            'title': contract.title,
+            'duration_s': format_seconds(contract.duration_s),
+            'fps': format_seconds(contract.fps),
+            'aspect': contract.aspect,
+            'source_facts': stats.get('source_facts'),
+            'obligations': stats.get('obligations_total'),
+        },
+        'context': {
+            'context_id': contract.context_id,
+            'resolved_cinematic_scene': rcs_text,
+            'semantic_fact_contract': contract_text,
+            'semantic_fact_contract_form': 'COMPACT',
+            'full_contract_schema': CONTRACT_SCHEMA,
+            'full_contract_sha256': contract.contract_sha256,
+            'registry_sha256': contract.registry_sha256,
+            'counts': [list(item) for item in contract.stats],
+            'limitations': list(contract.limitations),
+            'conflicts': [list(item) for item in contract.conflicts],
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _contract_text(contract) -> str:
+    """The compact presentation sent to the compiler and the auditor."""
+    from ..semantic_v2.compact_contract import serialize_contract_compact
+    return serialize_contract_compact(contract)

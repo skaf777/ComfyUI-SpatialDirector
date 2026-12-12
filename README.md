@@ -578,3 +578,50 @@ aligned frames. Ref images and videos are preserved exactly as encoded by the H3
 `<Video 1>` and `<Picture N>` keep their existing numbering. Combining the LoRA with H3
 references is experimental, and its effect on identity, spatial fidelity and lip sync
 must be evaluated on the intended model and workflow.
+
+## Cinematic Keyframes
+
+Three nodes let the director pick from artistic images you authored for one scene, and turn
+those picks into native MiniMax H3 keyframe guides at the real shot boundaries.
+
+1. **SpatialDirector Shot Library** — feed it `STORYBOARD_INPUT` from `SpatialDirector Packet`,
+   name a library and build it in the node's gallery (`NEW`, `ADD IMAGES`, per-card description,
+   ON/OFF, delete). It appends `[AVAILABLE CINEMATIC KEYFRAMES]` to the request. The director
+   sees only stable codes (`K01`, `K02`, …) and descriptions — never an image, a file name or a
+   path. `SHOT_LIBRARY_JSON` carries the runtime manifest.
+2. **SpatialDirector Keyframe Resolver** — takes the storyboarder's answer. It extracts the
+   `[KEYFRAME BINDINGS]` block, checks the card codes against the library, checks the shot ids
+   against `[CAMERA JSON]`, drops duplicates and invalid entries, and removes the service block.
+   `CLEAN_STORYBOARD_RESULT` goes to `SpatialDirector Render` exactly as before, so no card id
+   ever reaches the prompt.
+3. **SpatialDirector Cinematic Keyframe Control** — connect `positive`, `latent` and `vae` from
+   the H3 conditioning node, `SHOT_LIBRARY_JSON`, `KEYFRAME_BINDINGS`, and `DEBUG_DATA` from the
+   same `SpatialDirector Render`. Each selected card is anchored at its shot's real
+   `frame_start`, through the stock `MiniMaxH3AddGuide`. `KEYFRAME_TIMELINE` reports every
+   resolved frame index and status; `DIAGNOSTICS` prints the timeline.
+
+The images are stored under `ComfyUI/input/SpatialDirector/shot_libraries/<LIBRARY>/`
+(`manifest.json`, `images/`, `thumbnails/`), never inside this node pack, so updating the pack
+does not touch them. The manifest keeps a stable card UUID, a never-reused code, the content
+sha256 and the revision. A changed or missing image is rejected instead of silently used.
+
+Only `anchor: "shot_start"` is supported. Frame indices are never calculated from the model's
+timing: they come from the `frame_start` of the shot in `DEBUG_DATA`, so a cut at frame 80 stays
+at frame 80 on the 17n+5 grid (240 render frames → 243 H3 frames). Ordinary `<Picture N>`,
+`<Video N>` and `<Audio N>` references, the text embeddings, the audio conditioning, the AV
+latent and any guide added earlier (for example by Structure Control) are preserved. An existing
+guide on the same frame is reported as a conflict and left in place; a still inside a
+full-length clip guide is added and reported as additive.
+
+A card may carry optional structured metadata (`shot_modes`, `ots_foreground`, `ots_target`,
+`characters`) for the spatial check. Only proved contradictions reject a card: a wrong shot
+mode, a wrong OTS foreground/target, or none of the declared characters in the shot. A card
+without metadata is reported as `UNVERIFIED`, not as verified. Disable any of the three nodes to
+return to the previous workflow; nothing else changes.
+
+After updating the node pack, a ComfyUI page that was already open keeps the node list it
+fetched earlier. Run the frontend command **Refresh Node Definitions** (or reload the window /
+restart the desktop app) once. The web extension performs that refresh automatically once per
+session when it detects that its own three nodes are missing from the page.
+
+

@@ -3,45 +3,54 @@
 The contract transports resolved geometry, camera and screen facts from
 SpatialDirector Render to the H3 compiler.  It is not a rendered prompt and it
 never contains model instructions.
+
+The registry body is the canonical snapshot produced once by the Render node.
+Its digest is computed by :mod:`spatial_director.semantic_v2.registry_digest`,
+which is the single hashing implementation used by the producer, the consumer
+and the Resolved Cinematic Scene header.
 """
 from __future__ import annotations
 
-import hashlib
-import json
-
 from . import COMPILER_VERSION, SCHEMA
-from .facts import FactRegistry, registry_from_json, registry_to_json
+from .facts import FactRegistry, registry_from_json
+from .registry_digest import canonical_json_bytes, payload_sha256, registry_snapshot
 
 
 class ContractError(ValueError):
     """The structured contract is missing, malformed or internally inconsistent."""
 
 
-def _canonical(payload) -> str:
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-
-
 def digest(registry: FactRegistry) -> str:
-    return hashlib.sha256(_canonical(registry_to_json(registry)).encode('utf-8')).hexdigest()
+    """Digest of a registry snapshot; delegates to the one canonical form."""
+    return payload_sha256(registry_snapshot(registry))
 
 
-def contract_from_registry(registry: FactRegistry, generator: str = 'SpatialDirector Render') -> dict:
-    body = registry_to_json(registry)
+def contract_from_snapshot(snapshot: dict, generator: str = 'SpatialDirector Render') -> dict:
+    """Wrap an already formed canonical registry snapshot.
+
+    The snapshot is passed through unchanged: it is the exact payload the Render
+    node hands to both ``SPATIAL_FACTS_JSON`` and the Resolved Cinematic Scene.
+    """
     return {
         'schema': SCHEMA,
         'compiler': COMPILER_VERSION,
         'generator': generator,
         'numeric_encoding': 'json numbers rounded to six fractional digits',
-        'sha256': hashlib.sha256(_canonical(body).encode('utf-8')).hexdigest(),
-        'registry': body,
+        'sha256': payload_sha256(snapshot),
+        'registry': snapshot,
     }
 
 
+def contract_from_registry(registry: FactRegistry, generator: str = 'SpatialDirector Render') -> dict:
+    return contract_from_snapshot(registry_snapshot(registry), generator)
+
+
 def dump_contract(contract: dict) -> str:
-    return json.dumps(contract, ensure_ascii=False, separators=(',', ':'))
+    return canonical_json_bytes(contract).decode('utf-8')
 
 
 def looks_like_contract(text: str) -> bool:
+    import json
     if not isinstance(text, str):
         return False
     stripped = text.lstrip('\ufeff \t\r\n')
@@ -55,16 +64,19 @@ def looks_like_contract(text: str) -> bool:
 
 
 class ParsedContract:
-    __slots__ = ('registry', 'sha256', 'generator', 'compiler')
+    __slots__ = ('registry', 'sha256', 'generator', 'compiler', 'payload')
 
-    def __init__(self, registry, sha256, generator, compiler):
+    def __init__(self, registry, sha256, generator, compiler, payload=None):
         self.registry = registry
         self.sha256 = sha256
         self.generator = generator
         self.compiler = compiler
+        #: The registry body exactly as received on the wire, before parsing.
+        self.payload = payload
 
 
 def parse_contract(text: str) -> ParsedContract:
+    import json
     try:
         data = json.loads(text.lstrip('\ufeff'))
     except (TypeError, json.JSONDecodeError) as exc:
@@ -81,13 +93,13 @@ def parse_contract(text: str) -> ParsedContract:
         registry = registry_from_json(body)
     except (KeyError, TypeError, ValueError) as exc:
         raise ContractError(f'spatial facts registry is malformed: {exc}') from exc
-    actual = hashlib.sha256(_canonical(body).encode('utf-8')).hexdigest()
+    actual = payload_sha256(body)
     declared = data.get('sha256')
     if declared is not None and declared != actual:
         raise ContractError('spatial facts contract checksum does not match its registry')
     _validate_identity(registry)
     return ParsedContract(registry, actual, str(data.get('generator') or ''),
-                          str(data.get('compiler') or ''))
+                          str(data.get('compiler') or ''), payload=body)
 
 
 def _validate_identity(registry: FactRegistry) -> None:

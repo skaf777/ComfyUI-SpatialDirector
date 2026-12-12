@@ -1062,10 +1062,56 @@ class PreparedScene:
     title: str
     storyboard_text: str
     original_take: str
+    registry_snapshot: dict
 
 
-def _prepare(registry, *, original_take='', reference_metadata='', storyboard_text=''):
+def _assert_same_source(snapshot, registry):
+    """Prove that the card's relabeled registry still describes the same take.
+
+    The RCS header declares the snapshot digest while its own sections read the relabeled
+    copy. Entity labels and re-resolved speech may differ; the facts, the shots and the
+    geometry of every entity may not.
+    """
+    from .semantic_v2.facts import registry_to_json
+    actual = registry_to_json(registry)
+    entity_ids = [str(item.get('source_id')) for item in snapshot.get('entities') or ()]
+    fact_ids = [str(item.get('fact_id')) for item in snapshot.get('facts') or ()]
+    shot_ids = [str(item.get('shot_id')) for item in snapshot.get('shots') or ()]
+    for name, declared, current in (
+            ('entities', entity_ids, [entity.source_id for entity in registry.entities]),
+            ('facts', fact_ids, [fact.fact_id for fact in registry.facts]),
+            ('shots', shot_ids, [shot.shot_id for shot in registry.shots])):
+        if declared != current:
+            raise ValueError(f'REGISTRY_MISMATCH: the canonical snapshot and the RCS registry '
+                             f'disagree on {name}; refusing to declare a digest for a different '
+                             'registry')
+
+    def geometry(entity):
+        return tuple(entity.get(key) for key in
+                     ('source_id', 'kind', 'present', 'x_m', 'y_m', 'z_m', 'width_m', 'depth_m',
+                      'height_m', 'yaw_deg', 'shape'))
+
+    if [geometry(item) for item in snapshot.get('entities') or ()] != \
+            [geometry(item) for item in actual['entities']]:
+        raise ValueError('REGISTRY_MISMATCH: the canonical snapshot and the RCS registry '
+                         'disagree on entity geometry')
+    if (snapshot.get('facts') or []) != actual['facts']:
+        raise ValueError('REGISTRY_MISMATCH: the canonical snapshot and the RCS registry '
+                         'disagree on resolved facts')
+    if (snapshot.get('shots') or []) != actual['shots']:
+        raise ValueError('REGISTRY_MISMATCH: the canonical snapshot and the RCS registry '
+                         'disagree on shot records')
+
+
+def _prepare(registry, *, original_take='', reference_metadata='', storyboard_text='',
+             registry_snapshot=None):
     """Resolve the shared scene card inputs once, before any section is written."""
+    from .semantic_v2.registry_digest import registry_snapshot as _snapshot
+    # One canonical snapshot of the source registry, taken before the card relabels names or
+    # re-resolves speech. That exact payload is what SPATIAL_FACTS_JSON carries and what the
+    # RCS header must declare.
+    if registry_snapshot is None:
+        registry_snapshot = _snapshot(registry)
     metadata, diagnostics = _metadata(reference_metadata)
     storyboard_text = storyboard_text or registry.author_text or ''
     speech, speech_complete, speech_unresolved = _rcs_speech(registry, storyboard_text)
@@ -1073,6 +1119,7 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
                        speech_unresolved=speech_unresolved)
     registry, name_diagnostics = _english_entities(registry)
     diagnostics.extend(name_diagnostics)
+    _assert_same_source(registry_snapshot, registry)
     ids = [e.source_id for e in registry.entities]
     if len(ids) != len(set(ids)):
         raise ValueError('duplicate entity IDs make reference bindings ambiguous')
@@ -1181,7 +1228,7 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
         gestures=tuple(gestures), sound=tuple(sound), directions=tuple(directions),
         speech_addressees=speech_addressees, appearances=appearances, video=video,
         audio=audio, fps=fps, title=title, storyboard_text=storyboard_text,
-        original_take=original_take or '')
+        original_take=original_take or '', registry_snapshot=registry_snapshot)
 
 
 def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
@@ -1794,7 +1841,8 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
 
 def serialize(registry, *, original_take='', reference_metadata='', storyboard_text='',
               analysis=None, compact=None, spatial_context=None, version=None,
-              peripheral=None, report_object_occlusion=False, peripheral_enabled=True):
+              peripheral=None, report_object_occlusion=False, peripheral_enabled=True,
+              registry_snapshot=None):
     """Return the resolved scene card for this take.
 
     ``version='2.1'`` (the default) returns the compact Context-IR export; ``'2.0'``
@@ -1803,11 +1851,17 @@ def serialize(registry, *, original_take='', reference_metadata='', storyboard_t
     value produced by ``spatial_facts.spatial_context_blocks``; it is not a node input.
     Without it the export is marked ``CONTEXT STATUS: INCOMPLETE`` and is never cached
     as a complete one.
+
+    ``registry_snapshot`` is the canonical registry payload the Render node already
+    formed for ``SPATIAL_FACTS_JSON``. When it is supplied, both outputs declare and
+    carry the same bytes; when it is omitted, the snapshot is formed once here from the
+    source registry before any card-local relabeling.
     """
     version = version or RCS_VERSION
     prep = _prepare(registry, original_take=original_take,
                     reference_metadata=reference_metadata,
-                    storyboard_text=storyboard_text)
+                    storyboard_text=storyboard_text,
+                    registry_snapshot=registry_snapshot)
     if version == '2.0':
         return _serialize_v20(prep, analysis=analysis, compact=compact,
                               spatial_context=spatial_context)

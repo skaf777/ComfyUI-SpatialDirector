@@ -1,0 +1,660 @@
+RESOLVED CINEMATIC SCENE v2.1
+Take: LAB-03 / 10.000 s / 16:9 / 24 fps
+Task: Ref2VA reference generation + audio reference. Pictures define appearance; <Video 1> specifies the spatial and cinematic structure. All positions, shot boundaries and body orientations below are resolved for this take. Performance is authored, not a reconstruction of mannequin facial expressions. Screen left/right always means the viewer's screen; anatomical left/right means the character's own side. Depth values are optical-axis depths, not distance from the lens. Time intervals use seconds from the beginning of the take.
+
+[CONTEXT HEADER]
+SCHEMA=rcs-context-ir/1
+RCS_VERSION=2.1
+REGISTRY_SHA256=fda17f32f7c9901974e1087e80827d26efabbe69bce76e1e6a875f50cdac4c29
+CONTEXT_SHA256=18e71e604c38b0a5f10d008a456b218d6e96025e1c18b8dc4a28c659ce4c6281
+CONTEXT STATUS: COMPLETE
+SCENE | entities=41 | characters=4 | shots=4 | facts=820 | records=248 | protected=230 | speech_events=1
+COVERAGE | DIRECT=564 EQUIVALENT=256 DUPLICATE=0 UNAVAILABLE=0 UNRESOLVED=0 NOT_MAPPED=0
+AUTHORITY | LOCK marks a resolved fact that must not be changed arbitrarily. It does not mean the fact must be repeated verbatim in a final H3 prompt. Resolved geometry wins over authored wording.
+IDENTITY SPACES | CODE is the map symbol, SUBJECT the prompt subject, PICTURE the appearance reference, SOURCE_ID the canonical entity identity.
+UNITS | metres, seconds, degrees; screen percentages are measured from the left/top of the frame.
+[/CONTEXT HEADER]
+
+[IDENTITY]
+Niza | <Picture 1> | <Subject 1> | Long dark hair, white and polished-silver armour with cyan indicators, bare hands.
+Chara | <Picture 2> | <Subject 2> | Short chestnut hair, white armour with metallic purple inserts and violet-lit shoulder modules.
+Irma | <Picture 3> | <Subject 3> | Dark curly hair in a high bun, white and turquoise armour with gold trim and black armoured gloves.
+Tair | <Picture 4> | <Subject 4> | Tall and broad, white, black and gold segmented armour with a blue chest light.
+LAB-03 | <Subject 5> | <Picture 5> is a multi-view reference of the same laboratory; <Picture 6> shows the south open passage, and <Picture 7> shows the main door and LAB-03 wall marking; <Picture 8> and <Picture 9> show the side laboratory walls.
+<Video 1> | Structure reference only: retain camera, cuts, body orientation, blocking, screen positions, relative scale, framing and represented occlusions. Replace the proxy appearance with the assigned Pictures. Mannequin colours and box shapes are not real materials, costumes or character features.
+[/IDENTITY]
+
+[REFERENCE MANIFEST]
+BINDING | SOURCE_ID | CODE | NAME | SUBJECT | PICTURE | PROXY | APPEARANCE_REF | STATUS
+R001 LOCK | CHARACTER | niza | P2 | Niza | S1 | Picture 1 | green | IDENTITY:niza | declared
+R002 LOCK | CHARACTER | chara | P1 | Chara | S2 | Picture 2 | blue | IDENTITY:chara | declared
+R003 LOCK | CHARACTER | irma | P4 | Irma | S3 | Picture 3 | orange | IDENTITY:irma | declared
+R004 LOCK | CHARACTER | tair | P3 | Tair | S4 | Picture 4 | pink | IDENTITY:tair | declared
+R005 LOCK | OBJECT | obj_1e181b2225b1 | W3 | Wall (3) | - | Picture 8 | - | ENTITY_REGISTRY | declared
+R006 LOCK | OBJECT | obj_36515689916a | W2 | Wall (2) | - | Picture 9 | - | ENTITY_REGISTRY | declared
+R007 LOCK | OBJECT | obj_c84b593c228e | W1 | Wall (1) | - | Picture 7 | - | ENTITY_REGISTRY | declared
+R008 LOCK | OBJECT | obj_d08e4aaf866b | L1 | South open passage to technical room | - | Picture 6 | - | ENTITY_REGISTRY | declared
+ENVIRONMENT | environment | - | LAB-03 | S5 | Picture 1, Picture 2, Picture 3, Picture 4, Picture 5, Picture 6, Picture 7, Picture 8, Picture 9 | - | AUTHOR:SCENE LOCK | declared
+VIDEO | video | C | resolved previs | - | <Video 1> | - | RENDER:PREVIS | declared
+AUDIO | unassigned | no reference audio number is supplied
+TRANSPORT | declared bindings above are the authoritative assignment for this export; the node supplies no verified multimodal transport order, so none is asserted.
+[/REFERENCE MANIFEST]
+
+[ENTITY REGISTRY]
+CODE | SOURCE_ID | NAME | KIND | CENTER_XYZ_M | BASE_XYZ_M | SIZE_XYZ_M | YAW_DEG | PICTURE
+W1 | obj_c84b593c228e | Стена (1) | wall | -0.025,1.35,-3.61 | -0.025,0,-3.61 | 8.11,2.7,0.15 | 0 | <Picture 7> | F=f_0091,f_0092,f_0093,f_0212
+W2 | obj_36515689916a | Стена (2) | wall | 4.015,1.35,-0.45 | 4.015,0,-0.45 | 6.32,2.7,0.15 | 269.7 | <Picture 9> | F=f_0033,f_0034,f_0035,f_0206
+W3 | obj_1e181b2225b1 | Стена (3) | wall | -4.095,1.35,0.065 | -4.095,0,0.065 | 7.35,2.7,0.15 | 269.8 | <Picture 8> | F=f_0024,f_0025,f_0026,f_0205
+W4 | obj_90b563a311c9 | Стена (4) | wall | -4.115,1.35,4.76 | -4.115,0,4.76 | 2.04,2.7,0.15 | 269.7 | - | F=f_0069,f_0070,f_0210
+W5 | obj_03084f081b0a | Стена (5) | wall | 4,1.35,4.16 | 4,0,4.16 | 2.9,2.7,0.15 | 270 | - | F=f_0013,f_0014,f_0204
+W6 | obj_5054f76cc26b | Стена (6) | wall | -3.2,1.35,3.17 | -3.2,0,3.17 | 1.6,2.7,0.15 | 359.3 | - | F=f_0048,f_0049,f_0207
+W7 | obj_eeb2c6fac8cb | Стена (7) | wall | 3.21,1.35,3.25 | 3.21,0,3.25 | 1.5,2.7,0.17 | 1.2 | - | F=f_0113,f_0114,f_0213
+W8 | obj_6fc60a542e5a | Стена (8) | wall | -4.115,1.35,7.53 | -4.115,0,7.53 | 3.5,2.7,0.15 | 270.2 | - | F=f_0062,f_0063,f_0208
+W9 | obj_a4a3e0494d81 | Стена (9) | wall | -0.085,1.35,9.265 | -0.085,0,9.265 | 8.05,2.7,0.15 | 0.2 | - | F=f_0080,f_0081,f_0211
+WA | obj_7166cda93cdc | Стена (10) | wall | 3.97,1.35,7.43 | 3.97,0,7.43 | 3.64,2.7,0.15 | 89.1 | - | F=f_0064,f_0065,f_0209
+L1 | obj_d08e4aaf866b | South open passage to technical room | placeholder | 0.05,1.2,3.26 | 0.05,0,3.26 | 4.79,2.4,0.38 | 0 | <Picture 6> | F=f_0100,f_0101,f_0102,f_0103
+O1 | obj_560224de0dfc | Central research workstation | object | 0.05,0.475,0 | 0.05,0,0 | 3.2,0.95,1.5 | 0 | - | F=f_0053,f_0054,f_0055
+O2 | obj_552419b6d774 | Transparent cylindrical containment chamber | object | 0,1.4,0 | 0,1,0 | 0.55,0.8,0.55 | 0 | - | F=f_0050,f_0051,f_0052
+O3 | obj_b5ce5f355f63 | Triangular alien artefact | object | 0,1.375,0 | 0,1.3,0 | 0.15,0.15,0.15 | 0 | - | F=f_0088,f_0089,f_0090
+O4 | obj_4ad753062d80 | White articulated robotic manipulator | object | -1.02,1.7,-0.03 | -1.02,1,-0.03 | 0.45,1.4,0.45 | 270 | - | F=f_0045,f_0046,f_0047
+O5 | obj_5b0c7b8c8af0 | Automated sample scanner | object | 1.08,1.15,-0.06 | 1.08,1,-0.06 | 0.35,0.3,0.35 | 0 | - | F=f_0059,f_0060,f_0061
+O6 | obj_15c32454ccd6 | Analysis terminal | object | 1.03,1.14,0.45 | 1.03,1,0.45 | 0.4,0.28,0.3 | 180 | - | F=f_0018,f_0019,f_0020
+O7 | obj_d4161e713e73 | Main laboratory door | object | 2.29,1.15,-3.46 | 2.29,0,-3.46 | 1.8,2.3,0.25 | 0 | - | F=f_0104,f_0105,f_0106
+O8 | obj_21d1876fe01b | a work table with wall  monitor | object | 3.64,0.95,-2.37 | 3.64,0,-2.37 | 0.72,1.9,0.49 | 90 | - | F=f_0027,f_0028,f_0029
+O9 | obj_b286f5aabc99 | a work table with a wall  monitors | object | -3.74,0.95,-0.01 | -3.74,0,-0.01 | 3.8,1.9,0.47 | 90 | - | F=f_0085,f_0086,f_0087
+OA | obj_19c1feac5b11 | Glass-fronted storage unit with plant | object | -3.62,0.95,2.62 | -3.62,0,2.62 | 0.71,1.9,0.69 | 90 | - | F=f_0021,f_0022,f_0023
+OB | obj_5883f64f5855 | Storage and instrument unit | object | 3.76,0.95,-3.02 | 3.76,0,-3.02 | 0.41,1.9,0.3 | 270 | - | F=f_0056,f_0057,f_0058
+OC | obj_8bd625dcc8cd | Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые. | object | 3.74,1.15,-0.79 | 3.74,0,-0.79 | 2.23,2.3,0.23 | 270 | - | F=f_0066,f_0067,f_0068
+OD | obj_2b73929677d2 | Tall plant chamber (1) | object | 3.66,0.85,2.82 | 3.66,0,2.82 | 0.5,1.7,0.5 | 0 | - | F=f_0030,f_0031,f_0032
+OE | obj_02e26400ec1c | Tall plant chamber (2) | object | -3.75,0.85,-2.99 | -3.75,0,-2.99 | 0.5,1.7,0.5 | 0 | - | F=f_0010,f_0011,f_0012
+OF | obj_cfa2d2446129 | Вмонтированные компьютерные консоли панели на стене. (1) | object | -2.6,0.5,8.98 | -2.6,0,8.98 | 1.72,1,0.47 | 0 | - | F=f_0097,f_0098,f_0099
+OG | obj_e63021c78bd0 | Tall plant chamber (3) | object | 3.07,0.85,2.79 | 3.07,0,2.79 | 0.5,1.7,0.5 | 0 | - | F=f_0107,f_0108,f_0109
+OH | obj_eb48a40f2191 | Дисплей Настенный. | object | -2.34,1.15,-3.51 | -2.34,0,-3.51 | 1.52,2.3,0.06 | 359.4 | - | F=f_0110,f_0111,f_0112
+OI | obj_45415a0971eb | Тумба с оборудованием. | object | -1.06,0.95,-3.31 | -1.06,0,-3.31 | 0.4,1.9,0.23 | 90 | - | F=f_0036,f_0037,f_0038
+OJ | obj_48b478c87856 | Стол с оборудованием | object | 3.66,0.95,1.22 | 3.66,0,1.22 | 1.58,1.9,0.48 | 90 | - | F=f_0042,f_0043,f_0044
+OK | obj_9f63ea1b5d42 | Tall plant chamber (4) | object | -3.75,0.85,-2.45 | -3.75,0,-2.45 | 0.5,1.7,0.5 | 0 | - | F=f_0074,f_0075,f_0076
+OL | obj_044203fbb3ca | Стул. (1) | object | -2.98,0.85,2.6 | -2.98,0,2.6 | 0.36,1.7,0.24 | 0 | - | F=f_0015,f_0016,f_0017
+OM | obj_a40074cc0680 | Стул. (2) | object | 3.18,0.85,1.15 | 3.18,0,1.15 | 0.36,1.7,0.24 | 0 | - | F=f_0077,f_0078,f_0079
+ON | obj_abd175dacd11 | Рабочие мониторы. | object | -3.69,0.85,1.05 | -3.69,0,1.05 | 0.27,1.7,0.25 | 0 | - | F=f_0082,f_0083,f_0084
+OO | obj_cba42214f9b8 | Микроскоп. | object | -3.68,0.85,-1.17 | -3.68,0,-1.17 | 0.27,1.7,0.25 | 0 | - | F=f_0094,f_0095,f_0096
+OP | obj_48b3a4685143 | Вмонтированные компьютерные консоли панели на стене. (2) | object | 2.49,0.5,8.99 | 2.49,0,8.99 | 1.72,1,0.47 | 0 | - | F=f_0039,f_0040,f_0041
+OQ | obj_9a51e1837297 | laboratory door | object | 0.06,0.5,8.99 | 0.06,0,8.99 | 1.72,1,0.47 | 0 | - | F=f_0071,f_0072,f_0073
+P1 | chara | Chara | character | 1.2,0.84,-1 | 1.2,0,-1 | 0.5,1.68,0.4 | 270.1 | <Picture 2> | F=f_0001,f_0002,f_0003,f_0118
+P2 | niza | Niza | character | -1.16,0.84,1 | -1.16,0,1 | 0.5,1.68,0.4 | 180 | <Picture 1> | F=f_0007,f_0008,f_0009,f_0140
+P3 | tair | Tair | character | -1.2,0.93,-1 | -1.2,0,-1 | 0.5,1.86,0.4 | 90.3 | <Picture 4> | F=f_0115,f_0116,f_0117,f_0151
+P4 | irma | Irma | character | 1.23,0.85,1.02 | 1.23,0,1.02 | 0.5,1.7,0.4 | 180 | <Picture 3> | F=f_0004,f_0005,f_0006,f_0129
+
+CAMERAS (not physical scene entities; one entry per evaluated shot)
+CODE | SHOT_ID | FRAME_INDEX | TIME_S | POSITION_XYZ_M | LOOK_AT_XYZ_M | VERTICAL_FOV_DEG
+C1 | shot_01 | 0 | 0.000 | 2.9,1.95,3.1 | 0.3,1.15,0 | 42
+C2 | shot_02 | 48 | 2.000 | -1.55,1.62,1.95 | 1.1,1.45,0.25 | 46
+C3 | shot_03 | 111 | 4.625 | 0.884,1.42,0.82 | 0.03,1.35,-0.13 | 38
+C4 | shot_04 | 168 | 7.000 | 0.137,1.6,-2.063 | 0.737,1.35,0.987 | 44
+[/ENTITY REGISTRY]
+
+[WORLD MAP]
+TIME=0.000
+GRID=18x28
+CELL_M=0.5
+ORIGIN_X=-4.445
+ORIGIN_Z=-3.935
+RIGHT=+X
+DOWN=+Z
+EMPTY=.
+SHARED_CELL=+
+CARDINAL_X=+X EAST, -X WEST
+CARDINAL_Z=+Z SOUTH, -Z NORTH
+DOTS=n means n consecutive . cells; every other token is one cell.
+00 W1+W3 W1 W1+OH W1+OH W1+OH W1+OH W1+OI W1 W1 W1 W1 W1+O7 W1+O7 W1+O7 W1+O7 W1+O7 W1+W2 W2
+01 W3+OE OE .4 OI .4 O7 O7 O7 O7 O7 W2+OB W2
+02 W3+OE+OK OE+OK .13 O8 W2+O8+OB W2
+03 W3+OK OK .13 O8 W2+O8 W2
+04 W3+O9 O9 .14 W2+OC W2
+05 W3+O9 O9+OO .4 P3 .4 P1 .4 W2+OC W2
+06 W3+O9 O9 .3 O1 O1 O1 O1 O1 O1 O1 O1 .3 W2+OC W2
+07 W3+O9 O9 .3 O1 O1+O4 O1+O4 O1+O2+O3 O1+O2+O3 O1+O5 O1+O5 O1 .3 W2+OC W2
+08 W3+O9 O9 .3 O1 O1+O4 O1+O4 O1+O2+O3 O1+O2+O3 O1+O5+O6 O1+O5+O6 O1 .2 OJ W2+OC+OJ W2
+09 W3+O9 O9+ON .3 O1 O1+P2 O1 O1 O1 O1+O6 O1+O6+P4 O1 . OM OJ+OM W2+OJ W2
+10 W3+O9 O9+ON .12 OM OJ+OM W2+OJ W2
+11 W3+O9 O9 .13 OJ W2+OJ W2
+12 W3+OA OA OA+OL OL .10 OG OG W2 W2
+13 W3+OA OA OA+OL OL .10 OG OD+OG W2+W5+OD W2+W5
+14 W3+W6 W6 W6 W6 W6+L1 L1 L1 L1 L1 L1 L1 L1 L1 W7+L1 W7+C1 W7+OD W5+W7+OD W5
+15 W3+W4 .15 W5 W5
+16 W4 .15 W5 W5
+17 W4 .15 W5 W5
+18 W4 .15 W5 W5
+19 W4+W8 .15 W5+WA W5+WA
+20 W8 .15 WA WA
+21 W8 .15 WA WA
+22 W8 .15 WA .
+23 W8 .15 WA .
+24 W8 .15 WA .
+25 W8 OF OF OF OF OF . OQ OQ OQ OQ . OP OP OP OP WA .
+26 W8+W9 W9+OF W9+OF W9+OF W9+OF W9+OF W9 W9+OQ W9+OQ W9+OQ W9+OQ W9 W9+OP W9+OP W9+OP W9+OP W9+WA .
+27 .18
+CELL_CODES are quantized footprint overlaps; P and C are position markers only.
+[/WORLD MAP]
+
+[RELATION GRAPH]
+LONG_AXIS(L1)=EAST_WEST
+LONG_AXIS(O1)=EAST_WEST
+LONG_AXIS(O7)=EAST_WEST
+LONG_AXIS(O8)=NORTH_SOUTH
+LONG_AXIS(O9)=NORTH_SOUTH
+LONG_AXIS(OC)=SOUTH_NORTH
+LONG_AXIS(OF)=EAST_WEST
+LONG_AXIS(OH)=EAST_WEST
+LONG_AXIS(OJ)=NORTH_SOUTH
+LONG_AXIS(OP)=EAST_WEST
+LONG_AXIS(OQ)=EAST_WEST
+LONG_AXIS(W1)=EAST_WEST
+LONG_AXIS(W2)=SOUTH_NORTH
+LONG_AXIS(W3)=SOUTH_NORTH
+LONG_AXIS(W4)=SOUTH_NORTH
+LONG_AXIS(W5)=SOUTH_NORTH
+LONG_AXIS(W6)=EAST_WEST
+LONG_AXIS(W7)=EAST_WEST
+LONG_AXIS(W8)=SOUTH_NORTH
+LONG_AXIS(W9)=EAST_WEST
+LONG_AXIS(WA)=NORTH_SOUTH
+PARALLEL(W1,W9)
+WALL_GAP(W1,W9,12.71)
+PARALLEL(W2,W3)
+WALL_GAP(W2,W3,7.96)
+PERPENDICULAR(W1,W2)
+SHORT_WALL_NEAREST(W5,W2,W7,WA,0)
+SHORT_WALL_NEAREST(W6,W3,0.03)
+SHORT_WALL_NEAREST(W8,W4,W9,0)
+SHORT_WALL_NEAREST(WA,W5,W9,0)
+SHORT_WALL_NEAREST(W4,W3,W8,0)
+SHORT_WALL_NEAREST(W7,W5,0)
+NEAR_WALL(O8,W2,0.06)
+NEAR_WALL(OI,W1,0.02)
+NEAR_WALL(OP,W9,0)
+NEAR_WALL(OJ,W2,0.03)
+NEAR_WALL(OB,W2,0.04)
+NEAR_WALL(OC,W2,0.08)
+NEAR_WALL(OQ,W9,0)
+NEAR_WALL(OK,W3,0.01)
+NEAR_WALL(ON,W3,0.2)
+NEAR_WALL(O9,W3,0.04)
+NEAR_WALL(OO,W3,0.2)
+NEAR_WALL(OF,W9,0)
+NEAR_WALL(O7,W1,0)
+NEAR_WALL(OG,W7,0.12)
+NEAR_WALL(OH,W1,0)
+ABOVE_BOUNDS(O6,O1)
+ABOVE_BOUNDS(O4,O1)
+ABOVE_BOUNDS(O2,O1)
+ABOVE_BOUNDS(O5,O1)
+INSIDE_BOUNDS(ON,O9)
+INSIDE_BOUNDS(O3,O2)
+INSIDE_BOUNDS(OO,O9)
+ORDER_WEST_TO_EAST(O4,O2,O6,O5)
+BODY_DIRECTION(P1,WEST)
+NEAR_LONG_SIDE(P1,O1,NORTH)
+ALONG_FRACTION(P1,O1,0.86)
+BODY_FACING_ALONG(P1,P3,O1)
+BODY_DIRECTION(P2,NORTH)
+NEAR_LONG_SIDE(P2,O1,SOUTH)
+ALONG_FRACTION(P2,O1,0.12)
+BODY_FACING_WORKTOP(P2,O1)
+BODY_DIRECTION(P3,EAST)
+NEAR_LONG_SIDE(P3,O1,NORTH)
+ALONG_FRACTION(P3,O1,0.11)
+BODY_FACING_ALONG(P3,P1,O1)
+BODY_DIRECTION(P4,NORTH)
+NEAR_LONG_SIDE(P4,O1,SOUTH)
+ALONG_FRACTION(P4,O1,0.87)
+BODY_FACING_WORKTOP(P4,O1)
+CHARACTER_NEAREST(P1,P4,2.02)
+CHARACTER_NEAREST(P2,P3,2)
+CHARACTER_NEAREST(P3,P2,2)
+CHARACTER_NEAREST(P4,P1,2.02)
+[/RELATION GRAPH]
+
+[WORLD LAYOUT]
+AXES | World axes: +X = east; -X = west; +Z = south; -Z = north.
+MAPPED_EXTENT | X -4.19..4.1 m | Z -3.69..9.35 m | mapped walls only; not a room-area claim
+PLACEMENT | above/inside describe bounding volumes, not proven contact or containment; wall proximity is geometric, not an authored attachment
+R009 LOCK | WALL | W1 | south–north_normal_axis | long_wall_segment | Picture Picture 7
+R010 LOCK | WALL | W2 | west–east_normal_axis | long_wall_segment | Picture Picture 9
+R011 LOCK | WALL | W3 | west–east_normal_axis | long_wall_segment | Picture Picture 8
+R012 LOCK | WALL | W4 | west–east_normal_axis | short_wall_segment | -
+R013 LOCK | WALL | W5 | west–east_normal_axis | short_wall_segment | -
+R014 LOCK | WALL | W6 | south–north_normal_axis | short_wall_segment | -
+R015 LOCK | WALL | W7 | south–north_normal_axis | short_wall_segment | -
+R016 LOCK | WALL | W8 | west–east_normal_axis | short_wall_segment | -
+R017 LOCK | WALL | W9 | south–north_normal_axis | long_wall_segment | -
+R018 LOCK | WALL | WA | east–west_normal_axis | short_wall_segment | -
+R019 LOCK | PARALLEL(W1,W9) | WALL_GAP(W1,W9,12.71) | PARALLEL(W2,W3) | WALL_GAP(W2,W3,7.96) | PERPENDICULAR(W1,W2,90deg) | SHORT_WALL(W5,near=W2,W7,WA,gap=0) | SHORT_WALL(W6,near=W3,gap=0.03) | SHORT_WALL(W8,near=W4,W9,gap=0) | SHORT_WALL(WA,near=W5,W9,gap=0) | SHORT_WALL(W4,near=W3,W8,gap=0) | SHORT_WALL(W7,near=W5,gap=0)
+R020 LOCK | NEAR_WALL | O7 | W1 | gap=0 | contact=plan_footprints
+R021 LOCK | NEAR_WALL | O8 | W2 | gap=0.06
+R022 LOCK | NEAR_WALL | O9 | W3 | gap=0.04
+R023 LOCK | NEAR_WALL | OB | W2 | gap=0.04
+R024 LOCK | NEAR_WALL | OC | W2 | gap=0.08
+R025 LOCK | NEAR_WALL | OF | W9 | gap=0 | contact=plan_footprints
+R026 LOCK | NEAR_WALL | OG | W7 | gap=0.12
+R027 LOCK | NEAR_WALL | OH | W1 | gap=0 | contact=plan_footprints
+R028 LOCK | NEAR_WALL | OI | W1 | gap=0.02
+R029 LOCK | NEAR_WALL | OJ | W2 | gap=0.03
+R030 LOCK | NEAR_WALL | OK | W3 | gap=0.01
+R031 LOCK | NEAR_WALL | ON | W3 | gap=0.2
+R032 LOCK | NEAR_WALL | OO | W3 | gap=0.2
+R033 LOCK | NEAR_WALL | OP | W9 | gap=0 | contact=plan_footprints
+R034 LOCK | NEAR_WALL | OQ | W9 | gap=0 | contact=plan_footprints
+R035 LOCK | PLACEMENT | O2 | above | O1 | u=48.4% | cross=centreline
+R036 LOCK | PLACEMENT | O3 | inside | O2
+R037 LOCK | PLACEMENT | O4 | above | O1 | u=16.6% | cross=0.03away_south
+R038 LOCK | PLACEMENT | O5 | above | O1 | u=82.2% | cross=0.06away_south
+R039 LOCK | PLACEMENT | O6 | above | O1 | u=80.6% | cross=0.45toward_south
+R040 LOCK | PLACEMENT | ON | inside | O9
+R041 LOCK | PLACEMENT | OO | inside | O9
+R042 LOCK | ADJACENT_CENTRES | O1 | O4>O2 1.02;O2>O6 1.12;O6>O5 0.51 | centre to centre
+R043 LOCK | DISTANCE | P1 | base_point_to_footprint | O1=0.25 | metres
+R044 LOCK | DISTANCE | P1 | centre_to_centre | P4=2.02 | metres
+R045 LOCK | DISTANCE | P1 | nearest_object_gap | O5=0.51 | metres
+R046 LOCK | DISTANCE | P2 | base_point_to_footprint | O1=0.25 | metres
+R047 LOCK | DISTANCE | P2 | centre_to_centre | P3=2 | metres
+R048 LOCK | DISTANCE | P2 | nearest_object_gap | O4=0.6 | metres
+R049 LOCK | DISTANCE | P3 | base_point_to_footprint | O1=0.25 | metres
+R050 LOCK | DISTANCE | P3 | centre_to_centre | P2=2 | metres
+R051 LOCK | DISTANCE | P3 | nearest_object_gap | O4=0.49 | metres
+R052 LOCK | DISTANCE | P4 | base_point_to_footprint | O1=0.27 | metres
+R053 LOCK | DISTANCE | P4 | centre_to_centre | P1=2.02 | metres
+R054 LOCK | DISTANCE | P4 | nearest_object_gap | O6=0.22 | metres
+R055 LOCK | DISTANCE | W3 | wall_footprint_gap | W2=7.96 | metres
+R056 LOCK | DISTANCE | W4 | wall_footprint_gap | obj_90b563a311c9=0 | metres
+R057 LOCK | DISTANCE | W5 | wall_footprint_gap | obj_03084f081b0a=0 | metres
+R058 LOCK | DISTANCE | W6 | wall_footprint_gap | obj_5054f76cc26b=0.03 | metres
+R059 LOCK | DISTANCE | W7 | wall_footprint_gap | obj_eeb2c6fac8cb=0 | metres
+R060 LOCK | DISTANCE | W8 | wall_footprint_gap | obj_6fc60a542e5a=0 | metres
+R061 LOCK | DISTANCE | W9 | wall_footprint_gap | W1=12.71 | metres
+R062 LOCK | DISTANCE | WA | wall_footprint_gap | obj_7166cda93cdc=0 | metres
+SCENE_LIMITATIONS | Системы координат метрической карты и раскадровки не подтверждены: недостаточно числовых совпадений объектов для подтверждения осей (2). Перемещения персонажей из Storyboard не применялись.
+[/WORLD LAYOUT]
+
+[CHARACTER STAGING]
+Start-of-take staging. Distances are centre-to-centre unless stated as a footprint or edge distance. Body direction is resolved geometry; the previs models no head turn or gaze.
+R063 LOCK | PERSON | P1 | chara | Chara | body=west | faces=P3(along_O1) | station=O1.north_long_side | u=85.9% | end=east:0.45 | edge_gap=0.25(base_point) | footprint_edge=anatomical_left,ahead | footprint_distance=0.25(bounds) | walls=W1=anatomical_right:2.54;W2=behind:2.74;W3=ahead:5.22;W9=anatomical_left:10.19 | nearest=P4(2.02,anatomical_left,behind)
+R064 LOCK | EQUIPMENT_FROM_PERSON | O2:1.2ahead,1anatomical_left,centre=1.56;O4:2.22ahead,0.97anatomical_left,centre=2.42;O5:0.12ahead,0.94anatomical_left,centre=0.95;O6:0.17ahead,1.45anatomical_left,centre=1.46
+SYNC | coordinate_frame_unverified; Blocking Map state used
+R065 LOCK | PERSON | P2 | niza | Niza | body=north | faces=P3(across_O1) | station=O1.south_long_side | u=12.2% | end=west:0.39 | edge_gap=0.25(base_point) | footprint_edge=centreline,ahead | footprint_distance=0.25(bounds) | walls=W3=anatomical_left:2.86;W1=ahead:4.53;W2=anatomical_right:5.09;W9=behind:8.19 | nearest=P3(2,anatomical_left,ahead)
+R066 LOCK | EQUIPMENT_FROM_PERSON | O2:1ahead,1.16anatomical_right,centre=1.53;O4:1.03ahead,0.14anatomical_right,centre=1.04;O5:1.06ahead,2.24anatomical_right,centre=2.48;O6:0.55ahead,2.19anatomical_right,centre=2.26
+SYNC | coordinate_frame_unverified; Blocking Map state used
+R067 LOCK | PERSON | P3 | tair | Tair | body=east | faces=P1(along_O1) | station=O1.north_long_side | u=10.9% | end=west:0.35 | edge_gap=0.25(base_point) | footprint_edge=anatomical_right,behind | footprint_distance=0.25(bounds) | walls=W1=anatomical_left:2.54;W3=behind:2.82;W2=ahead:5.14;W9=anatomical_right:10.19 | nearest=P2(2,anatomical_right,ahead)
+R068 LOCK | EQUIPMENT_FROM_PERSON | O2:1.19ahead,1.01anatomical_right,centre=1.56;O4:0.17ahead,0.97anatomical_right,centre=0.99;O5:2.27ahead,0.95anatomical_right,centre=2.47;O6:2.22ahead,1.46anatomical_right,centre=2.66
+SYNC | coordinate_frame_unverified; Blocking Map state used
+R069 LOCK | PERSON | P4 | irma | Irma | body=north | faces=P1(across_O1) | station=O1.south_long_side | u=86.9% | end=east:0.42 | edge_gap=0.27(base_point) | footprint_edge=centreline,ahead | footprint_distance=0.27(bounds) | walls=W2=anatomical_right:2.7;W1=ahead:4.55;W3=anatomical_left:5.25;W9=behind:8.17 | nearest=P1(2.02,anatomical_left,ahead)
+R070 LOCK | EQUIPMENT_FROM_PERSON | O2:1.02ahead,1.23anatomical_left,centre=1.6;O4:1.05ahead,2.25anatomical_left,centre=2.48;O5:1.08ahead,0.15anatomical_left,centre=1.09;O6:0.57ahead,0.2anatomical_left,centre=0.6
+SYNC | coordinate_frame_unverified; Blocking Map state used
+R071 LOCK | SIDE_GROUP | O1 | north | members=P3,P1 | adjacent_centre=2.4 | facing=mutual_along_axis
+R072 LOCK | SIDE_GROUP | O1 | south | members=P2,P4 | adjacent_centre=2.39 | facing=worktop
+R073 LOCK | SIDE_PAIR | O1 | opposite_long_sides | north_south
+No character walks or changes station during the take.
+[/CHARACTER STAGING]
+
+[SHOTS]
+EDIT | shot_01 0.000–2.000 s; shot_02 2.000–4.625 s; shot_03 4.625–7.000 s; shot_04 7.000–10.000 s. Cuts are hard and instantaneous.
+PROJECTION | fov_cap=55deg | tangent_scale=1.05 | barrel=0.009 | applied by the renderer to every shot
+SHOT 01 | 0.000–2.000 s | frames 0–47
+CAMERA: R074 LOCK | shot_01 | pos=2.9,1.95,3.1 | look=0.3,1.15,0 | fov_y=42 | mode=metric | motion=static | dir=north | anchor=OG | anchor_side=south | anchor_end=west | anchor_gap=0.06 | anchor_centre=0.35 | axis_rel=diagonal,51deg
+CAST (opening frame; 4 confirmed visible characters):
+Niza | <Subject 1> | Picture 1 | P2 | vis=raster | bbox=X18%–25%,Y34%–82% | h=48% | area=2.2% | cdepth=4.35 | sdepth=4.07–4.56 | band=midground | view=rear_three_quarter | side=rear | angle=117deg | body_world=north | body_screen=screen_right | camera_distance=4.59 | camera_rise=0.37 | R075 LOCK
+Tair | <Subject 4> | Picture 4 | P3 | vis=raster | bbox=X41%–46%,Y28%–49% | h=21% | area=0.8% | cdepth=5.86 | sdepth=5.55–6.02 | band=midground | view=front_three_quarter | side=anatomical_right | angle=45deg | body_world=east | body_screen=screen_right | camera_distance=5.8 | camera_rise=0.19 | occluded_by=O1 | visible_fraction=55% | R076 LOCK
+Irma | <Subject 3> | Picture 3 | P4 | vis=raster | bbox=X46%–57%,Y39%–100% | h=61% | area=5.2% | cdepth=2.83 | sdepth=2.54–3.07 | band=midground | view=rear_three_quarter | side=rear | angle=141deg | body_world=north | body_screen=screen_right | camera_distance=2.69 | camera_rise=0.35 | crop=bottom | R077 LOCK
+Chara | <Subject 2> | Picture 2 | P1 | vis=raster | bbox=X69%–74%,Y34%–57% | h=22% | area=1% | cdepth=4.37 | sdepth=4.06–4.42 | band=midground | view=profile | side=anatomical_left | angle=112deg | body_world=west | body_screen=screen_left | camera_distance=4.45 | camera_rise=0.37 | occluded_by=O1 | visible_fraction=49% | R078 LOCK
+COMPOSITION:
+R079 LOCK | O1 | vis=raster | bbox=X24%–77%,Y47%–100% | sdepth=2.75–5.89 | area=16.9% | crop=bottom | zone=midground
+R080 LOCK | O2 | vis=proxy | bbox=X40%–53%,Y30%–56% | cdepth=4.26 | area=2.4% | visible_fraction=78% | zone=unconfirmed
+R081 LOCK | O3 | vis=proxy | bbox=X44%–48%,Y40%–45% | cdepth=4.27 | area=0.2% | zone=unconfirmed
+R082 LOCK | O4 | vis=proxy | bbox=X31%–41%,Y13%–51% | cdepth=4.87 | area=3.4% | zone=unconfirmed
+R083 LOCK | O5 | vis=proxy | bbox=X57%–67%,Y47%–60% | cdepth=3.68 | area=1.1% | zone=unconfirmed
+R084 LOCK | O6 | vis=proxy | bbox=X53%–61%,Y50%–64% | cdepth=3.33 | area=0.6% | visible_fraction=45% | zone=unconfirmed
+R085 LOCK | O7 | vis=raster | bbox=X84%–100%,Y17%–71% | sdepth=5.13–6.16 | area=7.7% | crop=right | span=midground+background
+R086 LOCK | O9 | vis=raster | bbox=X0%–35%,Y26%–70% | sdepth=5.31–8.06 | area=10.6% | crop=left | span=midground+background
+R087 LOCK | OE | vis=raster | bbox=X40%–43%,Y29%–48% | sdepth=8.48–9.08 | area=0.3% | zone=background
+R088 LOCK | OG | vis=raster | bbox=X85%–100%,Y86%–100% | sdepth=0.42–0.52 | area=1.5% | crop=right,bottom | zone=foreground
+R089 LOCK | OH | vis=raster | bbox=X47%–58%,Y20%–52% | sdepth=7.7–9.06 | area=2.4% | zone=background
+R090 LOCK | OI | vis=raster | bbox=X58%–62%,Y26%–53% | sdepth=7.11–7.72 | area=1% | zone=background
+R091 LOCK | OK | vis=raster | bbox=X35%–40%,Y29%–48% | sdepth=8.07–8.67 | area=1% | zone=background
+R092 LOCK | W1 | kind=wall | vis=raster | bbox=X42%–100%,Y8%–64% | sdepth=5.23–9.37 | area=13.6% | crop=right | span=midground+background
+R093 LOCK | W3 | kind=wall | vis=raster | bbox=X0%–42%,Y9%–29% | sdepth=5.64–9.38 | area=6.3% | crop=left | span=midground+background
+R094 LOCK | PROJECTED_BOUNDS | fully_inside P1,P2,OE,O6,OI,O4,O2,O5,OK,ON,O3,OO,OH,P3 | clipped P4:X43.1%–59.9%,Y36.1%–116.4%(bottom);W3(left);O1(bottom);OM(right,bottom);O9(left);W1(right);L1(left,top,bottom);O7(right);OG(right,bottom);W7(left,right,top,bottom) | fully_outside OL,OA,O8,OD,W2,OJ,W6,OB,W8,OC,W4,W9,OF | unmasked projection, not confirmed visible pixels
+R095 LOCK | PROJECTED_AXIS | OG | state=outside | orientation=diagonal | screen=screen_left | depth=recedes | sampled projection, not a confirmed edge
+R096 LOCK | SCREEN_RELATIONS | order P1>P4,P1>P2,P1<OG,P1>P3,P4>P2,P4<OG,P2<OG,P2<P3,OG>P3 | overlap P4~P3(partial) | axis-aligned intervals
+R097 LOCK | BACKGROUND | P1 | ray_hits=W1 at 2.83 beyond the body centre | around=W1(6.5–7.37) | ray hit is bounding geometry
+R098 LOCK | BACKGROUND | P2 | ray_hits=W3 at 3.31 beyond the body centre | around=O9(6.22–7.32);W3(6.68–7.67) | ray hit is bounding geometry
+R099 LOCK | BACKGROUND | P3 | ray_hits=W1 at 3.64 beyond the body centre | around=W1(8.78–9.37);OH(8.58–9.06);OE(8.48–9.08) | ray hit is bounding geometry
+R100 LOCK | BACKGROUND | P4 | around=OH(7.74–9.06);W1(7.5–9.37);OI(7.11–7.59) | ray hit is bounding geometry
+R101 LOCK | REFERENCE_PLANE | L1 | plane=approximate | bbox=off_frame | beyond_plane=none
+R102 LOCK | PERIPHERAL | O8 | position=beyond_screen_right | cdepth=3.84
+R103 LOCK | PERIPHERAL | OA | position=beyond_screen_left | cdepth=4.67
+R104 LOCK | PERIPHERAL | OB | position=beyond_screen_right | cdepth=4.25
+R105 LOCK | PERIPHERAL | OC | position=beyond_screen_right | cdepth=2.55
+R106 LOCK | PERIPHERAL | OJ | position=beyond_screen_right | cdepth=1.13
+R107 LOCK | PERIPHERAL | OL | position=beyond_screen_left | cdepth=4.3
+R108 LOCK | PERIPHERAL | W2 | position=beyond_screen_right | cdepth=2.08
+R109 LOCK | PERIPHERAL | W4 | position=beyond_screen_left | cdepth=3.29
+R110 LOCK | PERIPHERAL | W6 | position=beyond_screen_left | cdepth=3.91
+R111 LOCK | UNRESOLVED | OM | reason=not_resolved
+R112 LOCK | UNRESOLVED | ON | reason=not_resolved
+R113 LOCK | UNRESOLVED | OO | reason=not_resolved
+R114 LOCK | UNRESOLVED | W5 | reason=not_projectable_beyond_near_plane
+R115 LOCK | UNRESOLVED | W7 | reason=not_resolved
+R116 LOCK | OFFSCREEN | OUTSIDE_VIEW=OD | OCCLUDED=none | BEHIND_CAMERA=none | NOT_PRESENT=none | FAR_OUTSIDE_VIEW=OF,W8,W9 | FAR_BEHIND_CAMERA=OP,OQ,WA | these stay in WORLD LAYOUT
+R117 LOCK | VISIBILITY_SCOPE | frames=48 | present_in_all_frames=P1,P4,P2,P3
+SCREEN MAP | shot_01
+FRAME=0
+TIME=0.000
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+DOTS=n means n consecutive . cells; every other token is one cell.
+00 L1 .31
+01 .32
+02 .32
+03 .6 W3 .25
+04 .32
+05 .11 O4 .20
+06 .12 OK OE P3 . OH .5 W1 .9
+07 .14 O2+O3 .4 OI .9 O7 .2
+08 .5 O9 .16 P1 .9
+09 .19 O5 .12
+10 .6 P2 .11 O6 .13
+11 .32
+12 .16 P4 .15
+13 .16 O1 .15
+14 .32
+15 .32
+16 .29 OG .2
+17 .32
+VISIBLE_RASTER: O1, O7, O9, OE, OG, OH, OI, OK, P1, P2, P3, P4, W1, W3
+VISIBLE_PROXY: O2, O3, O4, O5, O6
+REFERENCE_PLANES: L1
+PERIPHERAL: O8, OA, OB, OC, OJ, OL, W2, W4, W6
+BEHIND_CAMERA: OP, OQ, WA
+OUTSIDE_VIEW: OD, OF, W8, W9
+UNRESOLVED: OM, ON, OO, W5, W7
+PERFORMANCE: SPEECH A1 active (0.000–2.000 s; event in AUDIO) AUTHOR 0.000–2.000 s: <Picture 3> — Irma stands at the south-east of the table, black armoured gloves folded in front of her, body facing north, eyes fixed across the table on <Picture 2> — Chara; <Picture 1> — Niza stands still beside her to the west, gaze on the containment chamber; <Picture 2> — Chara stands opposite with one hand on the table edge, and <Picture 4> — Tair stands at the north-west, silent and still AUTHOR 0.000–2.000 s: All four figures are separate and clearly readable throughout At take start P1: one hand resting on its edge; her gaze on the artefact inside the transparent containment chamber At take start P3: one hand resting on its edge; his gaze on the artefact At take start P2: her hands off the table edge; her gaze on the artefact At take start P4: her black armoured gloves folded in front of her; her eyes directly on Chara
+R118 | PERFORMANCE_EVENT | shot_01 | 0.000–2.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P2,P1,P4,P3
+R119 | PERFORMANCE_EVENT | shot_01 | 0.000–2.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=none
+R120 | PERFORMANCE_EVENT | take_start | P1 | gestures=2 | text_in=PERFORMANCE
+R121 | PERFORMANCE_EVENT | take_start | P3 | gestures=2 | text_in=PERFORMANCE
+R122 | PERFORMANCE_EVENT | take_start | P2 | gestures=2 | text_in=PERFORMANCE
+R123 | PERFORMANCE_EVENT | take_start | P4 | gestures=2 | text_in=PERFORMANCE
+CHANGES: No camera or resolved character-composition change is recorded before the cut at 2.000 s (SAMPLED).
+SHOT 02 | 2.000–4.625 s | frames 48–110
+CAMERA: R124 LOCK | shot_02 | pos=-1.55,1.62,1.95 | look=1.1,1.45,0.25 | fov_y=46 | mode=metric | motion=static | dir=north | anchor=O1 | anchor_side=south | anchor_end=west | anchor_gap=1.2 | anchor_centre=2.52 | axis_rel=diagonal,33deg
+CAST (opening frame; 3 confirmed visible characters):
+Niza | <Subject 1> | Picture 1 | P2 | vis=raster | bbox=X0%–25%,Y40%–100% | h=60% | area=11.4% | cdepth=0.88 | sdepth=0.7–1.08 | band=foreground | view=rear | side=rear | angle=158deg | body_world=north | body_screen=screen_left | camera_distance=1.03 | camera_rise=0.04 | crop=left,bottom | R125 LOCK
+Chara | <Subject 2> | Picture 2 | P1 | vis=raster | bbox=X31%–37%,Y43%–66% | h=22% | area=1.2% | cdepth=3.94 | sdepth=3.74–4.03 | band=midground | view=front_three_quarter | side=anatomical_left | angle=47deg | body_world=west | body_screen=screen_left | camera_distance=4.03 | camera_rise=0.04 | occluded_by=O1 | visible_fraction=47% | R126 LOCK
+Irma | <Subject 3> | Picture 3 | P4 | vis=raster | bbox=X62%–69%,Y42%–100% | h=58% | area=3.3% | cdepth=2.88 | sdepth=2.63–3.02 | band=midground | view=profile | side=anatomical_left | angle=108deg | body_world=north | body_screen=screen_left | camera_distance=2.93 | camera_rise=0.02 | crop=bottom | R127 LOCK
+Tair | <Subject 4> | Picture 4 | P3 | vis=outside_view | R128 LOCK
+COMPOSITION:
+R129 LOCK | O1 | vis=raster | bbox=X0%–63%,Y62%–100% | sdepth=1.39–4.13 | area=14% | crop=left,bottom | span=foreground+midground
+R130 LOCK | O2 | vis=proxy | bbox=X17%–39%,Y34%–79% | cdepth=2.37 | area=8.8% | visible_fraction=98% | zone=unconfirmed
+R131 LOCK | O3 | vis=proxy | bbox=X26%–31%,Y52%–60% | cdepth=2.37 | area=0.5% | zone=unconfirmed
+R132 LOCK | O4 | vis=proxy | bbox=X0%–7%,Y0%–79% | cdepth=1.51 | area=3% | visible_fraction=44% | zone=unconfirmed
+R133 LOCK | O5 | vis=proxy | bbox=X40%–49%,Y54%–66% | cdepth=3.32 | area=1.1% | zone=unconfirmed
+R134 LOCK | O6 | vis=proxy | bbox=X48%–58%,Y56%–69% | cdepth=3 | area=1.2% | zone=unconfirmed
+R135 LOCK | O7 | vis=raster | bbox=X14%–32%,Y29%–72% | sdepth=5.29–6.84 | area=6.1% | span=midground+background
+R136 LOCK | O8 | vis=raster | bbox=X38%–46%,Y39%–63% | sdepth=6.28–6.73 | area=1.8% | zone=background
+R137 LOCK | OB | vis=raster | bbox=X36%–38%,Y39%–63% | sdepth=6.96–7.15 | area=0.3% | zone=background
+R138 LOCK | OC | vis=raster | bbox=X46%–68%,Y29%–66% | sdepth=5.2–6.48 | area=6.5% | span=midground+background
+R139 LOCK | OD | vis=raster | bbox=X100%–100%,Y86%–86% | sdepth=4.29–4.29 | area=<0.1% | crop=right | zone=midground
+R140 LOCK | OJ | vis=raster | bbox=X68%–92%,Y36%–87% | sdepth=4.13–5.05 | area=8.6% | zone=midground
+R141 LOCK | OM | vis=raster | bbox=X74%–79%,Y42%–86% | sdepth=4.19–4.56 | area=2% | zone=midground
+R142 LOCK | W1 | kind=wall | vis=raster | bbox=X0%–36%,Y17%–77% | sdepth=4.5–7.57 | area=5% | crop=left | span=midground+background
+R143 LOCK | W2 | kind=wall | vis=raster | bbox=X36%–100%,Y16%–86% | sdepth=4.26–7.56 | area=12.7% | crop=right | span=midground+background
+R144 LOCK | PROJECTED_BOUNDS | fully_inside P1,O6,O8,OJ,O2,OB,O5,OC,OM,O3,O7 | clipped P4:X59.2%–72%,Y40.4%–112.9%(bottom);P2:X-25.2%–33.9%,Y31.2%–289.8%(left,bottom);OD(right);W2(right);O4(left,top);O1(left,bottom);W1(left,top,bottom) | fully_outside OE,W5,W3,OI,OP,WA,OK,W9,O9,OO,L1,OG,OH,W7,P3 | unmasked projection, not confirmed visible pixels
+R145 LOCK | PROJECTED_AXIS | O1 | state=enters | orientation=diagonal | screen=screen_right | depth=recedes | sampled projection, not a confirmed edge
+R146 LOCK | SCREEN_RELATIONS | order P1<P4,P1>P2,P4>P2 | overlap P1~O1(partial),P4~O1(partial),P2~O1(partial) | axis-aligned intervals
+R147 LOCK | BACKGROUND | P1 | ray_hits=W1 at 3.53 beyond the body centre | around=O7(6.35–6.84);O8(6.54–6.73);OB(6.96–7.15) | ray hit is bounding geometry
+R148 LOCK | BACKGROUND | P2 | around=O7(5.29–6.84);W1(4.5–7.22) | ray hit is bounding geometry
+R149 LOCK | BACKGROUND | P4 | ray_hits=W2 at 2.95 beyond the body centre | around=OC(5.2–5.64);OJ(4.82–5.05);W2(5.3–5.89) | ray hit is bounding geometry
+R150 LOCK | PERIPHERAL | L1 | position=beyond_screen_right | cdepth=0.66
+R151 LOCK | PERIPHERAL | OG | position=beyond_screen_right | cdepth=3.47
+R152 LOCK | PERIPHERAL | OH | position=beyond_screen_left | cdepth=2.31
+R153 LOCK | PERIPHERAL | OI | position=beyond_screen_left | cdepth=3.28
+R154 LOCK | PERIPHERAL | W5 | position=beyond_screen_right | cdepth=3.49
+R155 LOCK | PERIPHERAL | W7 | position=beyond_screen_right | cdepth=3.31
+R156 LOCK | OFFSCREEN | BEHIND_CAMERA=OA,OL,ON,W6 | OUTSIDE_VIEW=O9,W3 | REFERENCE_PLANE=none | OCCLUDED=none | UNRESOLVED=none | NOT_PRESENT=none | FAR_OUTSIDE_VIEW=OE,OK,OO,OP,W9,WA | FAR_BEHIND_CAMERA=OF,OQ,W4,W8 | these stay in WORLD LAYOUT
+R157 LOCK | VISIBILITY_SCOPE | frames=63 | present_in_all_frames=P1,P4,P2
+SCREEN MAP | shot_02
+FRAME=48
+TIME=2.000
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+DOTS=n means n consecutive . cells; every other token is one cell.
+00 .32
+01 .32
+02 .32
+03 .32
+04 .32
+05 .32
+06 .32
+07 . O4 .30
+08 .5 W1 .12 OC .13
+09 .7 O7 .2 P1 OB . O8 .7 W2 .10
+10 .8 O2 O3 .4 O5 .17
+11 .16 O6 .7 OM OJ .6
+12 .3 P2 .17 P4 .10
+13 .32
+14 .10 O1 .21
+15 .31 OD
+16 .32
+17 .32
+VISIBLE_RASTER: O1, O7, O8, OB, OC, OD, OJ, OM, P1, P2, P4, W1, W2
+VISIBLE_PROXY: O2, O3, O4, O5, O6
+PERIPHERAL: L1, OG, OH, OI, P3, W5, W7
+BEHIND_CAMERA: OA, OF, OL, ON, OQ, W4, W6, W8
+OUTSIDE_VIEW: O9, OE, OK, OO, OP, W3, W9, WA
+PERFORMANCE: SPEECH A1 active (2.000–3.300 s; event in AUDIO) 3.300 <Picture 2> — Chara turns her head from the artefact and looks directly at <Picture 3> — Irma across the table without answering. Her body, stance and hand contact with the table edge remain unchanged. <Picture 3> — Irma does not move her body or her folded hands, and she does not speak again. <Picture 1> — Niza and <Picture 4> — Tair remain silent and still, their gazes on the artefact. AUTHOR 2.000–4.625 s: Framing goal: <Picture 3> — Irma in the foreground facing north and speaking, <Picture 2> — Chara across the table listening, <Picture 1> — Niza and <Picture 4> — Tair both within the frame AUTHOR 2.000–4.625 s: <Picture 3> (Irma) says in English: "why are its systems compatible with human biology?" Speech interval 00:00.000–00:03.300. The cyan-lit chamber and orange hardware indicators of the plinth sit low in the foreground AUTHOR 2.000–4.625 s: Only Irma's lips move; the other three remain silent and do not articulate
+R158 | PERFORMANCE_EVENT | shot_02 | 2.000–4.625 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P2,P1,P4,P3
+R159 | AUTHOR_CONFLICT | 2.000–4.625 | author_requires=P3 | resolved_confirmed=P2,P1,P4 | resolved geometry wins; the author sentence is retained verbatim
+R160 | PERFORMANCE_EVENT | shot_02 | 2.000–4.625 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P4
+R161 | PERFORMANCE_EVENT | shot_02 | 2.000–4.625 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P4
+CHANGES: No camera or resolved character-composition change is recorded before the cut at 4.625 s (SAMPLED).
+SHOT 03 | 4.625–7.000 s | frames 111–167
+CAMERA: R162 LOCK | shot_03 | pos=0.884,1.42,0.82 | look=0.03,1.35,-0.13 | fov_y=38 | mode=metric | motion=moving(kf=2) | dir=north | anchor=O1 | anchor_side=south | anchor_end=east | anchor_gap=0.07 | anchor_centre=1.17 | axis_rel=diagonal,48deg | subject=P3 | subject_side=anatomical right | subject_view=front_three-quarter | eye_distance=2.79 | eye_offset=-0.34(below)
+R163 LOCK | CAMERA_KEYFRAMES | shot_03 | 4.600:pos=0.88,1.42,0.82,look=0.03,1.35,-0.13,fov=38;7.000:pos=1.28,1.42,0.82,look=0.03,1.35,-0.13,fov=38 | resolved control times; interpolation is the rendered edit
+CAST (opening frame; 1 confirmed visible character):
+Tair | <Subject 4> | Picture 4 | P3 | vis=raster | bbox=X34%–46%,Y21%–71% | h=50% | area=4.7% | cdepth=2.77 | sdepth=2.53–2.91 | band=midground | view=front_three_quarter | side=anatomical_right | angle=41deg | body_world=east | body_screen=screen_right | camera_distance=2.79 | camera_rise=-0.34 | occluded_by=O1 | visible_fraction=64% | R164 LOCK
+Chara | <Subject 2> | Picture 2 | P1 | vis=outside_view | R165 LOCK
+Irma | <Subject 3> | Picture 3 | P4 | vis=unresolved | R166 LOCK
+Niza | <Subject 1> | Picture 1 | P2 | vis=outside_view | R167 LOCK
+COMPOSITION:
+R168 LOCK | O1 | vis=raster | bbox=X0%–100%,Y66%–100% | sdepth=1.12–2.79 | area=24.6% | crop=left,right,bottom | span=foreground+midground
+R169 LOCK | O2 | vis=proxy | bbox=X17%–68%,Y0%–100% | cdepth=1.2 | area=49.2% | zone=unconfirmed
+R170 LOCK | O3 | vis=proxy | bbox=X36%–50%,Y39%–58% | cdepth=1.2 | area=2.5% | zone=unconfirmed
+R171 LOCK | O4 | vis=proxy | bbox=X2%–29%,Y0%–79% | cdepth=1.89 | area=19.8% | zone=unconfirmed
+R172 LOCK | O9 | vis=raster | bbox=X0%–28%,Y25%–73% | sdepth=3.8–5 | area=11.6% | crop=left | zone=midground
+R173 LOCK | OE | vis=raster | bbox=X37%–43%,Y36%–39% | sdepth=5.56–5.93 | area=0.1% | zone=midground
+R174 LOCK | OH | vis=raster | bbox=X49%–67%,Y17%–79% | sdepth=4.79–5.92 | area=10.3% | zone=midground
+R175 LOCK | OI | vis=raster | bbox=X70%–77%,Y26%–82% | sdepth=4.12–4.5 | area=3.8% | zone=midground
+R176 LOCK | OK | vis=raster | bbox=X27%–37%,Y35%–67% | sdepth=5.16–5.53 | area=2.2% | zone=midground
+R177 LOCK | W1 | kind=wall | vis=raster | bbox=X41%–100%,Y0%–90% | sdepth=3.65–6.44 | area=27.8% | crop=right,top | span=midground+background
+R178 LOCK | W3 | kind=wall | vis=raster | bbox=X0%–41%,Y1%–36% | sdepth=4.21–6.44 | area=8.5% | crop=left | span=midground+background
+R179 LOCK | PROJECTED_BOUNDS | fully_inside OE,OI,OK,O3,OO,OH | clipped O6(right,bottom);W3(left,top,bottom);O4(top);O2(top,bottom);O1(left,right,bottom);O9(left,bottom);W1(right,top,bottom);P3:X31.1%–49.5%,Y17.1%–120%(bottom) | fully_outside P1,P2,OL,OA,O8,W2,W6,OB,O5,OC,W4,ON,L1,O7 | unmasked projection, not confirmed visible pixels
+R180 LOCK | PROJECTED_AXIS | O1 | state=enters | orientation=diagonal | screen=screen_left | depth=recedes | sampled projection, not a confirmed edge
+R181 LOCK | SCREEN_RELATIONS | order none | overlap O1~P3(partial) | axis-aligned intervals
+R182 LOCK | BACKGROUND | P3 | ray_hits=W3 at 3.78 beyond the body centre | around=W1(5.73–6.44);W3(5.61–6.44);OK(5.16–5.53) | ray hit is bounding geometry
+R183 LOCK | PERIPHERAL | O5 | position=beyond_screen_right | cdepth=0.54
+R184 LOCK | PERIPHERAL | O7 | position=beyond_screen_right | cdepth=2.25
+R185 LOCK | PERIPHERAL | ON | position=beyond_screen_left | cdepth=2.91
+R186 LOCK | UNRESOLVED | L1 | reason=not_resolved
+R187 LOCK | UNRESOLVED | O6 | reason=not_resolved
+R188 LOCK | UNRESOLVED | OO | reason=not_resolved
+R189 LOCK | OFFSCREEN | BEHIND_CAMERA=OD,OG,OJ,OM,W7 | OUTSIDE_VIEW=OC,W2 | REFERENCE_PLANE=none | OCCLUDED=none | NOT_PRESENT=none | FAR_OUTSIDE_VIEW=O8,OA,OB,OL,W4,W6 | FAR_BEHIND_CAMERA=OF,OP,OQ,W5,W8,W9,WA | these stay in WORLD LAYOUT
+R190 LOCK | VISIBILITY_SCOPE | frames=57 | confirmed=P3 in every sampled frame
+SCREEN MAP | shot_03
+FRAME=111
+TIME=4.625
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+DOTS=n means n consecutive . cells; every other token is one cell.
+00 .32
+01 .32
+02 .32
+03 .6 W3 .25
+04 .32
+05 .32
+06 .12 OE .19
+07 .4 O4 .27
+08 .4 O9 .7 P3 O3 .4 OH .3 W1 .9
+09 .10 OK .2 O2 .9 OI .8
+10 .32
+11 .32
+12 .32
+13 .32
+14 .16 O1 .15
+15 .32
+16 .32
+17 .32
+VISIBLE_RASTER: O1, O9, OE, OH, OI, OK, P3, W1, W3
+VISIBLE_PROXY: O2, O3, O4
+PERIPHERAL: O5, O7, ON, P1, P2
+BEHIND_CAMERA: OD, OF, OG, OJ, OM, OP, OQ, W5, W7, W8, W9, WA
+OUTSIDE_VIEW: O8, OA, OB, OC, OL, W2, W4, W6
+UNRESOLVED: L1, O6, OO, P4
+PERFORMANCE: AUTHOR 4.625–7.000 s: Framing goal: the transparent chamber and the green-lit artefact in front, with <Picture 2> — Chara and <Picture 3> — Irma both visible past it on either long side, <Picture 4> — Tair and <Picture 1> — Niza remaining within the depth of the frame AUTHOR 4.625–7.000 s: Chara's expression is thoughtful and uneasy, her eyes on the artefact
+R191 | PERFORMANCE_EVENT | shot_03 | 4.625–7.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P2,P1,P4,P3
+R192 | AUTHOR_CONFLICT | 4.625–7.000 | author_requires=P2,P1,P4 | resolved_confirmed=P3 | resolved geometry wins; the author sentence is retained verbatim
+R193 | PERFORMANCE_EVENT | shot_03 | 4.625–7.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P1
+R194 | AUTHOR_CONFLICT | 4.625–7.000 | author_requires=P1 | resolved_confirmed=P3 | resolved geometry wins; the author sentence is retained verbatim
+CHANGES: camera_move=1, scale_change=1, visibility_change=2 resolved change records below; every record is one resolved change.
+R195 LOCK | CHANGE | camera_move | 4.600 | 7.000 | camera | plan_distance=0.4 | toward=east | resolved interval
+R196 LOCK | CHANGE | scale_change | 6.958 | apparent_height | 50.3%→45.0% | screen coverage, not physical size | cause=camera | rendered frame
+R197 LOCK | CHANGE | visibility_change | 5.000 | screen_category | NEAR_CLIP→OUTSIDE | cause=camera | exit=lower | rendered frame
+R198 LOCK | CHANGE | visibility_change | 5.625 | screen_category | OUTSIDE→VISIBLE | cause=camera | exit=lower | rendered frame
+SHOT 04 | 7.000–10.000 s | frames 168–239
+CAMERA: R199 LOCK | shot_04 | pos=0.137,1.6,-2.063 | look=0.737,1.35,0.987 | fov_y=44 | mode=metric | motion=moving(kf=2) | dir=south | anchor=O1 | anchor_side=north | anchor_end=- | anchor_gap=1.31 | anchor_centre=2.06 | axis_rel=diagonal,79deg
+R200 LOCK | CAMERA_KEYFRAMES | shot_04 | 7.000:pos=0.137,1.6,-2.063,look=0.737,1.35,0.987,fov=44;10.000:pos=0.287,1.6,-1.513,look=0.737,1.35,0.987,fov=44 | resolved control times; interpolation is the rendered edit
+CAST (opening frame; 3 confirmed visible characters):
+Chara | <Subject 2> | Picture 2 | P1 | vis=raster | bbox=X0%–18%,Y36%–100% | h=64% | area=9.8% | cdepth=1.3 | sdepth=1.07–1.52 | band=foreground | view=front_three_quarter | side=anatomical_right | angle=45deg | body_world=west | body_screen=screen_right | camera_distance=1.5 | camera_rise=0.02 | crop=left,bottom | R201 LOCK
+Irma | <Subject 3> | Picture 3 | P4 | vis=raster | bbox=X35%–45%,Y38%–66% | h=28% | area=2.1% | cdepth=3.29 | sdepth=3.1–3.31 | band=midground | view=frontal | side=front | angle=20deg | body_world=north | body_screen=toward_camera | camera_distance=3.27 | camera_rise=0 | occluded_by=O1 | visible_fraction=55% | R202 LOCK
+Niza | <Subject 1> | Picture 1 | P2 | vis=raster | bbox=X88%–100%,Y39%–71% | h=32% | area=3% | cdepth=2.81 | sdepth=2.63–2.9 | band=midground | view=front_three_quarter | side=anatomical_right | angle=23deg | body_world=north | body_screen=toward_camera | camera_distance=3.33 | camera_rise=0.02 | occluded_by=O1 | visible_fraction=56% | crop=right | R203 LOCK
+Tair | <Subject 4> | Picture 4 | P3 | vis=outside_view | R204 LOCK
+COMPOSITION:
+R205 LOCK | O1 | vis=raster | bbox=X17%–100%,Y65%–100% | sdepth=1.28–3.08 | area=26.1% | crop=right,bottom | span=foreground+midground
+R206 LOCK | O2 | vis=proxy | bbox=X58%–80%,Y26%–82% | cdepth=2.01 | area=11.7% | zone=unconfirmed
+R207 LOCK | O3 | vis=proxy | bbox=X65%–70%,Y49%–59% | cdepth=2.01 | area=0.5% | zone=unconfirmed
+R208 LOCK | O4 | vis=proxy | bbox=X93%–100%,Y0%–83% | cdepth=1.76 | area=4.8% | zone=unconfirmed
+R209 LOCK | O5 | vis=proxy | bbox=X26%–40%,Y55%–76% | cdepth=2.18 | area=2.8% | zone=unconfirmed
+R210 LOCK | O6 | vis=proxy | bbox=X34%–46%,Y54%–69% | cdepth=2.67 | area=1.7% | zone=unconfirmed
+R211 LOCK | OD | vis=raster | bbox=X15%–22%,Y38%–75% | sdepth=5.15–5.36 | area=1.9% | zone=midground
+R212 LOCK | OF | vis=raster | bbox=X75%–88%,Y47%–59% | sdepth=9.93–10.71 | area=1.4% | zone=background
+R213 LOCK | OG | vis=raster | bbox=X21%–30%,Y38%–71% | sdepth=5.01–5.59 | area=2.7% | zone=midground
+R214 LOCK | OJ | vis=raster | bbox=X0%–16%,Y31%–65% | sdepth=3.5–4.68 | area=1.4% | crop=left | zone=midground
+R215 LOCK | OM | vis=raster | bbox=X9%–13%,Y58%–62% | sdepth=3.62–3.85 | area=0.1% | zone=midground
+R216 LOCK | OP | vis=raster | bbox=X44%–54%,Y47%–58% | sdepth=10.92–11.53 | area=1% | zone=background
+R217 LOCK | OQ | vis=raster | bbox=X58%–69%,Y47%–58% | sdepth=10.45–11.03 | area=1.2% | zone=background
+R218 LOCK | W2 | kind=wall | vis=raster | bbox=X0%–16%,Y9%–38% | sdepth=4.01–5.38 | area=3% | crop=left | zone=midground
+R219 LOCK | W5 | kind=wall | vis=raster | bbox=X15%–19%,Y16%–38% | sdepth=5.32–5.81 | area=0.7% | zone=midground
+R220 LOCK | W6 | kind=wall | vis=raster | bbox=X99%–100%,Y12%–51% | sdepth=4.6–4.74 | area=0.2% | crop=right | zone=midground
+R221 LOCK | W7 | kind=wall | vis=raster | bbox=X19%–36%,Y17%–66% | sdepth=5.49–5.82 | area=4.9% | zone=midground
+R222 LOCK | W8 | kind=wall | vis=raster | bbox=X90%–100%,Y24%–51% | sdepth=7.69–10.28 | area=1.5% | zone=background
+R223 LOCK | W9 | kind=wall | vis=raster | bbox=X41%–91%,Y28%–59% | sdepth=10.13–11.77 | area=10.3% | zone=background
+R224 LOCK | WA | kind=wall | vis=raster | bbox=X36%–42%,Y27%–49% | sdepth=9.27–11.72 | area=0.9% | zone=background
+R225 LOCK | PROJECTED_BOUNDS | fully_inside W5,O6,OD,OP,O2,O5,WA,OQ,OM,W9,O3,OF,OG,W7 | clipped P1:X-18.5%–26.1%,Y30.7%–200.9%(left,bottom);P4:X33.5%–46.4%,Y36.5%–101%(bottom);P2:X84.9%–104.5%,Y36.8%–111.2%(right,bottom);W2(left,top,bottom);OJ(left);O4(right,top);W6(right);O1(right,bottom);W8(right);L1(right) | fully_outside OL,OA,W3,O8,OB,OC,W4,ON,O9,OO,P3 | unmasked projection, not confirmed visible pixels
+R226 LOCK | PROJECTED_AXIS | O1 | state=enters | orientation=horizontal | screen=screen_left | depth=recedes | sampled projection, not a confirmed edge
+R227 LOCK | SCREEN_RELATIONS | order P1<P4,P1<P2,P4<P2 | overlap P1~O1(partial),P4~O1(partial),P2~O1(partial) | axis-aligned intervals
+R228 LOCK | BACKGROUND | P1 | around=W2(4.03–5.38);OD(5.15–5.36);OJ(3.5–4.68) | ray hit is bounding geometry
+R229 LOCK | BACKGROUND | P2 | around=W9(10.15–10.46);W8(7.71–10.28);OF(9.93–10.15) | ray hit is bounding geometry
+R230 LOCK | BACKGROUND | P4 | around=W7(5.54–5.76);W9(11.39–11.77);WA(9.29–11.72) | ray hit is bounding geometry
+R231 LOCK | REFERENCE_PLANE | L1 | plane=approximate | bbox=X35%–99%,Y21%–79% | beyond_plane=W7(0.04–0.1);W8(3.2–5.42);W9(5.35–6.2);WA(3.67–6.14);OF(5.04–5.65);OP(5.55–6.07);OQ(5.31–5.81)
+R232 LOCK | PERIPHERAL | O9 | position=beyond_screen_right | cdepth=1.31
+R233 LOCK | PERIPHERAL | OA | position=beyond_screen_right | cdepth=3.91
+R234 LOCK | PERIPHERAL | OC | position=beyond_screen_left | cdepth=1.97
+R235 LOCK | PERIPHERAL | OL | position=beyond_screen_right | cdepth=4.02
+R236 LOCK | PERIPHERAL | W3 | position=beyond_screen_right | cdepth=1.29
+R237 LOCK | PERIPHERAL | W4 | position=beyond_screen_right | cdepth=5.88
+R238 LOCK | OFFSCREEN | BEHIND_CAMERA=O7,OH,OI,W1 | OCCLUDED=none | OUTSIDE_VIEW=none | UNRESOLVED=none | NOT_PRESENT=none | FAR_OUTSIDE_VIEW=O8,OB,ON,OO | FAR_BEHIND_CAMERA=OE,OK | these stay in WORLD LAYOUT
+R239 LOCK | VISIBILITY_SCOPE | frames=72 | present_in_all_frames=P1,P4,P2
+SCREEN MAP | shot_04
+FRAME=168
+TIME=7.000
+GRID=32x18
+RIGHT=+X
+DOWN=+Y
+EMPTY=.
+SHARED_CELL=+
+ASPECT=16:9
+SCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.
+DOTS=n means n consecutive . cells; every other token is one cell.
+00 .32
+01 .32
+02 .32
+03 .32
+04 .2 W2 .2 W5 .26
+05 .31 W6
+06 .12 WA .17 W8 .
+07 .8 W7 .12 W9 .8 O4 .
+08 .2 OJ .18 L1 .10
+09 .8 OG .3 P4 .2 OP .4 OQ O3 O2 .2 OF .4 P2 .
+10 .3 OM . OD .26
+11 .10 O5 . O6 .19
+12 .2 P1 .29
+13 .32
+14 .18 O1 .13
+15 .32
+16 .32
+17 .32
+VISIBLE_RASTER: O1, OD, OF, OG, OJ, OM, OP, OQ, P1, P2, P4, W2, W5, W6, W7, W8, W9, WA
+VISIBLE_PROXY: O2, O3, O4, O5, O6
+REFERENCE_PLANES: L1
+PERIPHERAL: O9, OA, OC, OL, P3, W3, W4
+BEHIND_CAMERA: O7, OE, OH, OI, OK, W1
+OUTSIDE_VIEW: O8, OB, ON, OO
+PERFORMANCE: 7.000 the laboratory lights dim progressively. The artefact's green elements glow softly in the containment chamber as the room darkens, and the image fades to black. At the end, Irma's question is finished, Chara's head is turned toward Irma without an answer, Niza and Tair remain silent and still, and the laboratory lights have dimmed. AUTHOR 7.000–10.000 s: Framing goal: <Picture 2> — Chara in the foreground turning her head from the artefact toward <Picture 3> — Irma across the table, body, stance and hand contact with the table edge unchanged; Irma behind the chamber, body and folded hands unmoved, silent, her eyes meeting Chara's without an answer AUTHOR 7.000–10.000 s: Niza and Tair stay silent in their positions AUTHOR 7.000–10.000 s: From 00:07.000 the overhead strips dim progressively and the artefact's green elements glow softly against the darkening room; the frame fades to black at 00:10.000
+R240 | PERFORMANCE_EVENT | shot_04 | 7.000–10.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P1,P4
+R241 | PERFORMANCE_EVENT | shot_04 | 7.000–10.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P2,P3
+R242 | AUTHOR_CONFLICT | 7.000–10.000 | author_requires=P3 | resolved_confirmed=P1,P4,P2 | resolved geometry wins; the author sentence is retained verbatim
+R243 | PERFORMANCE_EVENT | shot_04 | 7.000–10.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=none
+CHANGES: camera_move=1, scale_change=3 resolved change records below; every record is one resolved change.
+R244 LOCK | CHANGE | camera_move | 7.000 | 10.000 | camera | plan_distance=0.57 | toward=south | resolved interval
+R245 LOCK | CHANGE | scale_change | 9.958 | apparent_height | 64.2%→5.8% | screen coverage, not physical size | cause=camera | rendered frame
+R246 LOCK | CHANGE | scale_change | 9.958 | apparent_height | 28.3%→35.0% | screen coverage, not physical size | cause=camera | rendered frame
+R247 LOCK | CHANGE | scale_change | 9.958 | apparent_height | 32.2%→24.2% | screen coverage, not physical size | cause=camera | rendered frame
+CHANGES: P1 remains partly inside the frame at the last rendered frame (6%% visible height); no exit is asserted.
+[/SHOTS]
+
+[AUDIO]
+SOUND_ENVIRONMENT | The laboratory is quiet.
+A1 | Speaker: Irma | <Subject 3> | <Picture 3> | LOCK | CODE=P4
+Addressee: Chara | CODE=P1
+Start: 0.000 s | End: 3.300 s | Language: English
+Exact dialogue: why are its systems compatible with human biology?
+R248 LOCK | SPEECH_EVENT | A1 | speech_01 | speaker=P4 | subject=S3 | picture=Picture 3 | addressee=P1 | language=English | 0.000–3.300 | status=complete | voice_ref=unassigned
+CUT_CROSSING | one continuous event across 2.000 s | not split into separate utterances
+FIRST_FRAME | audible from the first frame; no duplicate utterance
+NO_OTHER_LINE
+MUSIC | none authored
+[/AUDIO]
+
+[DATA LIMITATIONS]
+DIAGNOSTIC | Audio reference assignment is not supplied.
+VISIBILITY | raster-confirmed pixels, depth-tested proxy bounds and mathematical projections are three different evidence classes and are labelled as such; none is promoted to another.
+DEPTH | cdepth is optical-axis depth, sdepth is the visible surface range; neither is a lens distance.
+SAMPLING | composition facts describe the opening rendered frame; later states appear only as resolved change records.
+MAP | grid cells are quantized; exact records override grid approximations; shared cells do not establish contact or occlusion.
+AUTHOR | authored performance is retained verbatim and never used as resolved geometry. Sentences that state a camera or a position are carried as author intent, not as instructions.
+TRANSPORT | declared reference bindings are authoritative; no verified multimodal slot order is asserted without a transport record.
+OCCLUSION | object occlusion reporting is off; occluder lists are limited to the resolved records.
+[/DATA LIMITATIONS]

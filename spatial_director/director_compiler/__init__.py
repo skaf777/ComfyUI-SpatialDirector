@@ -20,21 +20,51 @@ from .contracts import (DIAGNOSTICS_SCHEMA, HEADINGS, PACKET_SCHEMA, REQUEST_SCH
                         PerformanceSource, ProtectedShot, SpeechBinding, SubjectBinding,
                         ValidatedPerformance, dump_packet, format_seconds, load_packet,
                         packet_id)
-from .director_request import build_director_request, build_request_payload
+from .director_request import (build_director_request, build_placeholder_request,
+                               build_request_payload, build_semantic_request)
+from .final_validation import (FINAL_VALIDATION_SCHEMA, FinalPromptError, FinalPromptReport,
+                               Finding, context_from_contract, finalize_h3_prompt,
+                               looks_like_final_prompt, prompt_context, repair_final_prompt,
+                               validate_final_prompt)
 from .performance import PerformanceError, validate_performance
+from .placeholders import (PLACEHOLDER_DIAGNOSTICS_SCHEMA, PLACEHOLDER_DRAFT_SCHEMA,
+                           PLACEHOLDER_PACKET_SCHEMA, PLACEHOLDER_REQUEST_SCHEMA,
+                           PLACEHOLDER_VERSION, PlaceholderDraft, PlaceholderError,
+                           PlaceholderPacket, ProtectedFragment, build_protected_packet,
+                           coverage_report, dump_protected_packet, expand_placeholders,
+                           load_protected_packet, looks_like_protected_packet, packet_trace,
+                           parse_placeholder_draft, placeholder_packet_id,
+                           validate_expanded_prompt, validate_placeholder_usage)
 from .rcs_adapter import (RcsContextRecord, ResolvedSceneCard, RcsError,
-                          context_header, parse_context_records, parse_rcs)
+                          context_header, declared_counts, parse_context_records, parse_rcs)
 from .spatial_writer import ProtectedScene, build_protected_scene
+from ..semantic_v2.prompt_contract import (ContractError as SemanticContractError,
+                                          build_prompt_contract, dump_semantic_packet,
+                                          looks_like_semantic_packet, load_semantic_packet,
+                                          semantic_diagnostics, serialize_prompt_contract,
+                                          validate_prompt_contract)
 
 __all__ = [
     'DIAGNOSTICS_SCHEMA', 'HEADINGS', 'PACKET_SCHEMA', 'REQUEST_SCHEMA', 'RESPONSE_SCHEMA',
-    'DirectorError', 'DirectorPacket', 'PerformanceError', 'PerformanceEvent',
-    'PerformanceSource', 'ProtectedScene', 'ProtectedShot', 'RcsError', 'RcsContextRecord', 'ResolvedSceneCard',
-    'SpeechBinding', 'SubjectBinding', 'ValidatedPerformance', 'assemble_h3', 'assembly_trace',
-    'build_director_request', 'build_packet', 'build_protected_scene', 'build_request_payload',
-    'context_header', 'parse_context_records',
-    'dump_packet', 'format_seconds', 'load_packet', 'packet_id', 'parse_rcs',
-    'protected_fragments', 'validate_performance', 'verify_protected',
+    'PLACEHOLDER_DIAGNOSTICS_SCHEMA', 'PLACEHOLDER_DRAFT_SCHEMA', 'PLACEHOLDER_PACKET_SCHEMA',
+    'PLACEHOLDER_REQUEST_SCHEMA', 'PLACEHOLDER_VERSION', 'FINAL_VALIDATION_SCHEMA',
+    'DirectorError', 'DirectorPacket', 'FinalPromptError', 'FinalPromptReport', 'Finding',
+    'PerformanceError', 'PerformanceEvent',
+    'PerformanceSource', 'PlaceholderDraft', 'PlaceholderError', 'PlaceholderPacket',
+    'ProtectedFragment', 'ProtectedScene', 'ProtectedShot', 'RcsError', 'RcsContextRecord',
+    'ResolvedSceneCard', 'SpeechBinding', 'SubjectBinding', 'ValidatedPerformance', 'assemble_h3',
+    'assembly_trace', 'build_director_request', 'build_packet', 'build_placeholder_request',
+    'build_protected_packet', 'build_protected_scene', 'build_request_payload',
+    'build_semantic_packet', 'build_semantic_request', 'context_header', 'coverage_report',
+    'dump_packet', 'dump_protected_packet', 'dump_semantic_packet',
+    'expand_placeholders', 'format_seconds', 'load_packet', 'load_protected_packet',
+    'load_semantic_packet', 'looks_like_protected_packet', 'looks_like_semantic_packet',
+    'looks_like_final_prompt', 'finalize_h3_prompt', 'repair_final_prompt',
+    'validate_final_prompt', 'prompt_context', 'context_from_contract',
+    'packet_id', 'packet_trace', 'parse_context_records',
+    'parse_placeholder_draft', 'parse_rcs', 'placeholder_packet_id', 'protected_fragments',
+    'semantic_diagnostics', 'validate_expanded_prompt', 'validate_performance',
+    'validate_placeholder_usage', 'verify_protected',
 ]
 
 
@@ -49,6 +79,17 @@ def _protected_characters(scene: ProtectedScene) -> int:
 
 def build_packet(rcs_text: str, facts_text: str) -> tuple[DirectorPacket, str]:
     """Resolve DIRECTOR_PACKET and DIRECTOR_REQUEST from the two Render outputs."""
+    registry, card, packet = _resolve_sources(rcs_text, facts_text)
+    request = build_director_request(packet)
+    # The request length is stable under the final digest because the digest has a
+    # fixed width; record it, then rebuild both from the final packet body.
+    packet = replace(packet, stats=packet.stats + (
+        ('director_request_characters', len(request)),))
+    return packet, build_director_request(packet)
+
+
+def _resolve_sources(rcs_text: str, facts_text: str):
+    """Parse both Render outputs once and prove that they describe the same take."""
     from ..semantic_v2.contract import ContractError, parse_contract
     try:
         parsed = parse_contract(facts_text)
@@ -87,9 +128,67 @@ def build_packet(rcs_text: str, facts_text: str) -> tuple[DirectorPacket, str]:
             ('registry_characters', len(facts_text)),
         ),
         trace=scene.trace)
-    request = build_director_request(packet)
-    # The request length is stable under the final digest because the digest has a
-    # fixed width; record it, then rebuild both from the final packet body.
-    packet = replace(packet, stats=packet.stats + (
-        ('director_request_characters', len(request)),))
-    return packet, build_director_request(packet)
+    return registry, card, packet
+
+
+def _same_run(card, registry, rcs_text: str, *, require_context: bool = True) -> None:
+    """Reject a mismatched RCS/facts pair before any fragment is protected.
+
+    The two outputs of one Render agree on the take, the frame membership, the identities,
+    the shots and the speech.  The v2.1 context header additionally states the entity,
+    character, shot, fact and speech counts of that run; a disagreement means the files come
+    from different renders and the compilation stops.
+    """
+    version = (card.version or '').lstrip('vV')
+    if require_context and not version.startswith('2.'):
+        raise DirectorError('protected placeholders require RESOLVED_CINEMATIC_SCENE v2.1 or '
+                            f'later; received {card.version}')
+    checks = (
+        ('entities', len(registry.entities)),
+        ('characters', len(registry.characters())),
+        ('shots', len(registry.shots)),
+        ('facts', len(registry.facts)),
+        ('speech_events', len(registry.speech)),
+    )
+    counts = dict(declared_counts(rcs_text))
+    if not counts:
+        if require_context:
+            raise DirectorError('RESOLVED_CINEMATIC_SCENE has no readable SCENE counts; the '
+                                'sources cannot be proved to come from the same Render')
+        return
+    for key, actual in checks:
+        if key in counts and counts[key] != actual:
+            raise DirectorError(f'RESOLVED_CINEMATIC_SCENE and SPATIAL_FACTS_JSON disagree on the '
+                                f'{key} count ({counts[key]} vs {actual}); they do not come from '
+                                'the same Render')
+    if counts.get('records', 0) and not card.records:
+        if require_context:
+            raise DirectorError('RESOLVED_CINEMATIC_SCENE declares context records but none could '
+                                'be read')
+
+
+def build_placeholder_packet(rcs_text: str, facts_text: str):
+    """Resolve the protected placeholder packet and its request for the same two outputs."""
+    registry, card, packet = _resolve_sources(rcs_text, facts_text)
+    _same_run(card, registry, rcs_text)
+    protected = build_protected_packet(registry, card, packet, rcs_text)
+    request = build_placeholder_request(protected, rcs_text)
+    return protected, request
+
+
+def build_semantic_packet(rcs_text: str, facts_text: str):
+    """Resolve the Semantic Fact Contract and its request for the same two outputs.
+
+    The contract is built from the typed registry and the parsed RCS card only.
+    A hash mismatch between the two sources stops the compilation: the archive of
+    LAB-03 is exported separately, with the mismatch recorded.
+    """
+    from ..semantic_v2.prompt_contract import (build_contract_from_sources,
+                                               semantic_packet_id)
+    try:
+        contract, registry, card = build_contract_from_sources(rcs_text, facts_text)
+    except SemanticContractError as exc:
+        raise DirectorError(f'semantic fact contract rejected: {exc}') from exc
+    _same_run(card, registry, rcs_text, require_context=False)
+    request = build_semantic_request(contract, rcs_text, semantic_packet_id(contract))
+    return contract, request

@@ -668,3 +668,392 @@ Uncommitted work on top of the one-entity stage:
   `artifacts/LAB03_RESOLVED_CINEMATIC_SCENE_v2.1.txt`, `artifacts/LAB03_RCS_V21_REPORT.md`,
   `artifacts/LAB03_RCS_V21_STATS.json`, `artifacts/run_rcs_v21.py`,
   `artifacts/verify_rcs_v20.py`, `artifacts/render_once.py`.
+
+### Protected placeholders (Director Compiler mode 2)
+
+- `spatial_director/director_compiler/placeholders.py` adds the protected fragment registry.
+  `ProtectedFragment` carries `token`, `section`, `shot_id`, `entity_ids`, `fact_ids`,
+  `record_ids`, `text`, `required` and a SHA-256 computed with `contracts.canonical_json`. It is
+  not a second fact registry: fragments are formatted from the typed `FactRegistry`, the parsed
+  RCS v2.1 card and the frozen `DirectorPacket`.
+- Tokens: `{{SD:WORLD:LAYOUT}}`, `{{SD:WORLD:STAGING}}`, `{{SD:SHOT_NN:CAMERA}}`,
+  `{{SD:SHOT_NN:CAST}}`, `{{SD:SHOT_NN:COMPOSITION}}`, `{{SD:SPEECH:AN}}`. The count follows the
+  take; nothing is tied to four characters, four shots or one spoken line.
+- Fragment text is natural English, not Context-IR. Camera timing, position, look direction,
+  movement, elevation, FOV and furniture-axis relation come from `camera_relation` /
+  `camera_move`; cast identity, Subject/Picture, screen region, view, depth, occlusion and crop
+  come from the per-shot facts; composition lists visible equipment, proxy-only geometry,
+  occlusion and projected axes; staging reuses the resolved station/orientation/distance
+  sentences with `<Subject n>, <Picture n>` attached at first mention; speech is the exact
+  `<d>[language] text</d>` line with speaker, addressee and interval.
+- World directions are derived from resolved station facts (a west/east pair gives the east
+  axis, a north/south pair gives the south axis), never assumed. Non-Latin authored names are
+  described by kind and recorded as a limitation instead of being translated.
+- RCS v2.1 risk handling: self-referential wall distances, containment and near-wall records
+  with non-Latin names, missing body-part facts and whole-degree FOV are dropped or stated as
+  limitations; unreliable records never become protected truth.
+- `SpatialDirectorDirectorInput` gained `MODE` (`DIRECTOR PERFORMANCE` default,
+  `PROTECTED PLACEHOLDERS`). In the new mode `DIRECTOR_REQUEST` carries the complete RCS once,
+  the token list with scope and purpose, the draft contract and the packet id.
+  `DIRECTOR_PACKET` becomes `spatialdirector.protected_packet/1` with the fragments, hashes and
+  placement scope, and is still not sent to a language model.
+- `build_placeholder_packet()` proves both sources come from one Render: take, frame membership,
+  identities, shots and speech are cross-checked by `parse_rcs`, and the RCS `SCENE | entities/
+  characters/shots/facts/speech_events` counts must equal the parsed registry. A mismatch stops
+  the compilation.
+- `SpatialDirectorDirectorCompiler` detects the mode from the packet schema. The published path
+  (`validate_performance` -> `assemble_h3`) is unchanged. The new path is
+  `load_protected_packet` -> `parse_placeholder_draft` -> `validate_placeholder_usage` ->
+  `expand_placeholders` -> `validate_expanded_prompt`.
+- Validation rejects: a wrong packet id, a damaged packet body or fragment checksum, an unknown
+  token, a duplicated token, a token in a foreign shot, a reordered or extended shot list, any
+  `<Subject n>` / `<Picture n>` / `<Video n>` written by the model, quoted dialogue, reproduced
+  dialogue, character names, measurements, motion, body-orientation changes and spatial
+  relations. Only the world tokens may be recovered automatically, because their canonical
+  position is unique; every other missing token stops the compilation.
+- Substitution is one pass over the recognised tokens with a scope check. A line that crosses a
+  cut is written once, in the shot where it starts; later shots get the canonical continuation
+  sentence without the dialogue tag.
+- Final assembly reuses `HEADINGS` and the programmatic `subject_definitions`. The prompt carries
+  no tokens, fact ids, record ids, `LOCK`, ASCII maps, JSON or diagnostics.
+- `rcs_adapter` now strips the trailing `| CODE=...` from a v2.1 `Addressee:` line, which the
+  real card writes; without it a v2.1 take could not resolve its addressee.
+- Tests: `tests/test_protected_placeholders.py` (23) and five protected-mode node tests in
+  `tests/test_director_compiler_nodes.py` cover substitution, missing / unknown / duplicated
+  tokens, a foreign-shot camera, Subject/Picture and speaker substitution, a line across a cut,
+  packet-id mismatch, packet damage, determinism, technical-identifier absence, the published
+  mode, unchanged Render outputs, no second render, surviving artistic text, source mismatch and
+  the node mode switch. Fixture: `fixtures/protected_lab03_rcs_v21.txt` with the matching
+  `fixtures/director_spatial_facts.json`.
+- LAB-03: 15 fragments (2 world, 12 shot, 1 speech), 667/820 facts carried (81.3%), 248 RCS
+  records, 14 fragments with record ids. Prompt 17 702 characters / 3 081 words. Full suite
+  885 tests, the same 6 failures and 1 error as the v2.1 baseline. Artifacts:
+  `artifacts/LAB03_PROTECTED_REQUEST.txt`, `artifacts/LAB03_PROTECTED_PACKET.json`,
+  `artifacts/LAB03_PLACEHOLDER_DRAFT.json`, `artifacts/LAB03_PROTECTED_H3_PROMPT.txt`,
+  `artifacts/LAB03_PROTECTED_DIAGNOSTICS.json`, `artifacts/run_protected_placeholders.py`.
+- Not done on purpose: MiniMax H3 was not run, the Writer and Auditor SKILLs were not rewritten,
+  and RCS, the mathematical core and Aligned Previs are untouched.
+
+### Semantic Fact Contract (stage 3)
+
+- Added `spatial_director/semantic_v2/prompt_contract.py`: `PromptObligation`,
+  `PromptContract`, `build_prompt_contract()`, `validate_prompt_contract()`,
+  `serialize_prompt_contract()`, the group `fact_query` expander (`query_facts`,
+  `obligation_facts`), the packet envelope (`dump_semantic_packet`,
+  `load_semantic_packet`) and the audit format (`AuditFinding`,
+  `parse_audit_findings`, `validate_audit_findings`). It formats already resolved data
+  and never measures, projects, renders or calls a model.
+- `planner.py` gained `plan_contract_facts()` / `ContractPlan`, a second selection
+  policy used only by the contract: critical and compositional facts are kept, absolute
+  coordinates, full projections, micro-gaps and unresolved facts become `CONTEXT_ONLY`,
+  and identity/reference of every named entity plus the occlusion, crop, bounds, area,
+  depth and view of graph-decisive entities are promoted. `plan_facts()` and the
+  existing compilers are unchanged; `PRIMARY_LIMIT`/`PRIMARY_AREA_PCT` are not used as
+  exclusion gates.
+- Obligations carry fact ids, record ids, shot, entities, category, one of
+  EXACT/SEMANTIC/CONTEXT_ONLY, the measurement kind, unit, coordinate frame, temporal
+  scope, the local Subject/Picture binding and a one-clause requirement. Values stay in
+  the registry and the RCS; group obligations address their facts with an explicit
+  `predicate=…;shot=…;category=…` query restricted to their own entities.
+- `SpatialDirector Director Input` gained the `SEMANTIC CONTRACT` mode: the same two
+  Render outputs produce `DIRECTOR_REQUEST` (RCS once + compact contract + context id +
+  verification rules + audit contract) and a `spatialdirector.semantic_contract_packet/1`
+  packet. `build_semantic_packet()` refuses a pair whose RCS `REGISTRY_SHA256` differs
+  from the registry digest; `build_contract_from_sources(..., allow_registry_mismatch=True)`
+  is the documented archive export that records the mismatch instead.
+- `SpatialDirector Director Compiler` detects the semantic packet, verifies it, checks
+  only the formal shape (six fields, no leftover tokens, no internal ids) and passes the
+  draft through unchanged with `semantic_status: NOT VERIFIED PROGRAMMATICALLY`. The
+  forward and backward semantic audit stays with the existing DeepSeek Auditor.
+- LAB-03 (archived pair): 820 facts, 246 obligations (30 EXACT, 182 SEMANTIC,
+  34 CONTEXT_ONLY), 367 required facts with 0 unmapped, 154 records referenced, 13
+  unresolved sources, 4 author conflicts (R159, R192, R194, R242), 8 performance
+  obligations, 58/44/34/48 obligations per shot. Contract 65 439 characters / 7 829
+  words; 53.0% of it is requirement text, the rest is identifiers. Request 126 947
+  characters with the RCS exactly once. The archived RCS and facts are **not**
+  hash-matched (`fda17f…` vs `00688e…`): counts and structural checks agree, the pairing
+  does not, and both the contract header and the report say so.
+- Defects the previous protected prompt actually had, now addressed: nine anonymous
+  `piece of equipment` labels (identity table), optical-axis depth written as "distance
+  from the camera" (measurement kinds kept apart, plus a separate eye-distance
+  obligation), mutual screen order collapsed into "centre of the frame" (per-shot order
+  and overlap obligations), and Irma's re-entry at 5.625 s lost (timed visibility
+  obligation).
+- Tests: `tests/test_prompt_contract.py` (42) plus the semantic-mode node tests in
+  `tests/test_director_compiler_nodes.py`. Synthetic takes cover no furniture, no
+  characters, open space, two parallel walls, six characters, a moving camera,
+  per-shot occlusion, a non-Latin name, a 0.05% occluder and query scoping.
+- Test results on the final tree: the 42 contract tests pass in both interpreters; a
+  112-test bundled-Python node batch is green except for one order-sensitive Render
+  determinism test that passes in isolation and in its own class (pre-existing timing
+  sensitivity, Render path untouched); full discovery with the system interpreter is
+  826 tests, 5 failures and 17 import errors, the 5 failures being the documented
+  external LAB-03 fixture mismatches and the 17 errors being missing `comfy_api`.
+- Artifacts: `artifacts/LAB03_SEMANTIC_FACT_CONTRACT.txt`,
+  `artifacts/LAB03_SEMANTIC_DIRECTOR_REQUEST.txt`,
+  `artifacts/LAB03_SEMANTIC_CONTRACT_DIAGNOSTICS.json`,
+  `artifacts/LAB03_SEMANTIC_CONTRACT_REPORT.md`, `artifacts/run_semantic_contract.py`.
+- Not done on purpose: no semantic judgement of free text, no Compiler/Auditor SKILL
+  rewrite, no MiniMax H3 run, no new node, no change to the mathematical core, the
+  previs or the RCS v2.1 text.
+
+### Semantic Fact Contract — registry integrity, exact traceability, dual representation
+
+- Root cause of `REGISTRY_MISMATCH`: the RCS header hashed `PreparedScene.registry`, i.e. the
+  card-local copy after `_english_entities()` relabeled names and `_rcs_speech()` re-resolved
+  speech. `SPATIAL_FACTS_JSON` hashed the source registry. Both described one Render; they were
+  different registries. Proof: digesting `_prepare(fixture_registry).registry` reproduces the old
+  RCS hash `fda17f32…`, digesting the fixture registry gives `00688eec…`. The archive was never a
+  stale pair.
+- Added `spatial_director/semantic_v2/registry_digest.py` (`canonical_json_bytes`,
+  `payload_sha256`, `registry_snapshot`, `registry_sha256`, `verify_registry`). It is the only
+  hashing implementation; `contract.digest`, `contract_from_registry`, `pipeline.digest`,
+  `prompt_contract.registry_digest` and the RCS header delegate to it. Arrays keep their order and
+  values are not rounded: a reordering or one changed number changes the digest.
+- The Render node forms one snapshot (`registry_snapshot(registry)`), wraps that exact payload in
+  `SPATIAL_FACTS_JSON` (`contract_from_snapshot`) and passes it to
+  `resolved_cinematic_scene.serialize(..., registry_snapshot=...)`. The RCS header declares the
+  snapshot digest, never the digest of its relabeled copy. `_prepare()` keeps the snapshot on
+  `PreparedScene` and `_assert_same_source()` refuses a card whose facts, shot records or entity
+  geometry differ from the snapshot (labels and re-resolved speech may differ).
+- Consumers hash the registry body they actually received (`parse_contract(...).payload`) and
+  compare it with the RCS `REGISTRY_SHA256`; the two compared values never come from one argument.
+  A changed value fails as `REGISTRY_MISMATCH`; a damaged contract checksum fails even earlier.
+- Exact provenance: `_Index.add()` now writes ` | F=…` into every RCS record that carries facts
+  (212 of 248 LAB-03 records). `prompt_contract.build_fact_record_index()` /
+  `resolve_record_ids()` build `fact id -> record ids` from those lists; `_Builder._add()` cites
+  only records that name its own facts and builds `source_path` from the resolved links. No record
+  is guessed from a name, category or shot number. Facts that no addressable record names are
+  counted (`record_links_unresolved`, limitation text) and left empty instead of being
+  approximated. The wall record now also carries its orientation facts, the topology record the
+  wall alignments, and the near-wall record its contact fact.
+- O192: `f_0650` (NEAR_CLIP→OUTSIDE at 5.000 s) and `f_0651` (OUTSIDE→VISIBLE at 5.625 s) now
+  resolve to exactly `R197` and `R198`, not to the whole shot-3 record set.
+- `spatial_director/semantic_v2/compact_contract.py` adds the COMPACT presentation of the same
+  obligations (`serialize_compact_contract`, `serialize_contract_compact`,
+  `compact_contract_stats`). It groups by shot/category/mode, keeps every obligation id and the
+  complete requirement verbatim, keeps the measurement kind (and any unit/frame/scope/Subject/
+  Picture whose meaning the requirement does not already state) and addresses facts, records and
+  source paths through the FULL contract id. FULL stays the only source of obligations and
+  provenance. It is not a second contract and never rewrites text.
+- `director_compiler.build_semantic_request()` now sends the COMPACT text to both DeepSeek stages
+  with `semantic_fact_contract_form: COMPACT`, `full_contract_sha256` and `registry_sha256`. The
+  request carries source data only: no `task`, no verification or audit rules, no writing rules,
+  no compiler/auditor text, no SKILL. The same applies to the default and protected-placeholder
+  request builders: their instructional `task`/`output_contract` prose and example were replaced
+  by a machine-readable `response_schema` (field names and schema id only). The packet still
+  carries the FULL contract for validation and tracing.
+- The FULL and COMPACT serializations contain no writing rules either: the `RULES`, `FIELDS` and
+  `SECTIONS` header lines and the compact rule preamble were removed. Verification modes remain
+  as the data field `verification_mode` in group headers and obligations.
+- Determinism: `_principals()` no longer iterates the `support_children` set, which used to swap
+  equal-frame objects across processes. Contract and compact text are now identical under
+  different `PYTHONHASHSEED` values.
+- LAB-03 consistent package (`artifacts/run_consistent_package.py`, one Render):
+  RCS and SPATIAL_FACTS_JSON both `00688eec02c4fd36…`; 41/4/4/820/1; 248 records; 246 obligations
+  (30 EXACT / 182 SEMANTIC / 34 CONTEXT_ONLY); 367 required facts; 0 unmapped. FULL 64 988 chars /
+  7 749 words, COMPACT 43 000 chars / 6 022 words (34 % fewer chars, 22 % fewer words), request
+  108 501 chars (was 126 947). The requirement text alone is 34 663 chars, so the stated 33 000
+  target cannot be reached without shortening or dropping requirements; compact overhead is
+  8 337 chars of ids, group headers and non-redundant metadata.
+- Traceability result: 234 obligations cite exact records, 12 are declared unresolved: 5 identity
+  groups and 6 absolute-position groups that the RCS expresses only in the non-record ENTITY
+  REGISTRY table, and 1 body direction carried by the RELATION GRAPH. No false Fact→Record link
+  exists; `validate_prompt_contract()` rejects a cited record that shares no fact.
+- Tests: `tests/test_registry_digest.py` (13) and `tests/test_compact_contract.py` (13) cover
+  digest determinism, key-order independence, array-order sensitivity, one-value tamper detection,
+  independent consumer verification, the relabeling root cause, the old archive still being
+  refused, compact obligation/mode/requirement preservation, FULL-id addressability, O192,
+  false-link rejection and cross-seed determinism.
+- Results: 866 tests, 5 failures, 15 errors, 65 skipped with the system interpreter; the 5
+  failures are the documented external LAB-03 fixtures (`16 objects / 0 walls`, `no_placement`)
+  and all 15 errors are missing `comfy_api` / `comfy` / `node_helpers`. Bundled-Python node batch
+  (contract, RCS v2.1/v2.0, ASCII map, perspective, stage cache, unified invariance, protected
+  placeholders, Director Compiler): 251 tests, one known order-sensitive previs determinism
+  failure that passes in isolation; the focused final batch is 132 tests pass.
+- Artifacts: `LAB03_RCS_v21_CONSISTENT.txt`, `LAB03_SPATIAL_FACTS_CONSISTENT.json`,
+  `LAB03_SEMANTIC_FACT_CONTRACT.txt`, `LAB03_SEMANTIC_FACT_CONTRACT_COMPACT.txt`,
+  `LAB03_SEMANTIC_DIRECTOR_REQUEST.txt`, `LAB03_SEMANTIC_CONTRACT_DIAGNOSTICS.json`,
+  `LAB03_SEMANTIC_CONTRACT_STATS.json`, `LAB03_SEMANTIC_CONTRACT_REPORT_v2.md`,
+  `full_tests_after.log`, `node_tests_after.log`. The old archive pair is untouched and still
+  reports its mismatch.
+
+### Final Validation Gate + Mechanical Repair (uncommitted)
+
+- Added `spatial_director/director_compiler/final_validation.py`. It formats no new scene
+  text: it checks the finished six-field prompt against the canonical packet and repairs only
+  values that the packet proves.
+- `SpatialDirectorDirectorCompiler` detects a finished six-field answer in the default mode
+  (`looks_like_final_prompt`) and runs the gate instead of the structured assembly. The
+  structured performance path is unchanged. The semantic-contract path now runs the same gate
+  instead of the old shape-only pass-through and raises `DirectorError` on an unrepaired
+  critical violation.
+- Canonical context is read from `DirectorPacket`, `PlaceholderPacket` or the semantic
+  `PromptContract`. The contract parser reads the programmatically generated identity,
+  reference-binding, speech and shot-boundary obligations; an unreadable record is reported as
+  UNVERIFIED, never guessed. No new packet field and no change to either DeepSeek request.
+- Checks: exact six-field structure and order, Markdown/JSON/service-identifier exclusion,
+  task-type vocabulary and assigned references, visual/audio retention vocabulary, Subject /
+  Picture / Video manifest membership, nine-image limit, Subject-name-Picture continuity,
+  `[Shot N]` sequence and count, `MM:SS.mmm` cut times against the Shot Contract, dialogue tag
+  pairing, exact words/language, speaker and addressee, voice-ID ownership and stability, a
+  line across a cut (`<scenetrans>`), `<cutoff>`, duplicated or unauthorized lines, duplicate
+  speech in `overall_soundscape`, and an explicit end of the last spoken line.
+- Repairs: BOM/fence/preamble/Markdown removal, heading aliases, missing task-type prefix,
+  canonical dialogue words and language, a repeated identical line, a voice ID moved from the
+  listener to the speaker (or inserted when missing), voice-number normalization to the
+  first-spoken order, retention voice tags, cut-time and first-shot-timecode normalization,
+  and the factual end-of-speech statement. Every repair is local; no character, geometry,
+  composition, camera, architecture, style or authored action is rewritten.
+- Voice order follows the existing convention (`semantic_v2/assembly.py`,
+  `h3_compiler/candidate.py`): `(S1)` is the first spoken event, not `<Subject 1>`.
+- Tests: `tests/test_final_validation.py` (45) covers a byte-identical correct prompt,
+  listener-bound voice repair, speaker identity, dialogue restoration, several speakers,
+  identical lines by different characters, an ambiguous line blocking compilation, a line
+  across a cut, structure/task/retention/montage/reference failures, artistic-text
+  preservation, determinism and idempotency. `tests/test_director_compiler_nodes.py` adds a
+  finished-prompt node case and now expects leaked identifiers to raise.
+- LAB-03 smoke check on `fixtures/protected_lab03_rcs_v21.txt`: a hand-written conformant
+  prompt passes unchanged; the reported `Irma speaks to <Subject 2> Chara (S1)` defect is
+  repaired to `<Subject 3> (S1) Irma speaks to <Subject 2> Chara` and stays stable on rerun.
+- Full suite on this tree: 912 tests, the same 5 external LAB-03 fixture failures and 15
+  import errors as the baseline, 66 skipped. Bundled-Python director batch: 234 pass.
+- Limitations: PASS is a formal result, not a proof of spatial or artistic correctness. Audio
+  reference numbers are not confirmed physically attached because the packet carries no audio
+  assignment. A Subject introduced by the prompt for an object that the manifest does not
+  assign is rejected, not accepted. Voice ownership of a pronoun-only attribution stays
+  UNVERIFIED. The gate does not absorb the forward/backward semantic audit, which still
+  belongs to the existing DeepSeek Auditor.
+
+### Cinematic Keyframes (uncommitted)
+
+- Added `spatial_director/cinematic_keyframes/` with three nodes in the `SpatialDirector`
+  category: `SpatialDirectorShotLibrary`, `SpatialDirectorKeyframeResolver`,
+  `SpatialDirectorCinematicKeyframeControl`. Registered through the existing root
+  `__init__.py` / `get_node_list()`; no existing input, output or order changed.
+- `library.py` is the persistent store: `ComfyUI/input/SpatialDirector/shot_libraries/<LIB>/`
+  with `manifest.json`, `images/`, `thumbnails/`. Stable card UUID, never-reused `K01` codes,
+  content sha256, revision counter, per-library lock, atomic temp-file + `os.replace()` writes
+  and a `SPATIALDIRECTOR_SHOT_LIBRARY_ROOT` override for tests. Library names and card file
+  names are validated; a path that resolves outside the library folder is refused.
+- `catalog.py` appends `[AVAILABLE CINEMATIC KEYFRAMES]` with codes, descriptions and the
+  selection contract. Disabled cards are excluded; images, file names and paths never are.
+- `resolver.py` extracts `[KEYFRAME BINDINGS]`, validates the schema, the card existence and
+  the enabled state, checks `shot_id` against the existing `[CAMERA JSON]` via
+  `camera.split_camera()` (read-only), drops repeated/malformed/unsupported-anchor bindings,
+  removes the service block and keeps a library revision + clean-storyboard sha256. It does not
+  modify `camera.py`.
+- `validator.py` resolves every binding against `DEBUG_DATA`: `frame_start` is the guide
+  frame, never a recalculated one. It checks the card file and hash, refuses a repeated take or
+  overlapping shot frames, and rejects only proved contradictions in optional card metadata
+  (`shot_modes`, `ots_foreground`, `ots_target`, `characters`). Cards without metadata are
+  `UNVERIFIED`. `SPATIAL_FACTS_JSON` is optional and adds per-shot character visibility from
+  the typed contract; an unreadable contract never blocks the take.
+- `h3_adapter.py` calls the stock `MiniMaxH3AddGuide.execute()` once per guide; the H3 frame
+  count comes from `FRAME_PER_TOKEN`, so 240 Render frames address 243 H3 frames with the cut
+  indices unchanged. Only `minimax_keyframes` is extended: `minimax_refs`, the text embedding,
+  the audio metadata and the AV latent keep their identity. An existing guide on the same frame
+  is a `CONFLICT` and is kept; a still inside a full-length clip guide is applied with an
+  `additive` note, so Structure Control and cinematic keyframes can coexist.
+- `server.py` adds `/spatial_director/shot_library/{libraries,manifest,create,add,update,
+  delete,image}` and is registered from `comfy_entrypoint()` before ComfyUI calls
+  `PromptServer.add_routes()`. It reads `PromptServer` from `sys.modules`, so importing the
+  module has no server side effect in tests.
+- `web/spatial_director_shot_library.js` adds the gallery to the Shot Library node (library
+  select, NEW, ADD IMAGES with multi-select, description editing, ON/OFF, delete) and a
+  read-only timeline preview to the Control node. Both are UI only; neither encodes a guide.
+- `spatial_director/skills/keyframe_bindings.md` documents the same selection contract for
+  users who assemble the storyboard prompt manually.
+- Tests: `test_shot_library.py` (23), `test_keyframe_contracts.py` (28),
+  `test_keyframe_resolver.py` (21), `test_keyframe_validator.py` (28),
+  `test_h3_keyframe_adapter.py` (20), `test_cinematic_keyframes_integration.py` (30). They
+  cover atomic persistence, stable codes, path traversal, the REST gallery, the LAB-03
+  `K01/K02/K03 -> 0/80/168` routing, service-block removal, unchanged `CAMERA_JSON`, all
+  rejection statuses, the real `MiniMaxH3AddGuide` path, `verify_aligned_packing()` with a
+  cinematic guide next to the aligned control video, coexistence with the real Structure
+  Control node, a library change between runs, and the disabled paths.
+- Full suite with a launcher that adds `.` and `tests`: 1153 tests, 6 failures and 1 error,
+  all pre-existing (the five external LAB-03 fixture mismatches plus the H3 CLI subprocess
+  paths). No new failures.
+- Not done on purpose: no image generator, no video extraction, no Qwen, no second director,
+  no second camera solver, no change to Render, RCS, the semantic contract, `PackedLayout`,
+  Aligned Previs or the ordinary reference numbering. No MiniMax H3 generation was run, so the
+  artistic effect of the guides is not claimed.
+
+#### Speech interval parsing fix (after the first review)
+
+- Root cause of `the stated start 00:03.300 is not the contracted 00:00.250`: the gate read the
+  **last** `MM:SS.mmm` before the dialogue tag as the start. A sentence that states both ends
+  (`… begins a continuous line that ends at 00:03.300:`) or a `from X to Y` interval fed the
+  end time into the start comparison.
+- `_speech_time_markers()` now classifies every timecode by its introducing phrase (`from`,
+  `at`, `begins at` = start; `to`, `until`, `and`, `ends at`, `X–Y` = end) and returns the
+  selected start and end with ambiguity flags. Two start-like or two end-like times are
+  UNVERIFIED, never silently picked.
+- The start and the end are now checked independently. A mismatch within one second is restored
+  from the identified Speech Event; a larger mismatch blocks. The repair is idempotent.
+- `diagnose_speech()` writes the canonical events, each source window, every timecode with its
+  role, the selected markers and the validation report. `nodes.py` saves this plus the verbatim
+  prompt to `%TEMP%/spatialdirector_final_gate/<timestamp>_<sha>.txt` immediately before
+  `finalize_h3_prompt()`, keeps the last 20 captures and names the file in the raised error.
+- Tests: five new cases in `tests/test_final_validation.py` (end time not read as start,
+  `from…to` interval, wrong end restored, wrong start/end beyond tolerance blocked, multiple
+  start markers stay UNVERIFIED) and one node test for the captured diagnostics file.
+
+#### Camera obligation uniqueness fix
+
+- Root cause of `duplicate CAMERA obligation for shot_02 ['chara']: O094`: `_add()` built the
+  uniqueness key from `category, shot_id, entities, facts, records, fact_query` only. One
+  resolved camera fact is formatted into two claims — camera placement and eye distance. When
+  the camera anchor was also the measured subject, the placement entity list collapsed to
+  `['chara']`, identical to the eye-distance list, so the second claim looked like a repeat.
+- The key now also carries `measurement`, `temporal_scope` and `coordinate_frame`. These are
+  programmatic properties of the claim, not free text. Two genuinely identical claims still
+  raise `ContractError`; the check is not disabled or weakened.
+- The two obligations keep the same source fact id, the same records and the same entity, and
+  remain individually addressable (`camera_placement`, `eye_distance`). No spatial data is
+  merged away.
+- Tests added to `SyntheticSceneTests`/`CameraMeasurementTests` in
+  `tests/test_prompt_contract.py` (5): anchor equal to the subject, anchor distinct from the
+  subject, moving camera with placement + eye distance + interval, a true identical claim
+  still rejected through `_Builder._add()`, and deterministic serialization/digest with both
+  claims. `unmapped` stays empty and `validate_prompt_contract()` stays clean.
+- Results: `test_prompt_contract.py` 47/47; bundled semantic/director batch 214/214; full
+  suite 1044 tests with the same 5 external LAB-03 fixture failures and 34 `comfy_api` import
+  errors as the current baseline.
+
+#### Cinematic Keyframes: node missing from the UI search (diagnosis)
+
+- Reported: `SpatialDirectorCinematicKeyframeControl` is in `/object_info/...` but absent from
+  the node search, and the response shows `python_module: custom_nodes.comfyui-workflow-encrypt`.
+- The `python_module` value is **not the cause** and is not ours. `comfyui-workflow-encrypt`
+  imports `nodes.NODE_CLASS_MAPPINGS` (the live global mapping) and `load_custom_node` stamps
+  `RELATIVE_PYTHON_MODULE` on every class in that mapping. Because that pack loads after this
+  one, it relabels every node already registered. On this install **2959 of 6570** nodes carry
+  `custom_nodes.comfyui-workflow-encrypt`, including all built-in nodes and the long-visible
+  `SpatialDirectorRender`. `python_module` only feeds `nodeSource`/`isCoreNode` labels; no
+  frontend filter hides a node by it.
+- The backend was verified healthy: `/object_info` contains all three nodes with `category:
+  SpatialDirector`, `deprecated: false`, `output_node: false`, and well-formed
+  `input_order`/`output`/`output_name`. `/object_info` is built per request from
+  `NODE_CLASS_MAPPINGS`, with no cache.
+- A clean client (frontend 1.58.5) registers all 11 SpatialDirector nodes in
+  `LiteGraph.registered_node_types`, exposes all 11 in `nodeDef.visibleNodeDefs`, returns the
+  node first from `nodeDef.nodeSearchService.nodeFuseSearch.search('cinematic keyframe')`, and
+  lists it in the node library sidebar. The frontend fetches `/object_info` with
+  `cache: 'no-store'` and keeps no node-def cache in `localStorage`/IndexedDB, so a page
+  loaded after the backend restart always shows the node.
+- Therefore a page that still misses the node holds the node list it fetched before this pack
+  changed; the reload chord did not reach that window (the desktop shell ignores it). The
+  recovery action is the stock command `Comfy.RefreshNodeDefinitions` ("Refresh Node
+  Definitions"), which calls `app.refreshComboInNodes()` -> `reloadNodeDefs()`; it was verified
+  live by deleting a registered type and restoring it through that call.
+- Fix shipped: `web/spatial_director_shot_library.js` now checks, once per session after
+  `registerCustomNodes`/`setup`, whether the three node ids are registered. If the registry is
+  populated (>=100 types, so a still-booting app is not mistaken for a stale one) and any of
+  the three is missing, it runs `app.refreshComboInNodes()` once and logs the recovery. A
+  healthy page is untouched: the flag stays unset and no request is made. `node --check`
+  passes; a hard reload shows zero SpatialDirector console errors.
+- Not changed: no node logic, no output, no schema, no third-party pack. Nothing in our pack
+  can repair a page that is already open with old definitions; that page needs one refresh
+  from the frontend itself.

@@ -18,6 +18,13 @@ place in the registry; the planner assigns it a functional role:
 A mandate is now defined by the effect on reproduction, not by the mere
 existence of a predicate.  Completeness is still enforced: every critical and
 compositional fact must be expressed directly or by an aggregate fragment.
+
+:func:`plan_contract_facts` is a second, separate policy used only by the
+Semantic Fact Contract.  It reuses the roles above and changes what the contract
+treats as a mandatory *claim*: absolute coordinates and the full mathematical
+projection become context, while identity, occlusion and composition facts of a
+small but decisive object are promoted.  It never changes the behaviour of the
+published planner or of any existing compiler.
 """
 from __future__ import annotations
 
@@ -28,7 +35,7 @@ import json
 import re
 
 from .facts import Fact, FactRegistry, value_to_json
-from .ontology import Predicate, TemporalScope, rank
+from .ontology import Certainty, Predicate, TemporalScope, rank
 
 
 class FactRole(str, Enum):
@@ -380,3 +387,194 @@ def plan_facts(registry: FactRegistry) -> FactPlan:
         exclusions=tuple(exclusions),
         roles=roles, reasons=reasons, primary=primary,
         visible_characters=visible_characters)
+
+
+# --- Semantic Fact Contract policy -------------------------------------------------------------------------------
+
+
+CONTRACT_POLICY = 'semantic_contract/1'
+
+
+@dataclass(frozen=True)
+class ContractPlan:
+    """Which facts the Semantic Fact Contract must carry, and how.
+
+    ``required`` facts are mandatory semantic claims (EXACT or SEMANTIC);
+    ``context_only`` facts must stay truthful if mentioned but never need their
+    own sentence; ``excluded`` facts are repeats or diagnostics.  The published
+    :class:`FactPlan` is kept intact inside ``base``.
+    """
+
+    registry: FactRegistry
+    base: FactPlan
+    required: tuple[Fact, ...]
+    context_only: tuple[Fact, ...]
+    excluded: tuple[Fact, ...]
+    promoted: tuple[Fact, ...]
+    demoted: tuple[Fact, ...]
+    reasons: dict = field(default_factory=dict)
+    roles: dict = field(default_factory=dict)
+
+    def context(self, fact_id: str) -> str | None:
+        return self.reasons.get(fact_id) if self.roles.get(fact_id) == 'CONTEXT_ONLY' else None
+
+    def coverage(self) -> dict:
+        return {
+            'facts': len(self.registry.facts),
+            'required': len(self.required),
+            'context_only': len(self.context_only),
+            'excluded': len(self.excluded),
+            'promoted': len(self.promoted),
+            'demoted': len(self.demoted),
+        }
+
+
+def _significant_entities(registry: FactRegistry) -> tuple[frozenset[str], dict[str, str]]:
+    """Entities that carry the scene, the shot or an authored action.
+
+    The set is built from the relation graph, visibility, occlusion, crop,
+    projected axes and camera anchors.  Frame area is not a gate: a small object
+    that occludes a face or anchors the camera is included, and there is no
+    fixed count of primary objects.
+    """
+    station_parents = {fact.typed_value().parent_id for fact in registry.facts
+                       if fact.predicate == Predicate.RELATIVE_POSITION
+                       and fact.typed_value().relation == 'station'
+                       and fact.typed_value().parent_id}
+    signals: dict[str, set[str]] = {}
+
+    def note(entity_id: str | None, reason: str) -> None:
+        if entity_id:
+            signals.setdefault(entity_id, set()).add(reason)
+
+    for fact in registry.facts:
+        if fact.predicate == Predicate.CAMERA:
+            note(fact.typed_value().anchor_id, 'camera anchor')
+        elif fact.predicate == Predicate.OCCLUSION:
+            note(fact.subject_id, 'occluded subject')
+            for occluder in fact.typed_value().occluder_ids:
+                note(occluder, 'occluder')
+        elif fact.predicate == Predicate.SCREEN_AXIS:
+            note(fact.subject_id, 'projected principal axis')
+        elif fact.predicate == Predicate.CROP:
+            note(fact.subject_id, 'cropped by the frame')
+        elif fact.predicate == Predicate.SUPPORT:
+            if fact.typed_value().parent_id in station_parents:
+                note(fact.subject_id, 'equipment on the primary support')
+        elif fact.predicate == Predicate.SCREEN_BOUNDS:
+            entity = registry.entity_map().get(fact.subject_id)
+            if entity is not None and entity.is_character:
+                note(fact.subject_id, 'visible cast')
+        elif fact.predicate == Predicate.RELATIVE_POSITION:
+            value = fact.typed_value()
+            if value.relation in ('station', 'nearest_character'):
+                note(fact.subject_id, 'character staging')
+            if value.relation == 'nearest_object':
+                note(value.parent_id, 'nearest equipment of a character')
+    for parent in station_parents:
+        note(parent, 'primary support')
+    reasons = {entity_id: ', '.join(sorted(found))
+               for entity_id, found in signals.items()}
+    return frozenset(signals), reasons
+
+
+def plan_contract_facts(registry: FactRegistry, base: FactPlan | None = None) -> ContractPlan:
+    """Select the facts the Semantic Fact Contract carries.
+
+    This is a policy of the contract, not of the published planner.  It keeps
+    every critical and compositional fact of :func:`plan_facts` except the
+    measurements that are context by nature (absolute coordinates and the full
+    mathematical projection), and it promotes the identity, occlusion and
+    composition facts of entities that the relation graph marks as decisive.
+    """
+    base = base or plan_facts(registry)
+    entities = registry.entity_map()
+    significant, significance = _significant_entities(registry)
+    required: list[Fact] = []
+    context_only: list[Fact] = []
+    excluded: list[Fact] = []
+    promoted: list[Fact] = []
+    demoted: list[Fact] = []
+    reasons: dict[str, str] = {}
+    roles: dict[str, str] = {}
+
+    def context(fact: Fact, reason: str) -> None:
+        context_only.append(fact)
+        reasons[fact.fact_id] = reason
+        roles[fact.fact_id] = 'CONTEXT_ONLY'
+        demoted.append(fact)
+
+    for fact in base.selected:
+        value = fact.typed_value()
+        if fact.predicate == Predicate.POSITION:
+            context(fact, 'absolute world coordinates are context, not a prompt claim')
+            continue
+        if fact.predicate == Predicate.PROJECTED_BOUNDS:
+            context(fact, 'full mathematical projection is diagnostic')
+            continue
+        if fact.predicate == Predicate.SCREEN_AXIS and value.entirely_off_frame:
+            context(fact, 'projected axis lies entirely outside the frame')
+            continue
+        if fact.predicate == Predicate.DISTANCE and value.measurement in (
+                'footprint_gap', 'wall_footprint_gap') and value.distance_m < MICRO_GAP_M:
+            context(fact, 'gap between technical primitives, below the room scale')
+            continue
+        if fact.certainty == Certainty.UNRESOLVED:
+            context(fact, 'unresolved source; it must not become a mandatory claim')
+            continue
+        required.append(fact)
+        reasons[fact.fact_id] = base.reasons.get(fact.fact_id, 'required semantic claim')
+        roles[fact.fact_id] = 'REQUIRED'
+
+    promoted_predicates = {
+        Predicate.IDENTITY, Predicate.REFERENCE, Predicate.OCCLUSION, Predicate.CROP,
+        Predicate.SCREEN_BOUNDS, Predicate.SCREEN_AREA, Predicate.DEPTH,
+        Predicate.CAMERA_VIEW, Predicate.RELATIVE_POSITION, Predicate.DISTANCE,
+        Predicate.SUPPORT, Predicate.CONTAINMENT, Predicate.ATTACHMENT, Predicate.ALIGNMENT,
+    }
+    # An authored name is identity: every named entity keeps its own claim, whatever its
+    # frame area.  No named object is reduced to an anonymous kind.  Support, containment,
+    # attachment and wall alignment are the physical topology, so they are always claims.
+    unconditional = {Predicate.IDENTITY, Predicate.REFERENCE, Predicate.SUPPORT,
+                     Predicate.CONTAINMENT, Predicate.ATTACHMENT, Predicate.ALIGNMENT}
+    for fact in base.supporting:
+        value = fact.typed_value()
+        if fact.predicate in unconditional or (
+                fact.predicate in promoted_predicates and fact.subject_id in significant
+                and not (fact.predicate == Predicate.DISTANCE
+                         and value.measurement in ('footprint_gap', 'wall_footprint_gap')
+                         and value.distance_m < MICRO_GAP_M)):
+            required.append(fact)
+            promoted.append(fact)
+            reasons[fact.fact_id] = (f'promoted: {significance.get(fact.subject_id, "named entity")}'
+                                     ' - the object carries the shot, the identity or the performance')
+            roles[fact.fact_id] = 'REQUIRED'
+            continue
+        context(fact, base.reasons.get(fact.fact_id, 'supporting measurement; context only'))
+    for fact in base.technical:
+        if fact.predicate in promoted_predicates and fact.subject_id in significant:
+            required.append(fact)
+            promoted.append(fact)
+            reasons[fact.fact_id] = (f'promoted: {significance.get(fact.subject_id, "named entity")}'
+                                     ' - the object carries the shot or the performance')
+            roles[fact.fact_id] = 'REQUIRED'
+            continue
+        context(fact, base.reasons.get(fact.fact_id, 'diagnostic measurement; context only'))
+
+    seen = {fact.fact_id for fact in required} | {fact.fact_id for fact in context_only}
+    for fact in base.redundant:
+        if fact.fact_id in seen:
+            continue
+        excluded.append(fact)
+        reasons[fact.fact_id] = base.reasons.get(fact.fact_id, 'repeated fact')
+        roles[fact.fact_id] = 'EXCLUDED'
+
+    order = {fact.fact_id: index for index, fact in enumerate(
+        sorted(registry.facts, key=lambda item: item.fact_id))}
+    required.sort(key=lambda fact: order[fact.fact_id])
+    context_only.sort(key=lambda fact: order[fact.fact_id])
+    excluded.sort(key=lambda fact: order[fact.fact_id])
+    return ContractPlan(registry=registry, base=base, required=tuple(required),
+                        context_only=tuple(context_only), excluded=tuple(excluded),
+                        promoted=tuple(promoted), demoted=tuple(demoted),
+                        reasons=reasons, roles=roles)

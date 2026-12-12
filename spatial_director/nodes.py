@@ -304,13 +304,18 @@ class SpatialDirectorRender(io.ComfyNode):
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)
         from .semantic_v2 import COMPILER_VERSION, SCHEMA as SEMANTIC_SCHEMA
-        from .semantic_v2.contract import contract_from_registry, dump_contract
+        from .semantic_v2.contract import contract_from_snapshot, dump_contract
         from .semantic_v2.extract import build_registry
+        from .semantic_v2.registry_digest import registry_snapshot as canonical_snapshot
+        registry_snapshot = None
         try:
             registry = build_registry(analysis, prepared['compact'], peripheral,
                                       prompt=base['prompt'], context=prepared['context'],
                                       report_object_occlusion=report_object_occlusion)
-            spatial_facts_json = dump_contract(contract_from_registry(registry))
+            # One canonical snapshot: it is the payload SPATIAL_FACTS_JSON carries and the
+            # payload whose digest the RCS header declares. Both outputs come from these bytes.
+            registry_snapshot = canonical_snapshot(registry)
+            spatial_facts_json = dump_contract(contract_from_snapshot(registry_snapshot))
         except Exception as exc:
             # The legacy outputs must keep working even when a scene cannot be expressed
             # as a complete structured contract.  The compiler rejects this payload
@@ -333,6 +338,13 @@ class SpatialDirectorRender(io.ComfyNode):
                                           report_object_occlusion=report_object_occlusion)
             except Exception:
                 pass
+        if registry is not None and registry_snapshot is None:
+            # SPATIAL_FACTS_JSON failed but the RCS still exports: form the one canonical
+            # snapshot here so both outputs describe the same registry bytes.
+            try:
+                registry_snapshot = canonical_snapshot(registry)
+            except Exception:
+                registry_snapshot = None
         if registry is not None:
             try:
                 from .resolved_cinematic_scene import serialize as resolved_scene
@@ -341,7 +353,8 @@ class SpatialDirectorRender(io.ComfyNode):
                                      compact=prepared['compact'],
                                      spatial_context=spatial_blocks, peripheral=peripheral,
                                      report_object_occlusion=report_object_occlusion,
-                                     peripheral_enabled=peripheral_vision)
+                                     peripheral_enabled=peripheral_vision,
+                                     registry_snapshot=registry_snapshot)
                 resolved_cinematic_scene = rcs.text
                 rcs_complete = rcs.context_status == 'COMPLETE'
                 if rcs.diagnostics:

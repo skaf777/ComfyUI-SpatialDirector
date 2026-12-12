@@ -120,6 +120,11 @@ class _Index:
         self.records.append(ContextRecord(record_id, section, tuple(entity_ids), shot_id,
                                           fact_ids, protected, payload))
         suffix = f' {PROTECTED_MARK}' if protected else ''
+        body = body.rstrip(' |')
+        if fact_ids:
+            # The exact fact list is written with the record itself: a consumer must never
+            # reconstruct provenance by matching a name, a category or a shot number.
+            body = f'{body} | F=' + ','.join(fact_ids)
         if mark == 'prefix':
             text = f'{record_id}{suffix} | {body}'
         else:
@@ -279,6 +284,7 @@ class _Scene:
     report_object_occlusion: bool
     peripheral_enabled: bool
     raws: tuple
+    registry_snapshot: dict
     _relations: object = None
 
     def relations(self):
@@ -415,8 +421,8 @@ def _world_layout(scene, index):
                          data['role'].replace(' ', '_'),
                          picture.replace('<', '').replace('>', '') if picture else '-']),
                   entity_ids=(wall.key,),
-                  fact_ids=tuple(fact.fact_id for fact in scene.facts_about(wall.key,
-                                                                            Predicate.POSITION)))
+                  fact_ids=tuple(fact.fact_id for fact in scene.facts_about(wall.key)
+                                 if fact.predicate in (Predicate.POSITION, Predicate.ORIENTATION)))
     topology = []
     by_id = {wall.key: wall for wall in walls}
     for fact in architecture_relations(walls, descriptors):
@@ -432,6 +438,8 @@ def _world_layout(scene, index):
                             f'gap={_m(fact.value["distance_m"])})')
     if topology:
         index.add(section, ' | '.join(topology), entity_ids=tuple(by_id), protected=True,
+                  fact_ids=[fact.fact_id for fact in scene.registry.facts
+                            if fact.predicate == Predicate.ALIGNMENT],
                   payload=topology)
     for opening in (entity for entity in scene.entities.values()
                     if entity.key in scene.ids and entity.kind == 'opening'):
@@ -458,7 +466,8 @@ def _world_layout(scene, index):
                          'contact=plan_footprints' if contact else None]),
                   entity_ids=(key, wall),
                   fact_ids=[fact.fact_id for fact in scene.facts_about(key)
-                            if fact.predicate == Predicate.RELATIVE_POSITION])
+                            if fact.predicate == Predicate.RELATIVE_POSITION]
+                  + ([contact.fact_id] if contact else []))
     # One placement record per entity with a resolved geometric parent.
     for key, (parent_key, kind) in sorted(relations['primary'].items(),
                                           key=lambda item: scene.code(item[0])):
@@ -1918,8 +1927,10 @@ def _coverage(scene, index):
 
 def _header(scene, index, coverage, unmapped):
     section = 'CONTEXT HEADER'
-    from .semantic_v2.contract import digest as registry_digest
-    registry_sha = registry_digest(scene.registry)
+    from .semantic_v2.registry_digest import payload_sha256
+    # The header declares the digest of the canonical source snapshot that SPATIAL_FACTS_JSON
+    # carries, never the digest of this card's relabeled copy of the registry.
+    registry_sha = payload_sha256(scene.registry_snapshot)
     index.lines.pop(section, None)
     body = {
         'schema': CONTEXT_SCHEMA,
@@ -2069,7 +2080,8 @@ def _scene(prep, analysis, compact, peripheral, spatial_context, report_object_o
                   spatial_context=spatial_context, ids=set(ids), entities=entities, names=names,
                   symbols=symbols, cardinal=cardinal, edits=edits, views=views,
                   report_object_occlusion=report_object_occlusion,
-                  peripheral_enabled=peripheral_enabled, raws=tuple(raws))
+                  peripheral_enabled=peripheral_enabled, raws=tuple(raws),
+                  registry_snapshot=prep.registry_snapshot)
 
 
 SECTION_ORDER = ('CONTEXT HEADER', 'IDENTITY', 'REFERENCE MANIFEST', 'ENTITY REGISTRY',
