@@ -1,0 +1,23 @@
+[TAKE PROMPT]
+Shot 3 | 00:05.000–00:08.300 | Camera setup | <Picture 3> — Irma continues without pause and finishes her question, her gaze held on <Picture 2> — Chara, her expression carrying an unresolved unease. From 5.000 to 8.300, <Picture 3> — Irma says in English: "why are its systems compatible with human biology?" <Picture 3> — Irma alone speaks and alone performs synchronized lip movement, her eyes on <Picture 2> — Chara throughout the line. <Picture 2> — Chara, <Picture 1> — Niza and <Picture 4> — Tair are silent and do not articulate words during the line.
+
+[SPEECH EVENTS]
+{
+  "schema": "spatialdirector.speech/1",
+  "source": "take_packet",
+  "events": [
+    {
+      "event_id": "line_01",
+      "actor_id": "irma",
+      "actor_name": "Irma",
+      "picture": "<Picture 3>",
+      "language": "English",
+      "text": "why are its systems compatible with human biology?",
+      "start_s": 5.0,
+      "end_s": 8.3,
+      "original_start_s": 5.0,
+      "original_end_s": 8.3
+    }
+  ]
+}
+[/SPEECH EVENTS]

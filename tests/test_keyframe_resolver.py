@@ -107,6 +107,13 @@ class ResolverTests(unittest.TestCase):
         self.assertIn("[CAMERA JSON]", result.clean_storyboard)
         self.assertEqual(result.bindings.bindings, [])
 
+    def test_an_unclosed_block_is_removed_and_not_trusted(self):
+        text = 'art\n\n[KEYFRAME BINDINGS]\n{"schema": "spatialdirector.keyframe_bindings/1", "bindings": []}'
+        result = resolve(text, library_json(CARDS), True)
+        self.assertEqual(result.status, STATUS_ERROR)
+        self.assertNotIn("KEYFRAME BINDINGS", result.clean_storyboard)
+        self.assertIn("closing tag", result.diagnostics)
+
     def test_a_wrong_schema_is_reported(self):
         text = ('art\n[KEYFRAME BINDINGS]\n'
                 '{"schema": "other/1", "bindings": [{"shot_id": "shot_01", "card_id": "K01"}]}\n'
@@ -121,13 +128,23 @@ class ResolverTests(unittest.TestCase):
         self.assertIn("SHOT_LIBRARY_JSON", result.diagnostics)
         self.assertIn("unknown card id", result.rejected[0]["reason"])
 
-    def test_disabled_mode_returns_the_original_text(self):
+    def test_disabled_mode_removes_the_service_block_and_returns_empty_bindings(self):
         original = storyboard([binding("shot_01", "K01")])
         result = resolve(original, library_json(CARDS), False)
         self.assertEqual(result.status, STATUS_DISABLED)
-        self.assertEqual(result.clean_storyboard, original)
-        self.assertIn("[KEYFRAME BINDINGS]", result.clean_storyboard)
+        self.assertNotIn("[KEYFRAME BINDINGS]", result.clean_storyboard)
+        self.assertIn("[CAMERA JSON]", result.clean_storyboard)
         self.assertFalse(result.bindings.enabled)
+        self.assertEqual(result.bindings.bindings, [])
+
+    def test_the_gallery_switch_off_also_removes_the_service_block(self):
+        document = library_json(CARDS)
+        payload = json.loads(document)
+        payload["enabled"] = False
+        result = resolve(storyboard([binding("shot_01", "K01")]), json.dumps(payload), True)
+        self.assertEqual(result.status, STATUS_DISABLED)
+        self.assertNotIn("[KEYFRAME BINDINGS]", result.clean_storyboard)
+        self.assertEqual(result.bindings.bindings, [])
 
     def test_resolving_twice_is_stable(self):
         original = storyboard([binding("shot_01", "K01"), binding("shot_02", "K02")])
@@ -156,6 +173,13 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(document["schema"], "spatialdirector.keyframe_bindings/1")
         self.assertEqual(len(document["storyboard_sha256"]), 64)
         self.assertEqual(document["bindings"][0]["anchor"], "shot_start")
+
+    def test_accepted_bindings_carry_the_stable_snapshot_identifiers(self):
+        document = json.loads(self.resolve([binding("shot_01", "K01")]).bindings_json)
+        entry = document["bindings"][0]
+        self.assertEqual(entry["card_uuid"], "k01-id")
+        self.assertNotIn("image_sha256", entry)  # the fixture records no image hash
+        self.assertEqual(document["library_content_revision"], 0)
 
     def test_the_hash_is_of_the_clean_storyboard(self):
         from spatial_director.cinematic_keyframes import contracts

@@ -55,6 +55,10 @@ class SpatialDirectorDirectorInput(io.ComfyNode):
                 io.String.Input("spatial_facts_json", display_name="SPATIAL_FACTS_JSON",
                                 multiline=True, default="",
                                 tooltip="SPATIAL_FACTS_JSON from the same SpatialDirector Render."),
+                io.String.Input('reference_transport', display_name='REFERENCE TRANSPORT',
+                                optional=True, multiline=True, default='',
+                                tooltip='SEMANTIC CONTRACT only. Actual declared ordinals, not media: '
+                                        '{"previs":1,"audio":[]}. Blank = unknown; 0 = no previs.'),
             ],
             outputs=[
                 io.String.Output(display_name="DIRECTOR_REQUEST",
@@ -67,7 +71,7 @@ class SpatialDirectorDirectorInput(io.ComfyNode):
 
     @classmethod
     def execute(cls, resolved_cinematic_scene, spatial_facts_json,
-                mode="DIRECTOR PERFORMANCE") -> io.NodeOutput:
+                mode="DIRECTOR PERFORMANCE", reference_transport="") -> io.NodeOutput:
         selected = str(mode or '').strip().upper()
         try:
             if selected in ('PROTECTED PLACEHOLDERS', 'PROTECTED_PLACEHOLDERS'):
@@ -76,7 +80,8 @@ class SpatialDirectorDirectorInput(io.ComfyNode):
                 return io.NodeOutput(request, dump_protected_packet(packet))
             if selected in ('SEMANTIC CONTRACT', 'SEMANTIC_CONTRACT'):
                 contract, request = build_semantic_packet(resolved_cinematic_scene,
-                                                          spatial_facts_json)
+                                                          spatial_facts_json,
+                                                          reference_transport=reference_transport)
                 return io.NodeOutput(request, dump_semantic_packet(contract))
             packet, request = build_packet(resolved_cinematic_scene, spatial_facts_json)
         except DirectorError as exc:
@@ -84,7 +89,7 @@ class SpatialDirectorDirectorInput(io.ComfyNode):
         return io.NodeOutput(request, dump_packet(packet))
 
 
-def _final_gate_capture(prompt, packet):
+def _final_gate_capture(prompt, packet, stage='COMPILER'):
     """Save the gate input and its speech parsing before a possible exception.
 
     The file is written before ``finalize_h3_prompt`` is called, so it exists
@@ -97,17 +102,29 @@ def _final_gate_capture(prompt, packet):
         root.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime('%Y%m%d-%H%M%S')
         digest = hashlib.sha256((prompt or '').encode('utf-8')).hexdigest()[:12]
-        path = root / f'{stamp}_{digest}.txt'
+        stage = 'CORRECTOR' if stage == 'CORRECTOR' else 'COMPILER'
+        path = root / f'{stamp}_{time.time_ns()}_{stage}_{digest}.txt'
         body = '[PROMPT]\n' + (prompt or '') + '\n\n' + diagnose_speech(prompt, packet)
         path.write_text(body, encoding='utf-8')
         for old in sorted(root.glob('*.txt'))[:-20]:
             try:
                 old.unlink()
+                old.with_suffix('.result.json').unlink(missing_ok=True)
             except OSError:
                 pass
         return path
     except Exception:
         return None
+
+
+def _delivery_capture(capture, report, prompt=None):
+    if capture is None:
+        return
+    try:
+        capture.with_suffix('.result.json').write_text(json.dumps({
+            'diagnostics': report, 'h3_prompt': prompt}, ensure_ascii=False, indent=2), encoding='utf-8')
+    except OSError as exc:
+        print('[SpatialDirector] DIAGNOSTICS_WRITE_FAILED:', exc)
 
 
 def _stats(packet):
@@ -236,6 +253,9 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
                 io.String.Input("director_response", display_name="DIRECTOR_RESPONSE",
                                 multiline=True, default="",
                                 tooltip="The DeepSeek answer to DIRECTOR_REQUEST."),
+                io.Combo.Input('validation_stage', display_name='VALIDATION STAGE',
+                               options=['COMPILER', 'CORRECTOR'], default='CORRECTOR',
+                               tooltip='Label this existing instance for diagnostics; no new generation step.'),
             ],
             outputs=[
                 io.String.Output(display_name="H3_PROMPT",
@@ -248,11 +268,11 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, director_packet, director_response) -> io.NodeOutput:
+    def execute(cls, director_packet, director_response, validation_stage='CORRECTOR') -> io.NodeOutput:
         if looks_like_protected_packet(director_packet):
             return cls._execute_placeholders(director_packet, director_response)
         if looks_like_semantic_packet(director_packet):
-            return cls._execute_semantic(director_packet, director_response)
+            return cls._execute_semantic(director_packet, director_response, validation_stage)
         try:
             packet, _ = load_packet(director_packet)
             if looks_like_final_prompt(director_response):
@@ -291,7 +311,7 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
         return io.NodeOutput(prompt, json.dumps(report, ensure_ascii=False, indent=2))
 
     @classmethod
-    def _execute_semantic(cls, director_packet, director_response) -> io.NodeOutput:
+    def _execute_semantic(cls, director_packet, director_response, validation_stage='CORRECTOR') -> io.NodeOutput:
         """The semantic contract path: write first, verify by the auditor second.
 
         The finished six-field prompt is checked by the deterministic final gate:
@@ -304,10 +324,16 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
         try:
             contract, _ = load_semantic_packet(director_packet)
             prompt = (director_response or '').strip()
-            capture = _final_gate_capture(prompt, contract)
+            stage = 'COMPILER' if validation_stage == 'COMPILER' else 'CORRECTOR'
+            before_sha = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+            capture = _final_gate_capture(prompt, contract, stage)
             try:
-                prompt, gate = finalize_h3_prompt(prompt, contract)
+                prompt, gate = finalize_h3_prompt(
+                    prompt, contract, allow_draft=(stage == 'COMPILER'))
             except DirectorError as exc:
+                _delivery_capture(capture, {'status':'FAIL', 'stage':stage,
+                                  'context_id':contract.context_id, 'before_sha256':before_sha,
+                                  'error':str(exc)})
                 raise DirectorError(
                     str(exc) + (f' [gate diagnostics: {capture}]' if capture else '')
                 ) from exc
@@ -316,9 +342,15 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
         report = semantic_diagnostics(contract)
         report.update({
             'mode': 'SEMANTIC CONTRACT',
-            'status': 'OK',
-            'semantic_status': 'NOT VERIFIED PROGRAMMATICALLY: the existing DeepSeek Auditor owns '
-                               'forward coverage and backward grounding',
+            'status': gate.status,
+            'formal_status': 'FAIL' if gate.status == 'DRAFT_NEEDS_CORRECTION' else 'UNVERIFIED' if any(v != 'PASS' for k,v in gate.checks
+                         if k not in ('spatial_semantics','actual_media_routing','generated_video','cast_lock','staging_lock')) else 'PASS',
+            'repair_count': len(gate.repairs),
+            'stage': stage,
+            'before_sha256': before_sha,
+            'after_sha256': hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
+            'delivery_contract': json.loads(contract.delivery_spec_json) if contract.delivery_spec_json else None,
+            'semantic_status': 'UNVERIFIED: protected exact guards are checked, free prose and generated video are not proven',
             'final_gate': gate.to_json(),
             'lengths': {
                 'director_response_characters': len(director_response or ''),
@@ -330,4 +362,8 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
                           'position': prompt.find(f'{heading}:')}
                          for heading in HEADINGS],
         })
+        _delivery_capture(capture, report, prompt)
+        if gate.status in ('UNVERIFIED', 'DRAFT_NEEDS_CORRECTION'):
+            print('[SpatialDirector] WARNING:', stage, contract.context_id, gate.status,
+                  '; '.join([f'{x.code}: {x.detail}' for x in gate.findings] + list(gate.unverified)))
         return io.NodeOutput(prompt, json.dumps(report, ensure_ascii=False, indent=2))

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 
 LIBRARY_SCHEMA = "spatialdirector.shot_library/1"
 BINDINGS_SCHEMA = "spatialdirector.keyframe_bindings/1"
+ANALYSIS_SCHEMA = "spatialdirector.keyframe_analysis/1"
 TIMELINE_SCHEMA = "spatialdirector.keyframe_timeline/1"
 
 BLOCK_OPEN = "[KEYFRAME BINDINGS]"
@@ -85,7 +86,13 @@ def find_block(text: str) -> StoryboardBlock:
     text = text or ""
     match = _BLOCK.search(text)
     if match is None:
-        return StoryboardBlock(found=False)
+        opened = text.find(BLOCK_OPEN)
+        if opened == -1:
+            return StoryboardBlock(found=False)
+        return StoryboardBlock(found=True,
+                               json_text=text[opened + len(BLOCK_OPEN):].strip(),
+                               start=opened, end=len(text),
+                               error="the [KEYFRAME BINDINGS] block has no closing tag")
     return StoryboardBlock(found=True, json_text=match.group(1).strip(),
                            start=match.start(), end=match.end())
 
@@ -96,18 +103,16 @@ def trim_text(text: str) -> str:
 
 
 def strip_block(text: str, block: StoryboardBlock | None = None) -> str:
-    """The storyboard text without the service block, trimmed like ``camera._trim`` trims."""
+    """The storyboard text without every service block, trimmed like ``camera._trim`` trims."""
     text = text or ""
-    block = block or find_block(text)
-    if not block.found:
-        return _trim(text)
-    before = text[:block.start].rstrip()
-    after = text[block.end:].lstrip()
-    if before and after:
-        joined = before + "\n\n" + after
-    else:
-        joined = before or after
-    return _trim(joined)
+    while True:
+        found = find_block(text)
+        if not found.found:
+            break
+        before = text[:found.start].rstrip()
+        after = text[found.end:].lstrip()
+        text = before + "\n\n" + after if before and after else (before or after)
+    return _trim(text)
 
 
 def _trim(text: str) -> str:
@@ -139,10 +144,17 @@ class Binding:
     card_id: str
     anchor: str = DEFAULT_ANCHOR
     reason: str = ""
+    card_uuid: str = ""
+    image_sha256: str = ""
 
     def as_dict(self) -> dict:
-        return {"shot_id": self.shot_id, "card_id": self.card_id,
-                "anchor": self.anchor, "reason": self.reason}
+        document = {"shot_id": self.shot_id, "card_id": self.card_id,
+                    "anchor": self.anchor, "reason": self.reason}
+        if self.card_uuid:
+            document["card_uuid"] = self.card_uuid
+        if self.image_sha256:
+            document["image_sha256"] = self.image_sha256
+        return document
 
 
 @dataclass
@@ -150,6 +162,7 @@ class BindingDocument:
     bindings: list = field(default_factory=list)
     library_id: str = ""
     library_revision: int = 0
+    library_content_revision: int = 0
     storyboard_sha256: str = ""
     enabled: bool = True
 
@@ -163,6 +176,7 @@ class BindingDocument:
             "enabled": bool(self.enabled),
             "library_id": self.library_id,
             "library_revision": int(self.library_revision or 0),
+            "library_content_revision": int(self.library_content_revision or 0),
             "storyboard_sha256": self.storyboard_sha256,
             "bindings": [binding.as_dict() if isinstance(binding, Binding) else dict(binding)
                          for binding in self.bindings],
@@ -191,7 +205,9 @@ def shape_binding(raw) -> Binding:
     if not isinstance(reason, str):
         reason = ""
     return Binding(shot_id=shot_id.strip(), card_id=card_id.strip(),
-                   anchor=anchor.strip().lower(), reason=reason.strip())
+                   anchor=anchor.strip().lower(), reason=reason.strip(),
+                   card_uuid=str(raw.get("card_uuid") or "").strip(),
+                   image_sha256=str(raw.get("image_sha256") or "").strip())
 
 
 def read_binding_document(document) -> list:
@@ -241,10 +257,14 @@ def load_bindings(text: str) -> BindingDocument:
             # A malformed entry from an edited document is dropped, never guessed.
             continue
     revision = payload.get("library_revision")
+    content_revision = payload.get("library_content_revision")
     return BindingDocument(
         bindings=bindings,
         library_id=str(payload.get("library_id") or ""),
         library_revision=int(revision) if isinstance(revision, int) and not isinstance(revision, bool) else 0,
+        library_content_revision=(int(content_revision)
+                                  if isinstance(content_revision, int)
+                                  and not isinstance(content_revision, bool) else 0),
         storyboard_sha256=str(payload.get("storyboard_sha256") or ""),
         enabled=payload.get("enabled", True) is not False,
     )

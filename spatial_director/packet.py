@@ -144,7 +144,8 @@ def speech_contract(take):
         '[SPEECH EVENTS CONTRACT]',
         'The adapted storyboard must include exactly one [SPEECH EVENTS] JSON block '
         'after [TAKE PROMPT] and before [CAMERA JSON].',
-        'Copy actor_name, picture and the exact text. Set language to the spoken language.',
+        'Copy event_id, actor_id, actor_name, picture and the exact text. '
+        'Set language to the spoken language.',
         'Set start_s and end_s to the adapted edit in decimal seconds. The '
         'original_start_s/original_end_s below are the take-packet source only and '
         'must not be copied as the adapted timing.',

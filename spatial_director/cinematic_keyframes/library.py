@@ -1,17 +1,25 @@
 """The persistent library of artistic shot images.
 
-The store is deliberately small and boring: one JSON manifest per library, one folder of
+The store is deliberately small and boring: one JSON manifest per gallery, one folder of
 images, one folder of thumbnails, one stable UUID per card and an atomically replaced
 manifest. It is the same architectural approach the H3 reference libraries use — a manifest
 with permanent ids, a revision counter, a content hash and a lock around the read-modify-write
 cycle — implemented here for this node pack, with no third-party code copied.
 
+The manifest keeps a permanent ``next_card_number`` counter. Deleting ``K05`` therefore does
+not make the next upload ``K05`` again; the counter is only ever raised. A manifest written
+before the counter existed is migrated once from its highest surviving code.
+
+``content_revision`` changes when the set sent to the director changes (upload, delete, card
+enable/disable). ``analysis_revision`` changes only when a model analysis is stored. The cache
+fingerprint uses the content revision, so saving a description never triggers another analysis.
+
 Layout under ``ComfyUI/input`` (never inside the custom node folder, so an update of the node
 pack never touches the user's images)::
 
-    SpatialDirector/shot_libraries/LAB03/manifest.json
-    SpatialDirector/shot_libraries/LAB03/images/<card_id>.png
-    SpatialDirector/shot_libraries/LAB03/thumbnails/<card_id>.jpg
+    SpatialDirector/shot_libraries/<gallery_id>/manifest.json
+    SpatialDirector/shot_libraries/<gallery_id>/images/<card_id>.png
+    SpatialDirector/shot_libraries/<gallery_id>/thumbnails/<card_id>.jpg
 
 Nothing in this module renders, measures or resolves a camera.
 
@@ -126,7 +134,16 @@ def _write_bytes(path: Path, data: bytes) -> None:
 # --- manifests -------------------------------------------------------------------------------------------------------
 
 def empty_manifest(name: str) -> dict:
-    return {"schema": LIBRARY_SCHEMA, "library_id": name, "revision": 0, "cards": []}
+    return {
+        "schema": LIBRARY_SCHEMA,
+        "library_id": name,
+        "revision": 0,
+        "content_revision": 0,
+        "analysis_revision": 0,
+        "next_card_number": 1,
+        "enabled": True,
+        "cards": [],
+    }
 
 
 def list_libraries() -> list:
@@ -191,18 +208,32 @@ def _normalise(name: str, payload: dict) -> dict:
         card["description"] = str(card.get("description") or "")
         card["enabled"] = bool(card.get("enabled", True))
         card["sha256"] = str(card.get("sha256") or "")
+        analysis = card.get("analysis")
+        card["analysis"] = dict(analysis) if isinstance(analysis, dict) else {}
+        card["analysis_status"] = str(card.get("analysis_status")
+                                     or ("COMPLETE" if card["analysis"] else "PENDING"))
+        card["analysis_cache_key"] = str(card.get("analysis_cache_key") or "")
         code = str(card.get("code") or "").strip().upper()
         if not _CODE.match(code) or code in used:
             code = ""
         card["code"] = code
         used.add(code)
         normalised.append(card)
-    next_number = _next_number(normalised)
+    next_number = _highest_code_number(normalised)
+    stored_next = payload.get("next_card_number")
+    try:
+        stored_next = int(stored_next)
+    except (TypeError, ValueError):
+        stored_next = 0
+    if stored_next < next_number:
+        # Migration: a manifest written before the permanent counter existed starts after
+        # its highest surviving code. Once stored, the counter never goes down.
+        stored_next = next_number
     for card in normalised:
         if not card["code"]:
             while True:
-                candidate = "K{:02d}".format(next_number)
-                next_number += 1
+                candidate = "K{:02d}".format(stored_next)
+                stored_next += 1
                 if candidate not in used:
                     break
             card["code"] = candidate
@@ -211,11 +242,16 @@ def _normalise(name: str, payload: dict) -> dict:
     payload["schema"] = LIBRARY_SCHEMA
     payload["library_id"] = str(payload.get("library_id") or name)
     payload["revision"] = int(payload.get("revision") or 0)
+    payload["content_revision"] = int(payload.get("content_revision") or 0)
+    payload["analysis_revision"] = int(payload.get("analysis_revision") or 0)
+    payload["next_card_number"] = int(stored_next)
+    payload["enabled"] = bool(payload.get("enabled", True))
     payload["cards"] = normalised
     return payload
 
 
-def _next_number(cards) -> int:
+def _highest_code_number(cards) -> int:
+    """One past the highest surviving code. Used only to migrate an old manifest."""
     highest = 0
     for card in cards:
         match = _CODE.match(str(card.get("code") or ""))
@@ -377,7 +413,7 @@ def add_images(name, items) -> dict:
     with _lock(clean):
         manifest = load_manifest(clean) or create_library(clean)
         folder = library_dir(clean)
-        next_number = _next_number(manifest.get("cards") or [])
+        next_number = int(manifest.get("next_card_number") or 1)
         new_cards = []
         for filename, data, extension, image, description in entries:
             card_id = uuid.uuid4().hex
@@ -390,12 +426,17 @@ def add_images(name, items) -> dict:
                 "card_id": card_id,
                 "code": "K{:02d}".format(next_number),
                 "image_file": image_file,
-                "description": description or Path(filename).stem,
+                "description": description,
                 "enabled": True,
                 "sha256": sha256_bytes(data),
+                "analysis": {},
+                "analysis_status": "PENDING",
+                "analysis_cache_key": "",
             })
             next_number += 1
         manifest["cards"] = list(manifest.get("cards") or []) + new_cards
+        manifest["next_card_number"] = next_number
+        manifest["content_revision"] = int(manifest.get("content_revision") or 0) + 1
         return save_manifest(clean, manifest)
 
 
@@ -408,12 +449,17 @@ def update_card(name, card_id, *, description=None, enabled=None, metadata=None)
         card = find_card(manifest, card_id)
         if card is None:
             raise LibraryError(f"shot library {clean!r} has no card {card_id!r}")
+        content_changed = False
         if description is not None:
             card["description"] = str(description)
         if enabled is not None:
+            content_changed = bool(enabled) != bool(card.get("enabled", True))
             card["enabled"] = bool(enabled)
         if metadata is not None:
             card["metadata"] = dict(metadata)
+        if content_changed:
+            # Enabling or disabling a card changes the set sent to the director.
+            manifest["content_revision"] = int(manifest.get("content_revision") or 0) + 1
         return save_manifest(clean, manifest)
 
 
@@ -431,6 +477,7 @@ def delete_cards(name, card_ids) -> dict:
             else:
                 keep.append(card)
         manifest["cards"] = keep
+        manifest["content_revision"] = int(manifest.get("content_revision") or 0) + 1
         result = save_manifest(clean, manifest)
     for card in removed:
         for thumbnail in (False, True):
@@ -441,15 +488,88 @@ def delete_cards(name, card_ids) -> dict:
     return result
 
 
-def copy_manifest_for_runtime(name) -> dict:
-    """The manifest the nodes pass around, with a ``present`` flag for a missing library."""
+def copy_manifest_for_runtime(name, enabled=None) -> dict:
+    """The manifest the nodes pass around, with ``present`` and ``enabled`` runtime flags."""
     try:
         manifest = load_manifest(name)
     except LibraryError:
         manifest = None
     if manifest is None:
-        return empty_manifest_document(name)
-    return {**manifest, "present": True}
+        document = empty_manifest_document(name)
+        document["enabled"] = False
+        return document
+    document = {**manifest, "present": True}
+    document["enabled"] = (bool(enabled) if enabled is not None
+                           else bool(manifest.get("enabled", True)))
+    return document
+
+
+def content_signature(manifest, enabled=None) -> dict:
+    """The cache identity of the gallery content, never of its analysis results."""
+    document = manifest if isinstance(manifest, dict) else {}
+    cards = []
+    for card in document.get("cards") or ():
+        if not isinstance(card, dict):
+            continue
+        cards.append({
+            "card_id": str(card.get("card_id") or ""),
+            "code": str(card.get("code") or ""),
+            "enabled": bool(card.get("enabled", True)),
+            "sha256": str(card.get("sha256") or ""),
+        })
+    return {
+        "gallery_id": str(document.get("library_id") or ""),
+        "present": bool(document.get("present", False)),
+        "enabled": (bool(document.get("enabled", True)) if enabled is None else bool(enabled)),
+        "content_revision": int(document.get("content_revision") or 0),
+        "cards": cards,
+    }
+
+
+def save_analysis(name, entries, *, cache_key: str = "") -> tuple[dict, list, int]:
+    """Store analysis results atomically; a changed or deleted image is never overwritten.
+
+    ``entries`` is a list of ``{"card_id", "image_sha256", "analysis", "description",
+    "cache_key"}``. The current manifest is re-read under the library lock, so a card that was
+    deleted or replaced while the API request was in flight keeps its current state.
+    Returns ``(manifest, notes)``.
+    """
+    clean = check_library_name(name)
+    notes = []
+    with _lock(clean):
+        manifest = load_manifest(clean)
+        if manifest is None:
+            raise LibraryError(f"shot library {clean!r} does not exist")
+        by_id = {str(card.get("card_id")): card for card in manifest.get("cards") or ()
+                 if isinstance(card, dict)}
+        changed = 0
+        for entry in entries or ():
+            if not isinstance(entry, dict):
+                continue
+            card = by_id.get(str(entry.get("card_id") or ""))
+            if card is None:
+                notes.append(f"{entry.get('card_id')}: the card was removed before the analysis "
+                             f"was stored")
+                continue
+            expected = str(entry.get("image_sha256") or "")
+            if expected and str(card.get("sha256") or "") != expected:
+                notes.append(f"{card.get('code')}: the image changed before the analysis was "
+                             f"stored")
+                continue
+            analysis = entry.get("analysis")
+            if not isinstance(analysis, dict):
+                continue
+            card["analysis"] = dict(analysis)
+            card["analysis_status"] = "COMPLETE"
+            card["analysis_cache_key"] = str(entry.get("cache_key") or cache_key or "")
+            description = entry.get("description")
+            if isinstance(description, str) and description.strip():
+                card["description"] = description.strip()
+            changed += 1
+        if changed:
+            manifest["analysis_revision"] = int(manifest.get("analysis_revision") or 0) + 1
+            manifest = save_manifest(clean, manifest)
+    return manifest, notes, changed
 
 
 def read_manifest_json(text: str) -> tuple[dict, str]:

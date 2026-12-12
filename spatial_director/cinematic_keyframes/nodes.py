@@ -1,6 +1,7 @@
-"""The three SpatialDirector Cinematic Keyframes nodes.
+"""SpatialDirector Cinematic Keyframes and Vision Director nodes.
 
-SpatialDirector Shot Library                 (STORYBOARD_INPUT -> catalog + manifest)
+SpatialDirector Shot Library                 (gallery -> runtime manifest)
+SpatialDirector Vision Director              (multimodal directing -> storyboard + analysis)
 SpatialDirector Keyframe Resolver            (storyboard result -> clean result + bindings)
 SpatialDirector Cinematic Keyframe Control   (bindings + DEBUG_DATA -> native H3 guides)
 
@@ -10,12 +11,13 @@ from the ``frame_start`` values SpatialDirector Render already wrote into ``DEBU
 
 from __future__ import annotations
 
+import hashlib
 import json
 
 from comfy_api.latest import io, ui
 
 from . import library as store
-from .catalog import append_catalog, catalog_text, catalog_stats
+from . import vision_client, vision_director
 from .contracts import KeyframeContractError, load_bindings, timeline_document
 from .resolver import resolve
 from .validator import report as validation_report
@@ -26,6 +28,24 @@ CATEGORY = "SpatialDirector"
 CONTROL_HEADER = "SPATIALDIRECTOR CINEMATIC KEYFRAMES"
 
 
+def _tensor_digest(value) -> str:
+    if value is None:
+        return ""
+    try:
+        tensor = value
+        if hasattr(tensor, "detach"):
+            tensor = tensor.detach()
+        if hasattr(tensor, "cpu"):
+            tensor = tensor.cpu()
+        return hashlib.sha256(tensor.numpy().tobytes()).hexdigest()[:32]
+    except Exception:
+        try:
+            return hashlib.sha256(repr((getattr(value, "shape", None),
+                                        float(value.sum()))).encode()).hexdigest()[:32]
+        except Exception:
+            return repr(id(value))
+
+
 class SpatialDirectorShotLibrary(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -33,69 +53,242 @@ class SpatialDirectorShotLibrary(io.ComfyNode):
             node_id="SpatialDirectorShotLibrary",
             display_name="SpatialDirector Shot Library",
             category=CATEGORY,
-            description="Keeps a library of authored cinematic images for one scene and appends "
-                        "their compact catalog to the storyboard request. The director sees stable "
-                        "card codes and descriptions, never images or file paths. The library is "
-                        "stored under ComfyUI/input and survives restarts and node updates.",
+            description="A persistent gallery of cinematic photographs. Drag images into the "
+                        "gallery, or use ADD IMAGES; every image receives a permanent K-code and "
+                        "a content hash. The single CINEMATIC KEYFRAMES switch travels in "
+                        "SHOT_LIBRARY_JSON to the Vision Director, Resolver and Control nodes. "
+                        "The gallery is stored under ComfyUI/input and survives restarts.",
             inputs=[
                 io.String.Input("storyboard_input", display_name="STORYBOARD_INPUT", multiline=True,
                                 default="",
-                                tooltip="STORYBOARD_INPUT from SpatialDirector Packet."),
-                io.String.Input("library", display_name="LIBRARY", default="",
-                                tooltip="Shot library name, e.g. LAB03. Use SELECT LIBRARY in the gallery."),
-                io.Boolean.Input("enabled", display_name="ENABLED", default=True,
+                                tooltip="The directing request. Returned unchanged; this node "
+                                        "does not inject instructions."),
+                io.String.Input("library", display_name="GALLERY ID", default="",
+                                tooltip="Internal gallery identifier. It is created and kept by "
+                                        "the gallery widget and needs no user input. Old workflows "
+                                        "keep the gallery name they already stored."),
+                io.Boolean.Input("enabled", display_name="CINEMATIC KEYFRAMES", default=True,
                                  label_on="ON", label_off="OFF",
-                                 tooltip="OFF passes STORYBOARD_INPUT through unchanged."),
+                                 tooltip="The shared switch, also shown in the gallery. OFF keeps "
+                                         "the photographs and their stored descriptions but "
+                                         "excludes the gallery from directing."),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_INPUT",
-                                 tooltip="The original request plus [AVAILABLE CINEMATIC KEYFRAMES]."),
+                                 tooltip="The request, unchanged."),
                 io.String.Output(display_name="SHOT_LIBRARY_JSON",
-                                 tooltip="The runtime manifest of the selected library."),
+                                 tooltip="The runtime manifest: internal gallery id, revisions, "
+                                         "the shared switch and the cards with their analyses."),
             ],
         )
 
     @classmethod
+    def fingerprint_inputs(cls, storyboard_input="", library="", enabled=True, **kwargs):
+        name = str(library or "").strip()
+        manifest = store.copy_manifest_for_runtime(name, enabled=bool(enabled)) if name else {}
+        signature = store.content_signature(manifest, enabled=bool(enabled))
+        return json.dumps({
+            "storyboard": hashlib.sha256((storyboard_input or "").encode("utf-8")).hexdigest(),
+            "gallery": signature,
+        }, ensure_ascii=False, sort_keys=True)
+
+    @classmethod
     def execute(cls, storyboard_input, library="", enabled=True) -> io.NodeOutput:
         name = str(library or "").strip()
-        if name:
-            try:
-                loaded = store.load_manifest(name)
-            except store.LibraryError as error:
-                raise ValueError(f"SpatialDirector Shot Library: {error}") from error
-            manifest = ({**loaded, "present": True} if loaded is not None
-                        else store.empty_manifest_document(name))
-        else:
-            manifest = store.empty_manifest_document()
-        stats = catalog_stats(manifest)
+        manifest = (store.copy_manifest_for_runtime(name, enabled=bool(enabled))
+                    if name else {**store.empty_manifest_document(), "enabled": False})
+        stats = {
+            "total": len(manifest.get("cards") or ()),
+            "available": len(store.enabled_cards(manifest)) if enabled else 0,
+        }
         report = [
             "SPATIALDIRECTOR SHOT LIBRARY",
             "",
-            f"Library: {name or '(none selected)'}",
-            f"Revision: {stats['revision']}",
-            f"Cards: {stats['total']} total, {stats['available']} enabled",
+            f"Gallery: {name or '(not assigned yet — add an image in the gallery)'}",
+            f"Switch: {'ON' if enabled else 'OFF'}",
+            f"Revision: {manifest.get('revision', 0)} "
+            f"(content {manifest.get('content_revision', 0)}, "
+            f"analysis {manifest.get('analysis_revision', 0)})",
+            f"Cards: {stats['total']} total, {stats['available']} active",
             f"Storage: {store.storage_root()}",
         ]
-        if not enabled:
-            report.append("Status: DISABLED \u2014 STORYBOARD_INPUT is returned unchanged.")
-            return io.NodeOutput(storyboard_input, json.dumps(manifest, ensure_ascii=False),
-                                 ui=ui.PreviewText("\n".join(report)))
         if not name:
-            report.append("Status: NO LIBRARY \u2014 select or create a library in the gallery.")
-            return io.NodeOutput(storyboard_input, json.dumps(manifest, ensure_ascii=False),
-                                 ui=ui.PreviewText("\n".join(report)))
-        if not manifest.get("present"):
-            raise ValueError(f"SpatialDirector Shot Library: shot library {name!r} does not exist. "
-                             f"Create it in the node gallery or select an existing library.")
-        catalog = catalog_text(manifest)
-        report.append(f"Status: {'CATALOG APPENDED' if catalog else 'NO ENABLED CARDS'}")
-        if catalog:
-            report.append(f"Catalog: {stats['available']} cards, {len(catalog)} characters")
+            report.append("Status: NO GALLERY ID. The gallery widget assigns one automatically.")
+        elif not manifest.get("present"):
+            report.append("Status: GALLERY FOLDER NOT PRESENT. Add an image to create it.")
+        elif not enabled:
+            report.append("Status: OFF — the gallery is excluded from directing.")
+        elif not stats["available"]:
+            report.append("Status: EMPTY — behaves exactly like OFF.")
         else:
-            report.append("Every card is disabled, so STORYBOARD_INPUT is returned unchanged.")
-        return io.NodeOutput(append_catalog(storyboard_input, catalog),
-                             json.dumps(manifest, ensure_ascii=False),
+            report.append("Status: ACTIVE — the Vision Director sends these photographs as images.")
+        return io.NodeOutput(storyboard_input, json.dumps(manifest, ensure_ascii=False),
                              ui=ui.PreviewText("\n".join(report)))
+
+
+class SpatialDirectorVisionDirector(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SpatialDirectorVisionDirector",
+            display_name="SpatialDirector Vision Director",
+            category=CATEGORY,
+            description="Sends the storyboard, the spatial context, the optional visual "
+                        "references and every active gallery photograph to an OpenAI-compatible "
+                        "multimodal model. The director and keyframe instructions come only from "
+                        "the two external SKILL inputs; this node contains no built-in prompt. "
+                        "The returned image analysis is stored on the cards and removed from the "
+                        "storyboard; [KEYFRAME BINDINGS] is left for the Keyframe Resolver.",
+            inputs=[
+                io.String.Input("system_prompt", display_name="SYSTEM PROMPT", multiline=True,
+                                default="",
+                                tooltip="External director SKILL. This is the system message; the "
+                                        "node never adds artistic instructions to it."),
+                io.String.Input("keyframe_skill", display_name="KEYFRAME SKILL", multiline=True,
+                                default="",
+                                tooltip="External keyframe analysis and selection SKILL. Attached "
+                                        "after SYSTEM PROMPT only while the gallery is active."),
+                io.String.Input("storyboard_input", display_name="STORYBOARD INPUT", multiline=True,
+                                default="",
+                                tooltip="The scenario and staging request."),
+                io.String.Input("scene_json", display_name="SCENE JSON", multiline=True, default="",
+                                tooltip="Structured scene description. Its character map "
+                                        "(char_id -> name -> Picture) is passed as data."),
+                io.String.Input("shot_library_json", display_name="SHOT LIBRARY JSON", multiline=True,
+                                default="",
+                                tooltip="SHOT_LIBRARY_JSON from SpatialDirector Shot Library. "
+                                        "Controls the shared ON/OFF switch and the photographs."),
+                *[io.Image.Input(f"image_{index}", optional=True,
+                                 tooltip=f"Optional visual reference <Picture {index}>.")
+                  for index in range(1, 10)],
+                io.Combo.Input("provider", options=list(vision_client.PROVIDERS), default="DeepSeek",
+                               display_name="PROVIDER"),
+                io.String.Input("base_url", display_name="BASE URL",
+                                default="https://api.deepseek.com/v1",
+                                tooltip="OpenAI-compatible base URL, for example "
+                                        "http://192.168.1.20:1234/v1 for a local server."),
+                io.String.Input("model", display_name="MODEL", default="",
+                                tooltip="Model id. Type it manually or use REFRESH MODELS."),
+                io.String.Input("api_key", display_name="API KEY", default="",
+                                tooltip="Bearer token. It is never written to diagnostics, the "
+                                        "manifest, logs or exported data."),
+                io.Float.Input("temperature", default=0.7, min=0.0, max=2.0, step=0.05,
+                               display_name="TEMPERATURE"),
+                io.Float.Input("top_p", default=0.95, min=0.0, max=1.0, step=0.01,
+                               display_name="TOP P"),
+                io.Int.Input("top_k", default=0, min=0, max=1000, step=1, display_name="TOP K",
+                             tooltip="Sent only to OpenAI-compatible/local servers; 0 omits it."),
+                io.Int.Input("max_tokens", default=8192, min=1, max=131072, step=1,
+                             display_name="MAX TOKENS"),
+                io.Int.Input("seed", default=0, min=0, max=0xFFFFFFFFFFFFFFFF, step=1,
+                             display_name="SEED"),
+                io.Combo.Input("thinking", options=list(vision_director.THINKING_MODES),
+                               default="AUTO", display_name="THINKING",
+                               tooltip="AUTO sends no thinking flag. ON/OFF are sent only to the "
+                                       "DeepSeek dialect and dropped automatically if refused."),
+                io.Int.Input("timeout", default=180, min=1, max=3600, step=1, display_name="TIMEOUT",
+                             tooltip="Seconds allowed for one HTTP request."),
+                io.Combo.Input("image_analysis_size",
+                               options=list(vision_client.SIZE_MODES), default="1024 px",
+                               display_name="IMAGE ANALYSIS SIZE",
+                               tooltip="Long side of the temporary copy sent to the model. "
+                                       "Originals are unchanged."),
+                io.Int.Input("image_quality", default=90, min=10, max=100, step=1,
+                             display_name="IMAGE QUALITY",
+                             tooltip="JPEG quality of the temporary analysis copy."),
+                io.Float.Input("max_request_mb", default=0.0, min=0.0, max=1024.0, step=1.0,
+                               display_name="MAX REQUEST MB",
+                               tooltip="0 uses a provider default. The node re-encodes images "
+                                       "smaller before sending and never drops one."),
+            ],
+            outputs=[
+                io.String.Output(display_name="STORYBOARD_RESULT",
+                                 tooltip="The director's answer without [KEYFRAME ANALYSIS]. "
+                                         "[KEYFRAME BINDINGS] is left for the Resolver."),
+                io.String.Output(display_name="SHOT_LIBRARY_JSON",
+                                 tooltip="The gallery snapshot after analysis was stored."),
+                io.String.Output(display_name="DIAGNOSTICS"),
+                io.String.Output(display_name="RAW_RESPONSE",
+                                 tooltip="The model answer exactly as received."),
+            ],
+        )
+
+    @classmethod
+    def fingerprint_inputs(cls, system_prompt="", keyframe_skill="", storyboard_input="",
+                           scene_json="", shot_library_json="", provider="DeepSeek",
+                           base_url="", model="", api_key="", temperature=0.7, top_p=0.95,
+                           top_k=0, max_tokens=8192, seed=0, thinking="AUTO", timeout=180,
+                           image_analysis_size="1024 px", image_quality=90, max_request_mb=0.0,
+                           **kwargs):
+        images = [_tensor_digest(kwargs.get(f"image_{index}")) for index in range(1, 10)]
+        manifest, _note = store.read_manifest_json(shot_library_json)
+        signature = store.content_signature(manifest)
+        library_id = str(manifest.get("library_id") or "").strip()
+        if library_id:
+            # The gallery can change through HTTP while this connection holds an older string.
+            try:
+                signature["disk"] = store.content_signature(
+                    store.copy_manifest_for_runtime(library_id))
+            except store.LibraryError:
+                pass
+        return json.dumps({
+            "gallery": signature,
+            "images": images,
+            "texts": [hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+                      for value in (system_prompt, keyframe_skill, storyboard_input, scene_json)],
+            "connection": {
+                "provider": provider,
+                "base_url": base_url,
+                "model": model,
+                "api_key": hashlib.sha256((api_key or "").encode("utf-8")).hexdigest(),
+                "temperature": temperature,
+                "top_p": top_p,
+                "top_k": top_k,
+                "max_tokens": max_tokens,
+                "seed": seed,
+                "thinking": thinking,
+                "timeout": timeout,
+                "image_analysis_size": image_analysis_size,
+                "image_quality": image_quality,
+                "max_request_mb": max_request_mb,
+            },
+        }, ensure_ascii=False, sort_keys=True)
+
+    @classmethod
+    def execute(cls, system_prompt, keyframe_skill, storyboard_input, scene_json,
+                shot_library_json, provider="DeepSeek", base_url="", model="", api_key="",
+                temperature=0.7, top_p=0.95, top_k=0, max_tokens=8192, seed=0, thinking="AUTO",
+                timeout=180, image_analysis_size="1024 px", image_quality=90,
+                max_request_mb=0.0, **kwargs) -> io.NodeOutput:
+        images = [kwargs.get(f"image_{index}") for index in range(1, 10)]
+        try:
+            result = vision_director.direct(
+                system_prompt=system_prompt,
+                keyframe_skill=keyframe_skill,
+                storyboard_input=storyboard_input,
+                scene_json=scene_json,
+                shot_library_json=shot_library_json,
+                reference_images=images,
+                provider=provider,
+                base_url=base_url,
+                model=model,
+                api_key=api_key,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                max_tokens=max_tokens,
+                seed=seed,
+                thinking=thinking,
+                timeout=timeout,
+                image_analysis_size=image_analysis_size,
+                image_quality=image_quality,
+                max_request_mb=max_request_mb,
+            )
+        except vision_director.VisionDirectorError as error:
+            raise ValueError(f"SpatialDirector Vision Director: {error}") from error
+        return io.NodeOutput(result.storyboard_result, result.shot_library_json,
+                             result.diagnostics, result.raw_response,
+                             ui=ui.PreviewText(result.diagnostics))
 
 
 class SpatialDirectorKeyframeResolver(io.ComfyNode):
@@ -106,8 +299,9 @@ class SpatialDirectorKeyframeResolver(io.ComfyNode):
             display_name="SpatialDirector Keyframe Resolver",
             category=CATEGORY,
             description="Extracts [KEYFRAME BINDINGS] from the storyboarder's answer, validates the "
-                        "card ids against the library and the shot ids against [CAMERA JSON], and "
-                        "removes the service block so it never reaches the prompt or MiniMax H3.",
+                        "card ids against the gallery snapshot and the shot ids against "
+                        "[CAMERA JSON], and removes the service block even when the subsystem is "
+                        "OFF so it never reaches the prompt or MiniMax H3.",
             inputs=[
                 io.String.Input("storyboard_result", display_name="STORYBOARD_RESULT", multiline=True,
                                 default="",
@@ -115,17 +309,19 @@ class SpatialDirectorKeyframeResolver(io.ComfyNode):
                                         "[CAMERA JSON] and the optional [KEYFRAME BINDINGS] block."),
                 io.String.Input("shot_library_json", display_name="SHOT_LIBRARY_JSON", multiline=True,
                                 default="",
-                                tooltip="SHOT_LIBRARY_JSON from SpatialDirector Shot Library."),
+                                tooltip="SHOT_LIBRARY_JSON from SpatialDirector Vision Director or "
+                                        "Shot Library."),
                 io.Boolean.Input("enabled", display_name="ENABLED", default=True,
                                  label_on="ON", label_off="OFF",
-                                 tooltip="OFF returns STORYBOARD_RESULT unchanged and empty bindings."),
+                                 tooltip="OFF removes the service block and emits empty bindings."),
             ],
             outputs=[
                 io.String.Output(display_name="CLEAN_STORYBOARD_RESULT",
                                  tooltip="The storyboard without the service block, ready for "
                                          "SpatialDirector Render."),
                 io.String.Output(display_name="KEYFRAME_BINDINGS",
-                                 tooltip="Validated spatialdirector.keyframe_bindings/1 document."),
+                                 tooltip="Validated spatialdirector.keyframe_bindings/1 document "
+                                         "with the stable card UUID and image sha256."),
                 io.String.Output(display_name="DIAGNOSTICS"),
             ],
         )
@@ -186,10 +382,14 @@ class SpatialDirectorCinematicKeyframeControl(io.ComfyNode):
         from . import h3_adapter
 
         manifest, library_note = store.read_manifest_json(shot_library_json)
-        if not enabled:
+        gallery_enabled = manifest.get("enabled", True) is not False
+        if not enabled or not gallery_enabled:
             document = _timeline(manifest, [], enabled=False)
-            return io.NodeOutput(positive, json.dumps(document, ensure_ascii=False, indent=2),
-                                 _disabled_report())
+            text = (_disabled_report() if not enabled else
+                    "\n".join([CONTROL_HEADER, "", "Status: DISABLED BY THE SHOT LIBRARY",
+                               "CINEMATIC KEYFRAMES is OFF: the conditioning is returned "
+                               "unchanged."]))
+            return io.NodeOutput(positive, json.dumps(document, ensure_ascii=False, indent=2), text)
 
         try:
             bindings = load_bindings(keyframe_bindings)
@@ -225,17 +425,24 @@ class SpatialDirectorCinematicKeyframeControl(io.ComfyNode):
         if bindings.storyboard_sha256:
             notes.append(f"Bindings were parsed from storyboard sha256 "
                          f"{bindings.storyboard_sha256[:16]}\u2026")
-        if bindings.library_revision and manifest.get("revision") not in (None, bindings.library_revision):
+        if (bindings.library_revision
+                and manifest.get("revision") not in (None, bindings.library_revision)):
             notes.append(f"The library revision changed from {bindings.library_revision} to "
                          f"{manifest.get('revision')} after the storyboard was parsed; cards were "
                          f"resolved by their stable id.")
+        if (bindings.library_content_revision
+                and manifest.get("content_revision") not in (None, bindings.library_content_revision)):
+            notes.append(f"The gallery content revision changed from "
+                         f"{bindings.library_content_revision} to "
+                         f"{manifest.get('content_revision')} after the storyboard was parsed; "
+                         f"cards were resolved by their stable UUID and verified sha256.")
 
         preservation = h3_adapter.preservation(positive, before)
         document = _timeline(manifest, validation.plans, enabled=True, applied=applied,
-                            h3=size, notes=notes,
-                            library_revision=bindings.library_revision,
-                            storyboard_sha256=bindings.storyboard_sha256,
-                            preservation=preservation)
+                             h3=size, notes=notes,
+                             library_revision=bindings.library_revision,
+                             storyboard_sha256=bindings.storyboard_sha256,
+                             preservation=preservation)
         text = validation_report(validation, library=manifest,
                                  available=len(store.enabled_cards(manifest)),
                                  selected=len(bindings.bindings), preservation=preservation,
@@ -260,6 +467,7 @@ def _timeline(manifest, plans, *, enabled, applied=None, h3=None, notes=(),
         enabled=bool(enabled),
         library_id=str((manifest or {}).get("library_id") or ""),
         library_revision=int((manifest or {}).get("revision") or 0),
+        library_content_revision=int((manifest or {}).get("content_revision") or 0),
         bindings_library_revision=int(library_revision or 0),
         storyboard_sha256=str(storyboard_sha256 or ""),
         available_cards=len(cards),

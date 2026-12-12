@@ -331,6 +331,20 @@ def _plan(binding: Binding, library: dict, shots_by_id: dict, take: dict,
         return GuidePlan(shot_id=binding.shot_id, card_key=binding.card_id,
                          code=binding.card_id.upper(), card_id="", card={},
                          status=STATUS_REJECTED, reason="the card no longer exists in the library")
+    if binding.card_uuid and str(card.get("card_id") or "") != binding.card_uuid:
+        return GuidePlan(shot_id=binding.shot_id, card_key=binding.card_id,
+                         code=str(card.get("code") or binding.card_id).upper(),
+                         card_id=str(card.get("card_id") or ""), card=card,
+                         status=STATUS_REJECTED,
+                         reason="the K-code now belongs to a different card UUID; the photograph "
+                                "was replaced after the storyboard was parsed")
+    if binding.image_sha256 and str(card.get("sha256") or "") != binding.image_sha256:
+        return GuidePlan(shot_id=binding.shot_id, card_key=binding.card_id,
+                         code=str(card.get("code") or binding.card_id).upper(),
+                         card_id=str(card.get("card_id") or ""), card=card,
+                         status=STATUS_REJECTED,
+                         reason="the image sha256 changed after the storyboard was parsed; the "
+                                "selected photograph is not the one the director saw")
     plan = GuidePlan(
         shot_id=binding.shot_id,
         card_key=binding.card_id,

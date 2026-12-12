@@ -14,7 +14,7 @@ that cannot be validated is excluded with a reason; it is never replaced by anot
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..camera import split_camera
 from . import contracts
@@ -72,17 +72,45 @@ def _library_from_json(text: str) -> tuple[dict, str]:
     return read_manifest_json(text)
 
 
+def _gallery_enabled(text: str) -> bool:
+    """The shared switch travels in the runtime manifest; a missing switch means ON."""
+    if not (text or "").strip():
+        return True
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError:
+        return True
+    if isinstance(payload, dict) and payload.get("enabled") is False:
+        return False
+    return True
+
+
+def _strip_analysis(text: str) -> str:
+    """Remove a stray [KEYFRAME ANALYSIS] block as well: only the Resolver may clean the text."""
+    try:
+        from .vision_analysis import strip_analysis_block  # noqa: PLC0415 - avoids a cycle
+    except Exception:
+        return text
+    return strip_analysis_block(text)
+
+
 def resolve(storyboard_result: str, shot_library_json: str, enabled: bool = True) -> ResolvedStoryboard:
-    text = storyboard_result or ""
-    if not enabled:
-        notes = ["The subsystem is OFF: the storyboard, the camera block and the conditioning are untouched."]
-        if contracts.find_block(text).found:
-            notes.append("The disabled resolver leaves the [KEYFRAME BINDINGS] block in the text; "
-                         "keep the resolver ON whenever the Shot Library is ON.")
+    text = _strip_analysis(storyboard_result or "")
+    gallery_enabled = _gallery_enabled(shot_library_json)
+    if not enabled or not gallery_enabled:
+        clean = contracts.strip_block(text)
+        note = ("The subsystem is OFF: the service block is removed and the storyboard, the "
+                "camera block and the conditioning are untouched.")
+        if not enabled:
+            note = ("The Resolver is OFF: the [KEYFRAME BINDINGS] block is still removed so it "
+                    "never reaches the prompt, and no binding is passed on.")
+        elif not gallery_enabled:
+            note = ("CINEMATIC KEYFRAMES is OFF in the Shot Library: the [KEYFRAME BINDINGS] "
+                    "block is removed and no binding is passed on.")
         return ResolvedStoryboard(
-            clean_storyboard=text,
+            clean_storyboard=clean,
             bindings=BindingDocument(enabled=False),
-            diagnostics=_report(STATUS_DISABLED, [], [], {}, "", notes),
+            diagnostics=_report(STATUS_DISABLED, [], [], {}, "", [note]),
             status=STATUS_DISABLED,
             report={"enabled": False},
         )
@@ -104,6 +132,16 @@ def resolve(storyboard_result: str, shot_library_json: str, enabled: bool = True
         )
 
     accepted, rejected = [], []
+    if block.error:
+        return ResolvedStoryboard(
+            clean_storyboard=clean,
+            bindings=BindingDocument(enabled=True),
+            diagnostics=_report(STATUS_ERROR, [], [], library, library_note, [
+                f"{block.error}. The truncated service block was removed and the take continues "
+                f"without cinematic keyframes."]),
+            status=STATUS_ERROR,
+            report={"enabled": True, "blocks": 1, "error": block.error},
+        )
     document, error = contracts.parse_block_json(block.json_text)
     if error:
         return ResolvedStoryboard(
@@ -170,12 +208,15 @@ def resolve(storyboard_result: str, shot_library_json: str, enabled: bool = True
                                     f"{seen_shots[binding.shot_id]}; one card per shot"))
             continue
         seen_shots[binding.shot_id] = binding.card_id.upper()
-        accepted.append(binding)
+        accepted.append(replace(binding,
+                                card_uuid=str(card.get("card_id") or ""),
+                                image_sha256=str(card.get("sha256") or "")))
 
     document_out = BindingDocument(
         bindings=accepted,
         library_id=str(library.get("library_id") or ""),
         library_revision=int(library.get("revision") or 0),
+        library_content_revision=int(library.get("content_revision") or 0),
         storyboard_sha256=contracts.sha256_text(clean),
         enabled=True,
     )

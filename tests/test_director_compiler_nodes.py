@@ -263,21 +263,51 @@ class SemanticContractNodeTests(unittest.TestCase):
         packet = json.loads(self.packet_text)
         self.assertEqual(packet['schema'], 'spatialdirector.semantic_contract_packet/1')
 
-    def test_compiler_passes_the_draft_through_without_faking_verification(self):
-        prompt, report = director_nodes.SpatialDirectorDirectorCompiler.execute(
-            self.packet_text, self.prompt).args
-        self.assertEqual(prompt, self.prompt.strip())
+    def test_missing_environment_retention_is_rejected(self):
+        with self.assertRaisesRegex(
+            ValueError, r'RETENTION_(MISSING_ENTRY|SUBJECT_MISSING)'
+        ):
+            director_nodes.SpatialDirectorDirectorCompiler.execute(
+                self.packet_text, self.prompt
+            )
+
+    def test_compiler_passes_valid_prompt_without_faking_verification(self):
+        valid = self.prompt.replace(
+            '\n<Video 1> (camera and editing structure):',
+            '\n<Subject 99>: fully_preserved - assigned environment.'
+            '\n<Video 1> (camera and editing structure):',
+            1,
+        )
+        self.assertNotEqual(valid, self.prompt)
+
+        prompt, report = (
+            director_nodes.SpatialDirectorDirectorCompiler.execute(
+                self.packet_text, valid,
+                validation_stage='COMPILER'
+            ).args
+        )
         data = json.loads(report)
+
         self.assertEqual(data['mode'], 'SEMANTIC CONTRACT')
-        self.assertEqual(data['status'], 'OK')
-        self.assertIn('NOT VERIFIED', data['semantic_status'])
+        self.assertEqual(data['status'], 'UNVERIFIED')
+        self.assertEqual(data['final_gate']['status'], 'UNVERIFIED')
         self.assertTrue(all(row['present'] for row in data['headings']))
-        self.assertEqual(data['counts']['obligations_total'],
-                         len(json.loads(self.packet_text)['packet']['contract']['obligations']))
-        gate = data['final_gate']
-        self.assertEqual(gate['status'], 'PASS')
-        self.assertTrue(gate['checks']['speech'])
-        self.assertEqual(gate['repairs'], [])
+        self.assertIn('<Subject 99>: fully_preserved', prompt)
+        self.assertEqual(
+            data['counts']['obligations_total'],
+            len(json.loads(self.packet_text)['packet']['contract']['obligations'])
+        )
+
+        second, report2 = (
+            director_nodes.SpatialDirectorDirectorCompiler.execute(
+                self.packet_text, prompt,
+                validation_stage='CORRECTOR'
+            ).args
+        )
+        self.assertEqual(second, prompt)
+        self.assertEqual(
+            json.loads(report2)['final_gate']['repairs'], []
+        )
 
     def test_leaked_identifiers_are_blocked(self):
         bad = self.prompt + 'See f_0001 and R001.\n'

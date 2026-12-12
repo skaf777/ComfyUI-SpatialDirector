@@ -176,7 +176,7 @@ def build_placeholder_packet(rcs_text: str, facts_text: str):
     return protected, request
 
 
-def build_semantic_packet(rcs_text: str, facts_text: str):
+def build_semantic_packet(rcs_text: str, facts_text: str, *, reference_transport: str | None = None):
     """Resolve the Semantic Fact Contract and its request for the same two outputs.
 
     The contract is built from the typed registry and the parsed RCS card only.
@@ -186,7 +186,8 @@ def build_semantic_packet(rcs_text: str, facts_text: str):
     from ..semantic_v2.prompt_contract import (build_contract_from_sources,
                                                semantic_packet_id)
     try:
-        contract, registry, card = build_contract_from_sources(rcs_text, facts_text)
+        contract, registry, card = build_contract_from_sources(
+            rcs_text, facts_text, reference_transport=reference_transport)
     except SemanticContractError as exc:
         raise DirectorError(f'semantic fact contract rejected: {exc}') from exc
     _same_run(card, registry, rcs_text, require_context=False)

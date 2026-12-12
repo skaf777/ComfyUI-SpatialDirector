@@ -65,6 +65,75 @@ class ManifestTests(LibraryTestCase):
         self.assertEqual([card["code"] for card in fourth["cards"]], ["K02", "K03"])
         self.assertEqual(first["cards"][0]["card_id"], second["cards"][0]["card_id"])
 
+    def test_the_next_number_counter_never_decreases(self):
+        manifest = self.add()
+        manifest = store.add_images("LAB03", [
+            {"filename": "b.png", "data": PNG},
+            {"filename": "c.png", "data": PNG},
+        ])
+        self.assertEqual(manifest["next_card_number"], 4)
+        store.delete_cards("LAB03", [manifest["cards"][-1]["card_id"]])
+        manifest = store.add_images("LAB03", [{"filename": "d.png", "data": PNG}])
+        self.assertEqual(manifest["cards"][-1]["code"], "K04")
+        self.assertEqual(manifest["next_card_number"], 5)
+
+    def test_an_old_manifest_migrates_the_counter_after_its_highest_code(self):
+        manifest = store.create_library("LAB03")
+        manifest["cards"] = [
+            {"card_id": "id1", "code": "K01", "image_file": "id1.png", "description": "a",
+             "enabled": True, "sha256": ""},
+            {"card_id": "id2", "code": "K05", "image_file": "id2.png", "description": "b",
+             "enabled": True, "sha256": ""},
+        ]
+        saved = store.save_manifest("LAB03", manifest)
+        self.assertEqual(saved["next_card_number"], 6)
+        added = store.add_images("LAB03", [{"filename": "c.png", "data": PNG}])
+        self.assertEqual(added["cards"][-1]["code"], "K06")
+
+    def test_a_new_photo_has_no_description_and_waits_for_analysis(self):
+        manifest = store.add_images("LAB03", [{"filename": "IMG_2041.png", "data": PNG}])
+        card = manifest["cards"][0]
+        self.assertEqual(card["description"], "")
+        self.assertEqual(card["analysis"], {})
+        self.assertEqual(card["analysis_status"], "PENDING")
+        self.assertEqual(card["analysis_cache_key"], "")
+
+    def test_content_and_analysis_revisions_are_separate(self):
+        manifest = self.add()
+        self.assertEqual(manifest["content_revision"], 1)
+        self.assertEqual(manifest["analysis_revision"], 0)
+        card = manifest["cards"][0]
+        stored, notes, changed = store.save_analysis("LAB03", [{
+            "card_id": card["card_id"], "image_sha256": card["sha256"],
+            "analysis": {"description": "a lab bench"}, "description": "a lab bench",
+            "cache_key": "key",
+        }])
+        self.assertEqual(changed, 1)
+        self.assertEqual(stored["content_revision"], 1)
+        self.assertEqual(stored["analysis_revision"], 1)
+        self.assertEqual(stored["cards"][0]["analysis_status"], "COMPLETE")
+        self.assertEqual(stored["cards"][0]["description"], "a lab bench")
+
+    def test_analysis_is_not_stored_on_a_changed_image(self):
+        manifest = self.add()
+        card = manifest["cards"][0]
+        stored, notes, changed = store.save_analysis("LAB03", [{
+            "card_id": card["card_id"], "image_sha256": "0" * 64,
+            "analysis": {"description": "stale"}, "description": "stale", "cache_key": "key",
+        }])
+        self.assertEqual(changed, 0)
+        self.assertTrue(any("changed" in note for note in notes))
+        self.assertEqual(stored["cards"][0]["analysis_status"], "PENDING")
+
+    def test_enabling_a_card_bumps_only_the_content_revision(self):
+        manifest = self.add()
+        card = manifest["cards"][0]
+        stored = store.update_card("LAB03", card["card_id"], enabled=False)
+        self.assertEqual(stored["content_revision"], 2)
+        self.assertEqual(stored["analysis_revision"], 0)
+        again = store.update_card("LAB03", card["card_id"], description="manual")
+        self.assertEqual(again["content_revision"], 2)
+
     def test_card_lookup_uses_the_stable_id_and_code_not_the_list_index(self):
         self.add(description="one")
         self.add(description="two")
@@ -275,6 +344,21 @@ class ServerTests(LibraryTestCase):
         manifest = body(response)
         self.assertEqual(manifest["cards"][0]["image_file"],
                          manifest["cards"][0]["card_id"] + ".png")
+
+    def test_the_model_route_never_echoes_the_api_key(self):
+        from unittest import mock
+
+        from spatial_director.cinematic_keyframes import vision_client
+
+        with mock.patch.object(vision_client, "list_models", return_value=["qwen-vl"]):
+            response = self.call("vision_models", StubRequest(payload={
+                "provider": "OpenAI Compatible / Local",
+                "base_url": "http://host/v1",
+                "api_key": "super-secret",
+            }))
+        document = body(response)
+        self.assertEqual(document["models"], ["qwen-vl"])
+        self.assertNotIn("super-secret", json.dumps(document))
 
 
 if __name__ == "__main__":

@@ -57,7 +57,8 @@ class PackTests(unittest.TestCase):
         package = load_node_pack()
         extension = asyncio.run(package.comfy_entrypoint())
         identifiers = [node.define_schema().node_id for node in asyncio.run(extension.get_node_list())]
-        for node_id in ("SpatialDirectorShotLibrary", "SpatialDirectorKeyframeResolver",
+        for node_id in ("SpatialDirectorShotLibrary", "SpatialDirectorVisionDirector",
+                        "SpatialDirectorKeyframeResolver",
                         "SpatialDirectorCinematicKeyframeControl"):
             self.assertIn(node_id, identifiers)
         self.assertEqual(len(identifiers), len(set(identifiers)))
@@ -69,6 +70,22 @@ class PackTests(unittest.TestCase):
         self.assertEqual([argument.id for argument in schema.inputs],
                          ["storyboard_input", "library", "enabled"])
         self.assertEqual(schema.category, "SpatialDirector")
+
+    def test_the_vision_director_schema_has_the_external_skills_and_four_outputs(self):
+        from spatial_director.cinematic_keyframes.nodes import SpatialDirectorVisionDirector
+
+        schema = SpatialDirectorVisionDirector.define_schema()
+        inputs = [argument.id for argument in schema.inputs]
+        for required in ("system_prompt", "keyframe_skill", "storyboard_input", "scene_json",
+                         "shot_library_json", "provider", "base_url", "model", "api_key",
+                         "temperature", "top_p", "top_k", "max_tokens", "seed", "thinking",
+                         "timeout", "image_analysis_size"):
+            self.assertIn(required, inputs)
+        for index in range(1, 10):
+            self.assertIn(f"image_{index}", inputs)
+        self.assertEqual([output.display_name for output in schema.outputs],
+                         ["STORYBOARD_RESULT", "SHOT_LIBRARY_JSON", "DIAGNOSTICS",
+                          "RAW_RESPONSE"])
 
     def test_the_resolver_schema_is_three_outputs(self):
         schema = SpatialDirectorKeyframeResolver.define_schema()
@@ -187,38 +204,70 @@ class TakeTestCase(unittest.TestCase):
 
 
 class LibraryNodeTests(TakeTestCase):
-    def test_the_catalog_is_appended_to_the_request(self):
+    def test_the_request_passes_through_without_built_in_instructions(self):
         result = SpatialDirectorShotLibrary.execute("Direct the take.", "LAB03", True)
         storyboard_input, manifest_json = result.args[0], result.args[1]
-        self.assertTrue(storyboard_input.startswith("Direct the take."))
-        self.assertIn(CATALOG_OPEN, storyboard_input)
-        for code, description in CARDS.items():
-            self.assertIn(f"{code} \u2014 {description}", storyboard_input)
+        self.assertEqual(storyboard_input, "Direct the take.")
+        self.assertNotIn(CATALOG_OPEN, storyboard_input)
         self.assertEqual(json.loads(manifest_json)["schema"], "spatialdirector.shot_library/1")
 
-    def test_the_catalog_never_names_a_file(self):
-        storyboard_input = SpatialDirectorShotLibrary.execute("take", "LAB03", True).args[0]
-        self.assertNotIn(".png", storyboard_input)
-        self.assertNotIn(self.root, storyboard_input)
+    def test_the_manifest_names_cards_and_stays_inside_the_gallery(self):
+        manifest_json = SpatialDirectorShotLibrary.execute("take", "LAB03", True).args[1]
+        manifest = json.loads(manifest_json)
+        self.assertEqual([card["code"] for card in manifest["cards"]],
+                         ["K01", "K02", "K03", "K04", "K05"])
+        self.assertNotIn("images/", manifest_json)
+        self.assertNotIn(self.root, manifest_json)
+        self.assertTrue(manifest["enabled"])
 
-    def test_a_disabled_card_leaves_the_catalog(self):
-        store.update_card("LAB03", store.find_card(self.manifest, "K04")["card_id"], enabled=False)
-        storyboard_input = SpatialDirectorShotLibrary.execute("take", "LAB03", True).args[0]
-        self.assertNotIn("K04 \u2014 Tair close.", storyboard_input)
-        self.assertIn("K01 \u2014", storyboard_input)
+    def test_the_shared_switch_is_in_the_manifest(self):
+        manifest_json = SpatialDirectorShotLibrary.execute("take", "LAB03", False).args[1]
+        self.assertFalse(json.loads(manifest_json)["enabled"])
 
     def test_disabled_mode_passes_the_request_through(self):
         result = SpatialDirectorShotLibrary.execute("take", "LAB03", False)
         self.assertEqual(result.args[0], "take")
-        self.assertNotIn(CATALOG_OPEN, result.args[0])
 
-    def test_no_library_selected_passes_the_request_through(self):
+    def test_no_gallery_id_passes_the_request_through(self):
         result = SpatialDirectorShotLibrary.execute("take", "", True)
         self.assertEqual(result.args[0], "take")
+        self.assertFalse(json.loads(result.args[1])["enabled"])
 
-    def test_a_named_but_missing_library_is_an_error(self):
-        with self.assertRaises(ValueError):
-            SpatialDirectorShotLibrary.execute("take", "NOPE", True)
+    def test_a_missing_gallery_is_reported_as_absent_not_an_error(self):
+        result = SpatialDirectorShotLibrary.execute("take", "NOPE", True)
+        self.assertEqual(result.args[0], "take")
+        self.assertFalse(json.loads(result.args[1])["present"])
+
+
+class FingerprintTests(TakeTestCase):
+    def test_the_library_fingerprint_tracks_content_but_not_analysis(self):
+        from spatial_director.cinematic_keyframes.nodes import SpatialDirectorVisionDirector
+
+        before = SpatialDirectorShotLibrary.fingerprint_inputs("take", "LAB03", True)
+        card = store.find_card(self.manifest, "K01")
+        store.save_analysis("LAB03", [{
+            "card_id": card["card_id"], "image_sha256": card["sha256"],
+            "analysis": {"description": "analysed"}, "description": "analysed",
+            "cache_key": "key",
+        }])
+        after_analysis = SpatialDirectorShotLibrary.fingerprint_inputs("take", "LAB03", True)
+        self.assertEqual(before, after_analysis)
+        # Vision Director's own cache key must not change either, or analysis would loop.
+        library = json.dumps(store.load_manifest("LAB03"))
+        vision_before = SpatialDirectorVisionDirector.fingerprint_inputs(
+            "system", "skill", "take", "{}", library)
+        vision_after = SpatialDirectorVisionDirector.fingerprint_inputs(
+            "system", "skill", "take", "{}", json.dumps(store.load_manifest("LAB03")))
+        self.assertEqual(vision_before, vision_after)
+
+        store.add_images("LAB03", [{"filename": "new.png", "data": PNG}])
+        after_add = SpatialDirectorShotLibrary.fingerprint_inputs("take", "LAB03", True)
+        self.assertNotEqual(after_analysis, after_add)
+
+    def test_the_switch_and_the_storyboard_are_part_of_the_fingerprint(self):
+        first = SpatialDirectorShotLibrary.fingerprint_inputs("take", "LAB03", True)
+        self.assertNotEqual(first, SpatialDirectorShotLibrary.fingerprint_inputs("take", "LAB03", False))
+        self.assertNotEqual(first, SpatialDirectorShotLibrary.fingerprint_inputs("other", "LAB03", True))
 
 
 class ResolverNodeTests(TakeTestCase):
@@ -241,11 +290,12 @@ class ResolverNodeTests(TakeTestCase):
         for marker in ("KEYFRAME BINDINGS", "card_id", "shot_start", "K01"):
             self.assertNotIn(marker, prompt)
 
-    def test_disabled_mode_returns_the_raw_answer(self):
+    def test_disabled_mode_removes_the_raw_answer_block(self):
         original = self.storyboard()
         clean, bindings, _ = SpatialDirectorKeyframeResolver.execute(
             original, self.library_json(), False).args
-        self.assertEqual(clean, original)
+        self.assertNotIn("KEYFRAME BINDINGS", clean)
+        self.assertIn("[CAMERA JSON]", clean)
         self.assertEqual(load_bindings(bindings).bindings, [])
 
     def test_the_resolved_bindings_feed_the_control_node(self):
@@ -295,6 +345,16 @@ class ControlNodeTests(TakeTestCase):
                               enabled=False)
         self.assertIs(result.args[0], positive)
         self.assertIn("DISABLED", result.args[2])
+        self.assertFalse(json.loads(result.args[1])["enabled"])
+
+    def test_the_gallery_switch_off_returns_the_same_conditioning_object(self):
+        document = json.loads(self.library_json())
+        document["enabled"] = False
+        positive = [[torch.zeros(1, 10, 5120), {"minimax_refs": [], "minimax_keyframes": []}]]
+        result = self.execute(positive, self.latency(), FakeVideoVAE(), self.bindings(),
+                              library=json.dumps(document))
+        self.assertIs(result.args[0], positive)
+        self.assertIn("DISABLED BY THE SHOT LIBRARY", result.args[2])
         self.assertFalse(json.loads(result.args[1])["enabled"])
 
     def test_no_bindings_returns_the_conditioning_unchanged(self):

@@ -638,7 +638,10 @@ def _staging(scene, index):
     cardinal = scene.cardinal
     present = [entity for entity in scene.entities.values()
                if entity.key in scene.ids and entity.is_character and entity.present]
-    people = sorted(present, key=scene.code)
+    people = sorted(
+        present,
+        key=lambda entity: (scene.code(entity.key), entity.key)
+    )
     if not people:
         index.note(section, 'No present character is registered in this scene.')
         return
@@ -1522,7 +1525,9 @@ def _visibility_scope(scene, index, shot, initial):
         return
     per_frame = []
     for frame in frames:
-        state = states.get(pose_key(frame)) or {}
+        state = states.get(pose_key(frame))
+        if state is None:
+            continue
         per_frame.append({key for key, value in state.items()
                           if value.get('raster_visible') and key in characters})
     if not per_frame:
@@ -1532,11 +1537,11 @@ def _visibility_scope(scene, index, shot, initial):
     union = set().union(*per_frame)
     missing = len(frames) - len(per_frame)
     parts = ['VISIBILITY_SCOPE', f'frames={len(frames)}']
-    if len(union) == 1:
+    if len(union) == 1 and union == common and not missing:
         parts.append('confirmed=' + ','.join(scene.code(key) for key in sorted(union))
                      + ' in every sampled frame')
     elif common:
-        parts.append('present_in_all_frames='
+        parts.append(('present_in_all_available_frames=' if missing else 'present_in_all_frames=')
                      + ','.join(scene.code(key) for key in sorted(common)))
         partial = sorted(union - common)
         if partial:
@@ -2113,7 +2118,7 @@ def render(prep, *, analysis=None, compact=None, spatial_context=None, periphera
     lines = ['RESOLVED CINEMATIC SCENE v' + RCS_VERSION,
              f'Take: {prep.title} / {_time(prep.registry.duration_s)} s / '
              f'{prep.registry.aspect} / {_fps_text(prep.fps)} fps',
-             _task_line(prep.video, bool(prep.registry.speech), bool(prep.original_take)),
+             _task_line(prep.video, bool(prep.audio.get('number')), bool(prep.original_take)),
              '']
     for name in SECTION_ORDER:
         body = index.lines.get(name)

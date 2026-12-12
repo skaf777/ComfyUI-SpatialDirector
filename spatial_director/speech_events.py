@@ -144,16 +144,18 @@ def _generated_block(prompt):
         return None
     close = re.search(r'(?m)^\[/SPEECH EVENTS\]\s*$', prompt[start.end():])
     if close is None:
-        return None
+        raise ValueError('unclosed [SPEECH EVENTS] block')
     block_end = start.end() + close.end()
+    if re.search(r'(?m)^\[SPEECH EVENTS\]\s*$', prompt[block_end:]):
+        raise ValueError('duplicate [SPEECH EVENTS] block')
     try:
         data = json.loads(prompt[start.end():start.end() + close.start()].strip())
-    except json.JSONDecodeError:
-        return None
+    except json.JSONDecodeError as exc:
+        raise ValueError('invalid [SPEECH EVENTS] JSON') from exc
     if not isinstance(data, dict) or data.get('schema') != SCHEMA:
-        return None
+        raise ValueError('unsupported [SPEECH EVENTS] schema')
     if not isinstance(data.get('events'), list):
-        return None
+        raise ValueError('[SPEECH EVENTS] events must be an array')
     outside = prompt[:start.start()] + prompt[block_end:]
     for event in data['events']:
         if not isinstance(event, dict):
@@ -171,7 +173,86 @@ def _generated_block(prompt):
     return data
 
 
-def build_speech_block(prompt, names, pictures, characters):
+def normalize_speech_block(data, pictures, characters, *, start_s=None, end_s=None):
+    """Validate structured speech against the character registry without guessing identities."""
+    if not isinstance(data, dict) or data.get('schema') != SCHEMA:
+        raise ValueError('unsupported [SPEECH EVENTS] schema')
+    raw = data.get('events')
+    if not isinstance(raw, list):
+        raise ValueError('[SPEECH EVENTS] events must be an array')
+    complete = data.get('complete', True)
+    unresolved = data.get('unresolved', [])
+    if not isinstance(complete, bool) or not isinstance(unresolved, list) or any(
+            not isinstance(item, str) or not item.strip() for item in unresolved):
+        raise ValueError('invalid [SPEECH EVENTS] completeness fields')
+    if complete and unresolved:
+        raise ValueError('complete speech block contains unresolved entries')
+    events = []
+    used_ids = set()
+    for event in raw:
+        if not isinstance(event, dict):
+            raise ValueError('Invalid speech event record')
+        event_id = event.get('event_id')
+        if event_id is None or event_id == '':
+            continue
+        if not isinstance(event_id, str) or not event_id.strip():
+            raise ValueError('Invalid speech event_id')
+        if event_id in used_ids:
+            raise ValueError(f'Duplicate speech event_id: {event_id}')
+        used_ids.add(event_id)
+    allowed = {'event_id', 'actor_id', 'picture', 'language', 'start_s', 'end_s', 'text',
+               'source_quote', 'actor_name', 'original_start_s', 'original_end_s', 'addressee'}
+    required = {'actor_id', 'picture', 'language', 'start_s', 'end_s', 'text'}
+    for index, source in enumerate(raw, 1):
+        event = dict(source)
+        missing, extra = required - event.keys(), event.keys() - allowed
+        if missing or extra:
+            raise ValueError(f'speech event fields: missing {sorted(missing)}, unknown {sorted(extra)}')
+        if not event.get('event_id'):
+            event_id = f'speech_{index:02d}'
+            if event_id in used_ids:
+                raise ValueError(f'Ambiguous speech event_id: {event_id}')
+            event['event_id'] = event_id
+            used_ids.add(event_id)
+        actor_id = event['actor_id']
+        if not isinstance(actor_id, str) or actor_id not in characters:
+            raise ValueError(f'unknown speech actor {actor_id!r}')
+        picture = event['picture']
+        if isinstance(picture, str):
+            match = re.fullmatch(r'(?:<Picture\s+(\d+)>|Picture\s+(\d+)|(\d+))', picture.strip(), re.I)
+            picture = int(next((group for group in match.groups() if group is not None))) if match else None
+        if type(picture) is not int or picture <= 0:
+            raise ValueError('speech picture must be a positive integer')
+        if pictures.get(actor_id) != picture:
+            raise ValueError(f'speech Picture {picture} does not match actor {actor_id!r}')
+        event['picture'] = picture
+        for field in ('language', 'text'):
+            if not isinstance(event[field], str) or not event[field].strip():
+                raise ValueError(f'speech {field} must be non-empty')
+        for field in ('actor_name', 'source_quote', 'addressee'):
+            if field in event and event[field] is not None and not isinstance(event[field], str):
+                raise ValueError(f'invalid speech {field}')
+        for field in ('start_s', 'end_s'):
+            value = event[field]
+            if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+                raise ValueError(f'invalid speech {field}')
+            try:
+                number = Decimal(str(value))
+            except (InvalidOperation, ValueError) as exc:
+                raise ValueError(f'invalid speech {field}') from exc
+            if not number.is_finite():
+                raise ValueError(f'invalid speech {field}')
+            event[field] = str(number)
+        start, end = Decimal(event['start_s']), Decimal(event['end_s'])
+        if start >= end:
+            raise ValueError('invalid speech interval')
+        if (start_s is not None and start < start_s) or (end_s is not None and end > end_s):
+            raise ValueError('speech interval is outside the take')
+        events.append(event)
+    return {**data, 'complete': complete, 'unresolved': list(unresolved), 'events': events}
+
+
+def build_speech_block(prompt, names, pictures, characters, *, take_start_s=None, take_end_s=None):
     """Build the V4 speech block from the adapted storyboard.
 
     ``names`` is ``key -> display name``; ``pictures`` is ``key -> int``.
@@ -180,9 +261,8 @@ def build_speech_block(prompt, names, pictures, characters):
     existing = _generated_block(prompt)
     if existing is not None:
         existing.setdefault('source', 'upstream_speech_block')
-        existing.setdefault('complete', True)
-        existing.setdefault('unresolved', [])
-        return existing
+        return normalize_speech_block(existing, pictures, characters,
+                                      start_s=take_start_s, end_s=take_end_s)
 
     start = prompt.find('[TAKE PROMPT]')
     end = prompt.find('[CAMERA JSON]', start if start >= 0 else 0)
@@ -243,13 +323,13 @@ def build_speech_block(prompt, names, pictures, characters):
     # A recognised sentence that could not be resolved is already in
     # ``unresolved``; the count check also catches a speech verb with no quote.
     complete = not unresolved and len(events) == says_count
-    return {
+    return normalize_speech_block({
         'schema': SCHEMA,
         'source': 'adapted_storyboard',
         'complete': complete,
         'events': events,
         'unresolved': unresolved,
-    }
+    }, pictures, characters, start_s=take_start_s, end_s=take_end_s)
 
 
 def render_speech_block(data):

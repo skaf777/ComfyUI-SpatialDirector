@@ -11,6 +11,7 @@ import re
 
 from .h3_compiler.ir import CompileError
 from .h3_compiler.parse_v4 import _parse_speech_block
+from .speech_events import _generated_block, normalize_speech_block
 from .semantic_v2.author import likeness
 from .semantic_v2.ontology import Predicate
 from .semantic_v2.planner import plan_facts
@@ -227,11 +228,16 @@ def _rcs_speech(registry, storyboard_text):
     try:
         if not registry.shots:
             raise CompileError('shot timing is unavailable')
+        data = _generated_block(storyboard_text)
+        if data is None:
+            return (), False, ('[SPEECH EVENTS] block is missing from STORYBOARD_RESULT',), None
+        characters = registry.characters()
+        data = normalize_speech_block(
+            data, {e.source_id: e.picture for e in characters},
+            {e.source_id for e in characters}, start_s=registry.shots[0].start_s,
+            end_s=registry.shots[-1].end_s)
         events, complete, unresolved = _parse_speech_block(
-            storyboard_text, registry.entities, registry.shots)
-        if events is None:
-            return (), False, ('[SPEECH EVENTS] block is missing from STORYBOARD_RESULT',)
-        data = json.loads(_section(storyboard_text, 'SPEECH EVENTS'))
+            storyboard_text, registry.entities, registry.shots, normalized=data)
         for item in data['events']:
             addressee = item.get('addressee')
             if addressee is not None and not isinstance(addressee, str):
@@ -242,20 +248,13 @@ def _rcs_speech(registry, storyboard_text):
                            if key in (entity.source_id.casefold(), entity.label.casefold(), entity.name.casefold())]
                 if len(matches) != 1:
                     raise CompileError(f'unknown or ambiguous speech addressee {addressee!r}')
-        return events, complete, unresolved
+        return events, complete, unresolved, data
     except (CompileError, TypeError, ValueError) as exc:
-        return (), False, (f'invalid [SPEECH EVENTS] contract: {exc}',)
+        return (), False, (f'invalid [SPEECH EVENTS] contract: {exc}',), None
 
 
-def _speech_addressees(text, characters):
-    raw = _section(text, 'SPEECH EVENTS')
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw)
-    except (TypeError, json.JSONDecodeError):
-        return {}
-    if not isinstance(data, dict):
+def _speech_addressees(data, characters):
+    if data is None:
         return {}
     by_name = {name.casefold(): item.label for item in characters for name in (item.label, item.name)}
     by_id = {item.source_id.casefold(): item.label for item in characters}
@@ -1114,7 +1113,7 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
         registry_snapshot = _snapshot(registry)
     metadata, diagnostics = _metadata(reference_metadata)
     storyboard_text = storyboard_text or registry.author_text or ''
-    speech, speech_complete, speech_unresolved = _rcs_speech(registry, storyboard_text)
+    speech, speech_complete, speech_unresolved, speech_data = _rcs_speech(registry, storyboard_text)
     registry = replace(registry, speech=speech, speech_complete=speech_complete,
                        speech_unresolved=speech_unresolved)
     registry, name_diagnostics = _english_entities(registry)
@@ -1185,7 +1184,7 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
                    for when, body in events):
                 direction_diagnostics.append(f'Storyboard shot {direction.shot}: {actor.label} head action differs in timing from the original take; both sources retained.')
     diagnostics.extend(direction_diagnostics)
-    speech_addressees = _speech_addressees(storyboard_text, characters)
+    speech_addressees = _speech_addressees(speech_data, characters)
     appearance_registry = registry
     if original_take:
         appearance_registry = replace(registry, author_text=original_take)
@@ -1255,7 +1254,7 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
     pictures = list(prep.pictures)
     lines = ['RESOLVED CINEMATIC SCENE v2.0',
              f'Take: {title} / {_time(registry.duration_s)} s / {registry.aspect} / {_fps_text(fps)} fps',
-             _task_line(video, bool(registry.speech), bool(prep.original_take)),
+             _task_line(video, bool(audio.get('number')), bool(prep.original_take)),
              '', '[IDENTITY]']
     trace = []
     for entity in characters:

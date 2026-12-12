@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
+import json
 import re
 
 from .contracts import DirectorError, DirectorPacket, format_seconds
@@ -186,6 +187,7 @@ class PromptContext:
     pictures: tuple[int, ...] = ()
     complete: bool = True
     missing: tuple[str, ...] = ()
+    delivery_spec_json: str = ''
 
     def subject_map(self) -> dict[int, CanonicalSubject]:
         return {item.subject_number: item for item in self.subjects}
@@ -340,9 +342,10 @@ def context_from_contract(contract) -> PromptContext:
                 if environment.group('label'):
                     labels.setdefault(f'env_{environment_subject}',
                                       environment.group('label'))
-                for token in re.findall(r'reference ((?:<Picture \d+>(?:, )?)+)',
-                                        requirement):
-                    environment_pictures.update(int(item) for item in _PICTURE.findall(token))
+            # The canonical Environment record may list several references joined
+            # by commas AND 'and', or have no separate environment Subject.
+            if requirement.startswith('Environment: '):
+                environment_pictures.update(map(int, _PICTURE.findall(requirement)))
             video = _REFERENCE_VIDEO.search(requirement)
             if video is not None:
                 video_number = int(video.group('video'))
@@ -353,8 +356,23 @@ def context_from_contract(contract) -> PromptContext:
             if obligation.picture_number is not None:
                 pictures.add(int(obligation.picture_number))
 
-    named_pictures = set(pictures)
     pictures.update(environment_pictures)
+    delivery_spec_json = getattr(contract, 'delivery_spec_json', '')
+    # Membership of physically DECLARED transport and semantic ownership are
+    # separate checks. Never reconstruct declared media membership from prose.
+    if delivery_spec_json:
+        declared = json.loads(delivery_spec_json)['transport']['pictures']
+        if declared is not None:
+            if (not isinstance(declared, list) or
+                    any(type(n) is not int or not 1 <= n <= 9 for n in declared) or
+                    len(set(declared)) != len(declared)):
+                raise FinalPromptError('REFERENCE_TRANSPORT_INVALID: invalid Picture declaration')
+            absent = pictures - set(declared)
+            if absent:
+                raise FinalPromptError(
+                    'PICTURE_TRANSPORT_CONFLICT: source bindings not declared in transport: '
+                    + ', '.join(map(str, sorted(absent))))
+            pictures = set(declared)
 
     speech = []
     for obligation in contract.obligations:
@@ -432,9 +450,10 @@ def context_from_contract(contract) -> PromptContext:
         environment_subject_number=environment_subject,
         environment_pictures=tuple(sorted(environment_pictures)),
         labels=tuple(sorted(labels.items())),
-        pictures=tuple(sorted(pictures | named_pictures)),
+        pictures=tuple(sorted(pictures)),
         complete=not missing,
-        missing=tuple(dict.fromkeys(missing)))
+        missing=tuple(dict.fromkeys(missing)),
+        delivery_spec_json=getattr(contract, 'delivery_spec_json', ''))
 
 
 def prompt_context(packet) -> PromptContext:
@@ -1533,6 +1552,8 @@ def _check_all(prompt: str, context: PromptContext, findings: _Findings) -> dict
     _check_scenetrans(context, detailed, spans, findings)
     _check_soundscape(context, _section_text(document, 'overall_soundscape'), findings)
     _check_silence(context, detailed, findings)
+    from .delivery_guard import check_delivery
+    check_delivery(prompt, context, findings)
 
     def status(prefixes):
         if any(item.critical and item.code.startswith(prefixes) for item in findings.items):
@@ -1550,6 +1571,15 @@ def _check_all(prompt: str, context: PromptContext, findings: _Findings) -> dict
     checks['montage'] = status(('MONTAGE_',))
     checks['speech'] = status(('SPEECH_',))
     checks['identity'] = status(('IDENTITY_',))
+    if context.delivery_spec_json:
+        checks['cast_lock'] = status(('CAST_',))
+        if checks['cast_lock'] != FAIL and any(x.startswith(('CAST_UNVERIFIED','CAST_TIMELINE_UNVERIFIED')) for x in findings.unverified):
+            checks['cast_lock'] = UNVERIFIED
+        checks['staging_lock'] = status(('STAGING_',))
+        checks['speech_gap'] = status(('SPEECH_GAP_',))
+        checks['spatial_semantics'] = UNVERIFIED
+        checks['actual_media_routing'] = UNVERIFIED
+        checks['generated_video'] = UNVERIFIED
     if not context.complete:
         for item in context.missing:
             findings.unknown(item)
@@ -1569,10 +1599,10 @@ def _status_after_repair(findings: _Findings, repairs) -> str:
         return FAIL
     if any(item.severity == 'repair' for item in findings.items):
         return UNVERIFIED
-    if repairs:
-        return REPAIRED
     if findings.unverified:
         return UNVERIFIED
+    if repairs:
+        return REPAIRED
     return PASS
 
 
@@ -1998,9 +2028,12 @@ def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Fi
     _swap_body(lines, sections['retention_analysis'], retention, document.separator)
     _swap_body(lines, sections['summary'], summary, document.separator)
     rebuilt = document.separator.join(lines)
-    if not repairs:
-        return prompt, ()
-    return rebuilt, tuple(_dedupe_findings(repairs))
+    candidate = rebuilt if repairs else prompt
+    from .delivery_guard import repair_delivery
+    candidate, delivery_repairs = repair_delivery(candidate, context)
+    repairs.extend(Finding(code, 'repair', detail, section, shot)
+                   for code, detail, section, shot in delivery_repairs)
+    return candidate, tuple(_dedupe_findings(repairs))
 
 
 def _repair_segment(context, shot, number, segment):
@@ -2064,16 +2097,21 @@ def _dedupe_findings(findings):
     return result
 
 
-def finalize_h3_prompt(prompt: str, packet) -> tuple[str, FinalPromptReport]:
+def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False) -> tuple[str, FinalPromptReport]:
     """Validate, repair, revalidate; raise when a critical violation remains."""
     context = prompt_context(packet)
     text = prompt if isinstance(prompt, str) else ''
     first = validate_final_prompt(text, context)
     repaired, repairs = repair_final_prompt(text, context, first.findings)
     final = validate_final_prompt(repaired, context)
-    if final.has_critical:
-        detail = '; '.join(f'{item.code}: {item.detail}'
-                           for item in final.findings if item.critical)
+    remaining = [item for item in final.findings if item.critical or
+                 (context.delivery_spec_json and item.severity == 'repair')]
+    if remaining:
+        if allow_draft and text.strip() and context.complete:
+            return repaired, replace(final, repairs=repairs,
+                                     status='DRAFT_NEEDS_CORRECTION',
+                                     words=len(repaired.split()))
+        detail = '; '.join(f'{item.code}: {item.detail}' for item in remaining)
         raise FinalPromptError('the finished H3 prompt cannot be passed to MiniMax H3: ' + detail)
     findings = _Findings()
     findings.items = list(final.findings)

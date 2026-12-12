@@ -4,15 +4,13 @@ This parser is intentionally incomplete; callers must not use it to create a
 final prompt until the remaining critical shot and staging grammars are added.
 """
 import hashlib
-import json
 import re
 from decimal import Decimal, InvalidOperation
 from .ir import CompileError, Entity, Fact, ShotFacts, SpeechEvent, TakeFacts, Visibility
+from ..speech_events import _generated_block, normalize_speech_block
 
 _REQUIRED = ('REFERENCE BINDINGS', 'WORLD LAYOUT', 'CHARACTER STAGING',
              'SHOT COMPOSITIONS', 'APPEARANCE AND PERFORMANCE')
-_SPEECH_SCHEMA = 'spatialdirector.speech/1'
-_SPEECH_FIELDS = ('event_id', 'actor_id', 'picture', 'language', 'start_s', 'end_s', 'text')
 _SHOT = re.compile(r'^SHOT (\S+) \| (\d+(?:\.\d+)?)–(\d+(?:\.\d+)?) s$')
 _REL = re.compile(r'^([A-Z_]+)\(([^()]*)\)(?:=([A-Z_0-9]+))?$')
 _PICTURE = re.compile(r'<Picture (\d+)>')
@@ -96,94 +94,25 @@ def _sections(lines):
     return sections
 
 
-def _parse_speech_block(text, entities, shots):
-    """Read the optional machine-readable speech block.
-
-    Returns ``(events, complete, unresolved)``; ``events is None`` means the
-    package predates the block and the caller must use the legacy prose path.
-    """
-    start_match = re.search(r'(?m)^\[SPEECH EVENTS\]\s*$', text)
-    if start_match is None:
-        return None, True, ()
-    close_match = re.search(r'(?m)^\[/SPEECH EVENTS\]\s*$', text[start_match.end():])
-    if close_match is None:
-        raise CompileError('unclosed [SPEECH EVENTS] block')
-    body = text[start_match.end():start_match.end() + close_match.start()].strip()
-    if re.search(r'(?m)^\[SPEECH EVENTS\]\s*$', text[start_match.end() + close_match.end():]):
-        raise CompileError('duplicate [SPEECH EVENTS] block')
+def _parse_speech_block(text, entities, shots, *, normalized=None):
+    """Read normalized speech; a missing block preserves the legacy prose path."""
     try:
-        data = json.loads(body)
-    except json.JSONDecodeError as exc:
-        raise CompileError('invalid [SPEECH EVENTS] JSON') from exc
-    if not isinstance(data, dict) or data.get('schema') != _SPEECH_SCHEMA:
-        raise CompileError('unsupported [SPEECH EVENTS] schema')
-    raw_events = data.get('events')
-    if not isinstance(raw_events, list):
-        raise CompileError('[SPEECH EVENTS] events must be an array')
-    complete = data.get('complete', True)
-    unresolved = data.get('unresolved', [])
-    if not isinstance(complete, bool) or not isinstance(unresolved, list):
-        raise CompileError('invalid [SPEECH EVENTS] completeness fields')
-    by_id = {entity.source_id: entity for entity in entities}
-    take_start = shots[0].start_s
-    take_end = shots[-1].end_s
-    events = []
-    seen = set()
-    for item in raw_events:
-        if not isinstance(item, dict):
-            raise CompileError('speech event must be an object')
-        missing = set(_SPEECH_FIELDS) - item.keys()
-        extra = item.keys() - set(_SPEECH_FIELDS) - {
-            'source_quote', 'actor_name', 'original_start_s', 'original_end_s', 'addressee'}
-        if missing or extra:
-            raise CompileError(f'speech event fields: missing {sorted(missing)}, unknown {sorted(extra)}')
-        event_id = item['event_id']
-        actor_id = item['actor_id']
-        actor_name = item.get('actor_name')
-        picture = item['picture']
-        language = item['language']
-        speech_text = item['text']
-        source_quote = item.get('source_quote')
-        if not isinstance(event_id, str) or not event_id.strip() or event_id in seen:
-            raise CompileError('speech event_id must be unique and non-empty')
-        seen.add(event_id)
-        actor = by_id.get(actor_id)
-        if actor is None and isinstance(actor_name, str) and actor_name.strip():
-            matches = [entity for entity in entities
-                       if entity.kind == 'character' and entity.name == actor_name]
-            if len(matches) == 1:
-                actor = matches[0]
-        if actor is None:
-            matches = [entity for entity in entities
-                       if entity.kind == 'character' and entity.picture == picture]
-            if len(matches) == 1:
-                actor = matches[0]
-        if actor is None or actor.kind != 'character':
-            raise CompileError(f'unknown speech actor {actor_id!r}')
-        actor_id = actor.source_id
-        if not isinstance(picture, int) or isinstance(picture, bool) or picture <= 0:
-            raise CompileError('speech picture must be a positive integer')
-        if actor.picture is not None and actor.picture != picture:
-            raise CompileError(f'speech Picture {picture} does not match actor {actor_id!r}')
-        if not isinstance(language, str) or not language.strip():
-            raise CompileError('speech language must be non-empty')
-        if not isinstance(speech_text, str) or not speech_text.strip():
-            raise CompileError('speech text must be non-empty')
-        if source_quote is not None and (not isinstance(source_quote, str) or not source_quote.strip()):
-            raise CompileError('speech source_quote must be a non-empty string or null')
-        try:
-            start_s = Decimal(str(item['start_s']))
-            end_s = Decimal(str(item['end_s']))
-        except (InvalidOperation, TypeError, ValueError) as exc:
-            raise CompileError('invalid speech time') from exc
-        if not start_s.is_finite() or not end_s.is_finite() or start_s >= end_s:
-            raise CompileError('invalid speech interval')
-        if start_s < take_start or end_s > take_end:
-            raise CompileError('speech interval is outside the take')
-        events.append(SpeechEvent(event_id, actor_id, picture, language.strip(), speech_text,
-                                  start_s, end_s, source_quote))
-    return tuple(events), complete, tuple(str(item) for item in unresolved)
-
+        data = normalized if normalized is not None else _generated_block(text)
+        if data is None:
+            return None, True, ()
+        if not shots:
+            raise ValueError('shot timing is unavailable')
+        characters = {entity.source_id for entity in entities if entity.kind == 'character'}
+        pictures = {entity.source_id: entity.picture for entity in entities if entity.kind == 'character'}
+        data = normalize_speech_block(data, pictures, characters,
+                                      start_s=shots[0].start_s, end_s=shots[-1].end_s)
+    except ValueError as exc:
+        raise CompileError(str(exc)) from exc
+    events = tuple(SpeechEvent(item['event_id'], item['actor_id'], item['picture'],
+                               item['language'].strip(), item['text'],
+                               Decimal(item['start_s']), Decimal(item['end_s']),
+                               item.get('source_quote')) for item in data['events'])
+    return events, data['complete'], tuple(data['unresolved'])
 
 def parse_v4(text: str) -> TakeFacts:
     original = text

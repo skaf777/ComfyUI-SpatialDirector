@@ -974,7 +974,9 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
     speech_block = build_speech_block(prompt, names,
                                       {entity.key: _picture(entity.picture)
                                        for entity in ordered if entity.is_character},
-                                      {entity.key for entity in ordered if entity.is_character})
+                                      {entity.key for entity in ordered if entity.is_character},
+                                      take_start_s=Decimal('0'),
+                                      take_end_s=d(analysis.get('duration_s')))
     speech = tuple(SpeechRecord(
         event['event_id'], event['actor_id'], int(event['picture']), event['language'],
         event['text'], Decimal(str(event['start_s'])), Decimal(str(event['end_s'])),

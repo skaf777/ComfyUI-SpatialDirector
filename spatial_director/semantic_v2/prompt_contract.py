@@ -270,6 +270,7 @@ class PromptContract:
     conflicts: tuple[tuple[str, str, str], ...] = ()
     unmapped: tuple[tuple[str, int], ...] = ()
     checks: tuple[tuple[str, bool], ...] = ()
+    delivery_spec_json: str = ''
 
     def obligation(self, obligation_id: str) -> PromptObligation | None:
         for item in self.obligations:
@@ -318,6 +319,7 @@ class PromptContract:
             'conflicts': [list(item) for item in self.conflicts],
             'unmapped': [list(item) for item in self.unmapped],
             'checks': [list(item) for item in self.checks],
+            **({'delivery_spec': json.loads(self.delivery_spec_json)} if self.delivery_spec_json else {}),
         }
 
     @classmethod
@@ -347,6 +349,7 @@ class PromptContract:
                                 for item in data.get('conflicts') or ()),
                 unmapped=tuple((str(item[0]), int(item[1])) for item in data.get('unmapped') or ()),
                 checks=tuple((str(item[0]), bool(item[1])) for item in data.get('checks') or ()),
+                delivery_spec_json=_canonical(data['delivery_spec']) if 'delivery_spec' in data else '',
             )
         except (KeyError, TypeError, ValueError, ArithmeticError) as exc:
             raise ContractError(f'semantic contract is malformed: {exc}') from exc
@@ -851,8 +854,12 @@ class _Builder:
 
     def _reference_block(self) -> None:
         environment = getattr(self.card, 'environment', None)
-        pictures = sorted({int(item) for item in re.findall(r'<Picture\s+(\d+)>',
-                                                            self.card.environment_text or '')})
+        # The environment's IDENTITY declaration can carry references even when
+        # WORLD/ENVIRONMENT is plain descriptive text (legacy and mixed RCS cards).
+        environment_sources = (self.card.environment_text or '',
+                               getattr(environment, 'description', '') or '')
+        pictures = sorted({int(item) for source in environment_sources
+                           for item in re.findall(r'<Picture\s+(\d+)>', source)})
         records = self.index.section('REFERENCE MANIFEST')
         video = self.card.video_number
         parts = []
@@ -868,7 +875,11 @@ class _Builder:
             record_ids=records, shot_id=None,
             entity_ids=tuple(entity.source_id for entity in self.registry.entities
                              if entity.picture is not None),
-            source_path='rcs:[IDENTITY];rcs:[REFERENCE MANIFEST]',
+            source_path=('rcs:[IDENTITY];rcs:[REFERENCE MANIFEST]' +
+                         (';DirectorInput:REFERENCE_TRANSPORT' if getattr(self, 'delivery_transport', None)
+                          and self.delivery_transport.get('source') == 'director_input' else '') +
+                         (';registry:author_text:SOURCE AUTHORITY' if getattr(self, 'delivery_transport', None)
+                          and self.delivery_transport.get('source') == 'storyboard_declaration' else '')),
             coordinate_frame='none', temporal_scope='whole_take')
 
     def _architecture_block(self) -> None:
@@ -958,7 +969,7 @@ class _Builder:
         distances = {}
         for fact in self.registry.of(Predicate.DISTANCE):
             if fact.typed_value().measurement == 'base_point_to_footprint':
-                distances[fact.subject_id] = fact
+                distances[(fact.subject_id, fact.object_id)] = fact
         orientations = {fact.subject_id: fact for fact in self.registry.of(Predicate.ORIENTATION)}
         nearest_characters = {fact.subject_id: fact
                               for fact in self.registry.of(Predicate.RELATIVE_POSITION)
@@ -983,7 +994,7 @@ class _Builder:
             station = stations.get(entity_id)
             if station is not None:
                 value = station.typed_value()
-                distance = distances.get(entity_id)
+                distance = distances.get((entity_id, value.parent_id))
                 facts = [station.fact_id] + ([distance.fact_id] if distance else [])
                 edge = (f'; base point {metres(distance.typed_value().distance_m)} from the long '
                         'edge (surface distance, not centre to centre)'
@@ -1818,7 +1829,8 @@ def _limitations(registry: FactRegistry, card) -> list[str]:
 def build_prompt_contract(registry: FactRegistry, rcs_card, *,
                           rcs_text: str | None = None,
                           allow_registry_mismatch: bool = False,
-                          registry_payload: dict | None = None) -> PromptContract:
+                          registry_payload: dict | None = None,
+                          delivery_spec_json: str = '') -> PromptContract:
     """Build the semantic obligations of one Render from the registry and the RCS card.
 
     ``registry_payload`` is the registry body exactly as received in
@@ -1842,6 +1854,7 @@ def build_prompt_contract(registry: FactRegistry, rcs_card, *,
     conflicts = list(_conflicts(registry, rcs_card, index))
     builder = _Builder(registry, rcs_card, plan, index, identities, characters,
                        limitations, conflicts)
+    builder.delivery_transport = json.loads(delivery_spec_json)['transport'] if delivery_spec_json else None
     builder.build_world()
     builder.build_shots()
     builder.build_audio()
@@ -1926,7 +1939,8 @@ def build_prompt_contract(registry: FactRegistry, rcs_card, *,
         limitations=tuple(dict.fromkeys(limitations)),
         conflicts=tuple(conflicts),
         unmapped=unmapped,
-        checks=())
+        checks=(),
+        delivery_spec_json=delivery_spec_json)
     contract = replace(contract, stats=_stats(contract, plan),
                        checks=_checks(contract, registry,
                                       _rcs_counts(rcs_text, registry)))
@@ -2283,7 +2297,8 @@ def _mode(items) -> str:
 
 
 def build_contract_from_sources(rcs_text: str, facts_text: str, *,
-                                allow_registry_mismatch: bool = False):
+                                allow_registry_mismatch: bool = False,
+                                reference_transport: str | None = None):
     """Build the contract from the two Render outputs, without re-rendering."""
     from .contract import parse_contract
     from ..director_compiler.rcs_adapter import parse_rcs
@@ -2291,11 +2306,24 @@ def build_contract_from_sources(rcs_text: str, facts_text: str, *,
     parsed = parse_contract(facts_text)
     registry = parsed.registry
     card = parse_rcs(rcs_text, registry)
+    delivery_spec_json = ''
+    if reference_transport is not None:
+        from ..director_compiler.delivery_guard import resolve_transport, build_spec
+        if not registry.speech_complete:
+            raise ContractError('SPEECH_CONTRACT_INCOMPLETE: ' + '; '.join(registry.speech_unresolved))
+        try:
+            transport = resolve_transport(card, reference_transport, author_text=registry.author_text)
+            card = replace(card, video_number=transport['number'])
+            codes = _code_map(rcs_text, frozenset(registry.entity_map()))
+            delivery_spec_json = _canonical(build_spec(registry, card, transport, codes))
+        except (ValueError, TypeError) as exc:
+            raise ContractError('H3 delivery contract rejected: ' + str(exc)) from exc
     # The registry body exactly as it arrived, and the RCS exactly as it arrived: the
     # consumer hashes the received bytes and compares them with the declared digest.
     contract = build_prompt_contract(registry, card, rcs_text=rcs_text,
                                      allow_registry_mismatch=allow_registry_mismatch,
-                                     registry_payload=parsed.payload)
+                                     registry_payload=parsed.payload,
+                                     delivery_spec_json=delivery_spec_json)
     failures = validate_prompt_contract(contract, registry, card,
                                         require_registry_match=not allow_registry_mismatch)
     if failures:

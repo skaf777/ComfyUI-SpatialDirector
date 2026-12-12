@@ -11,7 +11,8 @@ from .spatial_director.director_compiler.nodes import (SpatialDirectorDirectorCo
                                                        SpatialDirectorDirectorInput)
 from .spatial_director.cinematic_keyframes.nodes import (SpatialDirectorCinematicKeyframeControl,
                                                          SpatialDirectorKeyframeResolver,
-                                                         SpatialDirectorShotLibrary)
+                                                         SpatialDirectorShotLibrary,
+                                                         SpatialDirectorVisionDirector)
 from .spatial_director.cinematic_keyframes.server import register_routes
 
 
@@ -20,6 +21,7 @@ class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
         return [*(await super().get_node_list()), SpatialDirectorStructureControl,
                 SpatialDirectorAlignedPrevis, SpatialDirectorDirectorInput,
                 SpatialDirectorDirectorCompiler, SpatialDirectorShotLibrary,
+                SpatialDirectorVisionDirector,
                 SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl]
 
 

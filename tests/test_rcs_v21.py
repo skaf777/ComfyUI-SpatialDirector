@@ -405,6 +405,35 @@ class RcsV21NodeTests(unittest.TestCase):
         second = self._run()
         self.assertEqual(tuple(first.args[4].shape), tuple(second.args[4].shape))
         self.assertEqual(first.args[1], second.args[1])
+        if first.args[8] != second.args[8]:
+            import tempfile
+            import difflib
+            from pathlib import Path
+
+            folder = Path(tempfile.mkdtemp(prefix='spatialdirector_rcs_diff_'))
+
+            for index, result in enumerate((first, second), 1):
+                for slot, name in (
+                    (8, 'rcs.txt'),
+                    (7, 'facts.json'),
+                    (6, 'debug.json'),
+                    (1, 'camera.json'),
+                ):
+                    (folder / f'{index}_{name}').write_text(
+                        str(result.args[slot]), encoding='utf-8'
+                    )
+
+            diff = ''.join(difflib.unified_diff(
+                first.args[8].splitlines(keepends=True),
+                second.args[8].splitlines(keepends=True),
+                fromfile='first',
+                tofile='second'
+            ))
+
+            (folder / 'difference.txt').write_text(
+                diff, encoding='utf-8'
+            )
+            print(f'RCS DETERMINISM FAILURE: {folder}')
         self.assertEqual(first.args[8], second.args[8])
 
     def test_incomplete_fallback_is_marked_and_not_cached(self):

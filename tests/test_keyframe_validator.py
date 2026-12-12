@@ -72,6 +72,19 @@ class RoutingTests(ValidatorTestCase):
         self.assertEqual(result.plans[0].status, STATUS_NO_MATCH)
         self.assertIsNone(result.plans[0].frame_index)
 
+    def test_a_recorded_snapshot_sha256_prevents_a_photograph_substitution(self):
+        card = self.manifest["cards"][0]
+        result = self.validate([Binding("shot_01", "K01", image_sha256="0" * 64)])
+        self.assertEqual(result.plans[0].status, STATUS_REJECTED)
+        self.assertIn("sha256 changed", result.plans[0].reason)
+        accepted = self.validate([Binding("shot_01", "K01", image_sha256=card["sha256"])])
+        self.assertEqual(accepted.plans[0].status, STATUS_APPLIED)
+
+    def test_a_recorded_snapshot_uuid_prevents_a_k_code_reassignment(self):
+        result = self.validate([Binding("shot_01", "K01", card_uuid="not-the-card")])
+        self.assertEqual(result.plans[0].status, STATUS_REJECTED)
+        self.assertIn("different card UUID", result.plans[0].reason)
+
     def test_a_frame_beyond_the_h3_latent_is_rejected(self):
         debug = debug_json(shots=[
             {"shot_id": "shot_01", "start_s": 0.0, "end_s": 1.0, "mode": "metric",

@@ -134,8 +134,14 @@ class CatalogTests(unittest.TestCase):
         self.assertNotIn("thumbnails", text)
         self.assertIn("[AVAILABLE CINEMATIC KEYFRAMES]", text)
         self.assertIn("[/AVAILABLE CINEMATIC KEYFRAMES]", text)
-        self.assertIn("[KEYFRAME BINDINGS]", text)
-        self.assertIn("shot_start", text)
+
+    def test_the_catalog_contains_no_built_in_instructions(self):
+        # Behavioural instructions come only from the external SKILL inputs.
+        text = catalog_text(library_document(self.cards()))
+        self.assertNotIn("[KEYFRAME BINDINGS]", text)
+        self.assertNotIn("shot_start", text)
+        self.assertNotIn("Select suitable", text)
+        self.assertNotIn("Return selected", text)
 
     def test_the_card_list_carries_only_codes_and_descriptions(self):
         text = catalog_text(library_document(self.cards()))

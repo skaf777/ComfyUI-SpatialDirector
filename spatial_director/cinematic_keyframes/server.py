@@ -17,6 +17,7 @@ from . import library as store
 from .contracts import LIBRARY_SCHEMA
 
 ROUTE_PREFIX = "/spatial_director/shot_library"
+VISION_PREFIX = "/spatial_director/vision"
 MAX_BODY_BYTES = 96 * 1024 * 1024
 
 
@@ -158,6 +159,34 @@ async def card_image(request):
     return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
 
+async def vision_models(request):
+    """Read the model list at a user-supplied endpoint. The API key stays in the request body."""
+    from aiohttp import web  # noqa: PLC0415
+
+    from . import vision_client  # noqa: PLC0415
+
+    try:
+        payload = await _body(request)
+    except ValueError as error:
+        return _error(error)
+    api_key = str(payload.get("api_key") or "")
+    try:
+        models = vision_client.list_models(
+            str(payload.get("base_url") or ""), api_key,
+            int(payload.get("timeout") or 15),
+            provider=str(payload.get("provider") or ""))
+    except vision_client.VisionClientError as error:
+        return web.json_response({
+            "models": [],
+            "error": vision_client.redact(error, api_key),
+        }, status=502)
+    return web.json_response({
+        "models": models,
+        "provider": str(payload.get("provider") or ""),
+        "base_url": str(payload.get("base_url") or ""),
+    })
+
+
 # --- registration ----------------------------------------------------------------------------------------------------
 
 def register_routes(routes=None) -> bool:
@@ -175,7 +204,8 @@ def register_routes(routes=None) -> bool:
             ("post", ROUTE_PREFIX + "/add", add_images),
             ("post", ROUTE_PREFIX + "/update", update_card),
             ("post", ROUTE_PREFIX + "/delete", delete_cards),
-            ("get", ROUTE_PREFIX + "/image", card_image)):
+            ("get", ROUTE_PREFIX + "/image", card_image),
+            ("post", VISION_PREFIX + "/models", vision_models)):
         try:
             getattr(routes, method)(path)(handler)
         except RuntimeError:
@@ -194,4 +224,5 @@ def dispatch(name: str):
         "update": update_card,
         "delete": delete_cards,
         "image": card_image,
+        "vision_models": vision_models,
     }.get(name)

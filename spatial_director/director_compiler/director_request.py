@@ -232,6 +232,10 @@ def build_semantic_request(contract, rcs_text: str, packet_id_text: str) -> str:
     """
     from ..semantic_v2.prompt_contract import CONTRACT_SCHEMA
 
+    from .delivery_guard import request_view
+    import hashlib
+    spec = json.loads(contract.delivery_spec_json) if contract.delivery_spec_json else None
+    view = request_view(rcs_text, spec['transport']) if spec else rcs_text
     contract_text = _contract_text(contract)
     stats = dict(contract.stats)
     payload = {
@@ -250,7 +254,12 @@ def build_semantic_request(contract, rcs_text: str, packet_id_text: str) -> str:
         },
         'context': {
             'context_id': contract.context_id,
-            'resolved_cinematic_scene': rcs_text,
+            'resolved_cinematic_scene': view,
+            **({'reference_transport': spec['transport'],
+                'h3_delivery_contract': spec,
+                'rcs_view_provenance': {'source_sha256': contract.rcs_sha256,
+                                        'view_sha256': hashlib.sha256(view.encode('utf-8')).hexdigest(),
+                                        'is_derived_view': view != rcs_text}} if spec else {}),
             'semantic_fact_contract': contract_text,
             'semantic_fact_contract_form': 'COMPACT',
             'full_contract_schema': CONTRACT_SCHEMA,

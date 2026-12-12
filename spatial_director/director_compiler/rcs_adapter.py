@@ -689,6 +689,13 @@ def parse_rcs(text: str, registry) -> ResolvedSceneCard:
                                 tuple(shot.shot_id for shot in shots))
     speech, soundscape, music = _parse_audio(_region(lines, sections, 'AUDIO'))
     video = re.search(r'<Video\s+(\d+)>\s*\|', '\n'.join(identity_lines))
+    manifest_video = set(int(x) for line in _region(lines, sections, 'REFERENCE MANIFEST')
+                         if line.strip().startswith('VIDEO |')
+                         for x in re.findall(r'<Video\s+(\d+)>', line))
+    declared_video = manifest_video | ({int(video.group(1))} if video else set())
+    if len(declared_video) > 1:
+        raise RcsError('REFERENCE_BINDING_CONFLICT: IDENTITY and REFERENCE MANIFEST disagree')
+    video_number = next(iter(declared_video), None)
 
     card = ResolvedSceneCard(
         version=scene.group(1),
@@ -706,7 +713,7 @@ def parse_rcs(text: str, registry) -> ResolvedSceneCard:
         speech=speech,
         soundscape=soundscape,
         music=music,
-        video_number=int(video.group(1)) if video else None,
+        video_number=video_number,
         context_header=context_header(text),
         records=(parse_context_records(text, tuple(shot.shot_id for shot in shots))
                  if _version_tuple(scene.group(1)) >= (2, 1) else ()))
