@@ -7,6 +7,10 @@ canonical packet, never by proximity or approximate text length.
 from __future__ import annotations
 
 from decimal import Decimal
+import hashlib
+import json
+from pathlib import Path
+import re
 import unittest
 
 from director_fixtures import (Character, ShotSpec, base_spec, build_take,
@@ -87,6 +91,92 @@ Quiet room tone.
 non_diegetic_music:
 N/A
 '''
+
+
+class SubjectDefinitionLayoutTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        fixtures = Path(__file__).parent / 'fixtures'
+        cls.raw = (fixtures / 'h3_inline_subjects_capture.txt').read_text(encoding='utf-8')
+        cls.spec = json.loads((fixtures / 'h3_inline_subjects_delivery.json').read_text(encoding='utf-8'))
+        subjects = tuple(fv.CanonicalSubject(item['entity_id'], item['label'], item['subject'],
+                                             item['picture']) for item in cls.spec['proxies'])
+        speech = (fv.CanonicalSpeech('shot-58-t2-line-01', 'irma', 'Irma', 3, 3, 'English',
+                                     'why are its systems compatible with human biology?',
+                                     Decimal('5.000'), Decimal('8.300')),)
+        shots = (fv.CanonicalShot('shot_01', 1, Decimal('0'), Decimal('4.500')),
+                 fv.CanonicalShot('shot_02', 2, Decimal('4.500'), Decimal('8.333')),
+                 fv.CanonicalShot('shot_03', 3, Decimal('8.333'), Decimal('10')))
+        cls.context = fv.PromptContext(
+            source='semantic_contract', subjects=subjects, speech=speech, shots=shots,
+            duration_s=Decimal('10'), video_number=1, environment_subject_number=5,
+            environment_pictures=(5, 6, 7, 8, 9), pictures=tuple(range(1, 10)),
+            complete=True, delivery_spec_json=json.dumps(cls.spec, ensure_ascii=False))
+
+    def test_real_capture_strict_gate_and_only_whitespace_changes(self):
+        self.assertEqual(hashlib.sha256(self.raw.encode()).hexdigest(),
+                         'bdb32aed961e597311fe94030439077770011f0c106e6b220a6a4bcc20ed2bd9')
+        result, report = fv.finalize_h3_prompt(self.raw, self.context, allow_draft=False)
+        self.assertEqual(report.status, fv.UNVERIFIED)
+        self.assertFalse(report.has_critical)
+        self.assertEqual([x.code for x in report.repairs], ['REFERENCE_DEFINITION_LAYOUT'])
+        self.assertEqual(re.sub(r'\s+', '', self.raw), re.sub(r'\s+', '', result))
+        original, fixed = fv._document(self.raw), fv._document(result)
+        for heading in fv.HEADINGS[1:]:
+            self.assertEqual(fv._section_text(original, heading), fv._section_text(fixed, heading))
+        for number in range(1, 5):
+            self.assertRegex(fv._section_text(fixed, 'subject_definitions'),
+                             rf'(?m)^<Subject {number}> ')
+        again, second = fv.finalize_h3_prompt(result, self.context, allow_draft=False)
+        self.assertEqual(again, result)
+        self.assertEqual(second.repairs, ())
+
+    def test_definition_layout_preserves_line_endings_and_inline_mentions(self):
+        for separator in ('\n', '\r\n'):
+            with self.subTest(separator=repr(separator)):
+                body = ('A scene. <Subject 1> Niza, <Picture 1>: One. '
+                        '<Subject 2> is Chara from <Picture 2>: Two. '
+                        'See <Subject 1> to <Subject 4>.')
+                fixed, repairs = fv._repair_subject_definition_layout(self.context, body, separator)
+                self.assertIn(separator + '<Subject 1> Niza', fixed)
+                self.assertIn(separator + '<Subject 2> is Chara', fixed)
+                self.assertIn('See <Subject 1> to <Subject 4>.', fixed)
+                self.assertEqual(len(repairs), 1)
+                self.assertEqual(fv._repair_subject_definition_layout(self.context, fixed, separator),
+                                 (fixed, ()))
+                self.assertEqual(re.sub(r'\s+', '', body), re.sub(r'\s+', '', fixed))
+
+    def test_arbitrary_number_of_subjects(self):
+        subjects = tuple(fv.CanonicalSubject(str(i), f'Person {i}', i, i) for i in range(1, 13))
+        context = fv.PromptContext(source='test', subjects=subjects)
+        body = 'Scene. ' + ' '.join(f'<Subject {i}> Person {i}, <Picture {i}>: Text.'
+                                   for i in range(1, 13))
+        fixed, _ = fv._repair_subject_definition_layout(context, body, '\n')
+        for number in range(1, 13):
+            self.assertIn(f'\n<Subject {number}> Person {number}, <Picture {number}>:', fixed)
+
+    def test_strict_gate_preserves_crlf(self):
+        raw = self.raw.replace('\n', '\r\n')
+        result, report = fv.finalize_h3_prompt(raw, self.context, allow_draft=False)
+        self.assertEqual(report.status, fv.UNVERIFIED)
+        self.assertNotIn('\n', result.replace('\r\n', ''))
+        self.assertEqual(re.sub(r'\s+', '', raw), re.sub(r'\s+', '', result))
+        for heading in fv.HEADINGS[1:]:
+            self.assertEqual(fv._section_text(fv._document(raw), heading),
+                             fv._section_text(fv._document(result), heading))
+
+    def test_wrong_picture_name_duplicate_and_missing_are_rejected(self):
+        definition = '<Subject 1> Niza, <Picture 1>:'
+        variants = (
+            self.raw.replace(definition, '<Subject 1> Niza, <Picture 2>:', 1),
+            self.raw.replace(definition, '<Subject 1> Chara, <Picture 1>:', 1),
+            self.raw.replace(definition, definition + ' duplicate. ' + definition, 1),
+            self.raw.replace(definition, 'Niza:', 1),
+        )
+        for value in variants:
+            with self.subTest(definition=value[value.find('Four people'):value.find('Four people')+250]):
+                with self.assertRaises(fv.FinalPromptError):
+                    fv.finalize_h3_prompt(value, self.context, allow_draft=False)
 
 
 class CorrectPromptTests(unittest.TestCase):

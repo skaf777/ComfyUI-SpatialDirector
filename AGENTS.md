@@ -1057,3 +1057,48 @@ Uncommitted work on top of the one-entity stage:
 - Not changed: no node logic, no output, no schema, no third-party pack. Nothing in our pack
   can repair a page that is already open with old definitions; that page needs one refresh
   from the frontend itself.
+
+### Deterministic speech compilation (uncommitted)
+
+- `speech_events.py` gained `require_structured_speech()` and `silent_speech_block()`.
+  `build_speech_block(..., require_structured=False)` keeps the legacy prose importer for
+  archived storyboards; the active path fails closed with `STRUCTURED_SPEECH_REQUIRED` /
+  `STRUCTURED_SPEECH_INCOMPLETE` and never calls `_speaker_key`/`_timing`. A storyboard that
+  declares `[SPEECH EVENTS CONTRACT]` now requires the structured `[SPEECH EVENTS]` block.
+- `director_compiler/speech_ir.py` serializes `FactRegistry.speech` plus the RCS identity
+  registry into `delivery_spec.speech_ir_version=1`, `speech_complete` and `speech_events`.
+  The block lives inside `PromptContract.to_json()`, so one changed word, actor, picture,
+  interval or addressee changes `contract_sha256`, `context_id` and the packet id.
+  `deserialize_typed_speech()` validates uniqueness, actor/Subject/Picture/addressee
+  existence, non-empty text and `0 <= start < end <= duration`.
+- `director_compiler/speech_assembly.py` is the deterministic formatter: `format_h3_time()`,
+  `speech_slot()` (`{{SD:SPEECH:000001}}`), `build_speech_plan()`, `render_speech_event()`,
+  `render_speech_continuation()`, `expand_speech_slots()` and `verify_compiled_speech()`.
+  Slots are assigned after a stable sort by start time; the shot is `shot_for_time(start)`;
+  crossing cuts use strict `start < cut < end`. The canonical sentence is
+  `At MM:SS.mmm, <Subject N> Name (<Picture P>), (Sx), begins speaking[ to ...], ending at
+  MM:SS.mmm: <d>[Language] words</d>`. One `<d>` per event, full line once in its start shot,
+  two `<scenetrans>` per crossed cut, one continuation sentence per following shot.
+- `final_validation.py`: `PromptContext.speech_source` (`STRUCTURED_IR` / `PACKET` /
+  `LEGACY_PROSE`); `context_from_contract()` reads the typed IR and uses the obligation-prose
+  `_SPEECH_REQUIREMENT` path only for archived contracts. In `STRUCTURED_IR` mode
+  `_identify_tags`, `_attributed_speaker`, `_check_speaker_binding`, `_repair_voice_binding`,
+  `_repair_speech_time` and `_check_voice_stability` do not run; the gate compares the
+  document with the plan and skips the heuristic repairs. `finalize_h3_prompt()` assembles
+  before and after the non-speech repairs, so the output is already at its fixed point.
+- `_leading_timecode()` no longer reads a canonical block head as a montage timecode
+  (recognised by its own generated shape), while an ordinary leading timecode is still
+  removed exactly as before.
+- `delivery_guard.build_spec()` adds the protected speech block; `director_request` adds the
+  derived `context.speech_assembly` plan; `nodes._execute_semantic()` runs the same assembly
+  in COMPILER and CORRECTOR and writes `speech_assembly` into DIAGNOSTICS.
+- SKILL revisions: `spatial_director/skills/compiler_deterministic_speech.md` and
+  `corrector_deterministic_speech.md` carry the identical mandatory section; the CORRECTOR
+  revision keeps an already expanded canonical block verbatim.
+- Tests: `tests/test_deterministic_speech_assembly.py` (35). Full bundled suite 1334 tests,
+  the same 7 failures and 3 errors as the baseline (external LAB-03 fixtures, H3 CLI
+  subprocess paths, the RCS audio-task expectation and the pre-existing
+  `unknown speech actor` parse). `git diff --check` passes.
+- Not done on purpose: no new node, no new model call, no change to geometry, camera,
+  visibility, references, RCS text, MASTER SELF-SKILL or the mathematical core. Reused audio,
+  voiceover and joint speech remain unsupported until an explicit event type exists.

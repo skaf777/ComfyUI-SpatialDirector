@@ -10,6 +10,8 @@ import json
 import re
 from decimal import Decimal
 
+from .speech_ir import SpeechIRError, speech_ir_document
+
 ROLE = ('camera, cuts, framing, blocking, screen positions, relative scale and '
         'represented occlusions; replace proxy appearance with the assigned visual references')
 FIELDS = ('subject_definitions', 'summary', 'retention_analysis', 'detailed_description',
@@ -134,6 +136,20 @@ def _enum(x):
     return getattr(x, 'value', x)
 
 
+def speech_spec(registry, card):
+    """The protected typed speech block of the delivery contract.
+
+    Values come from ``registry.speech`` and the identity registry of the same
+    Render; nothing is read from RCS prose, obligations or a model answer.  The
+    block lives inside ``delivery_spec_json``, which is part of the contract body
+    and therefore of the contract hash and the packet id.
+    """
+    try:
+        return speech_ir_document(registry, card)
+    except SpeechIRError as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def _facts(registry, predicate, shot=None):
     source = registry.facts if shot is None else registry.in_shot(shot)
     return [f for f in source if _enum(f.predicate) == predicate and
@@ -193,7 +209,7 @@ def build_spec(registry, card, transport, codes):
     for eid, binding in chars.items():
         if not binding or binding[2] is None:
             continue
-        colors = {f.typed_value().proxy_color for f in _facts(registry, 'reference')
+        colors = {f.typed_value().proxy_color for f in _facts(registry, 'reference_binding')
                   if f.subject_id == eid and f.typed_value().proxy_color}
         if len(colors) == 1:
             color = next(iter(colors))
@@ -243,11 +259,20 @@ def build_spec(registry, card, transport, codes):
             exact = known and constant and full_frames and not moves and union == set(opening)
         if union is not None and not set(opening) <= union:
             known = False
+        peripheral = sorted(e for e, group in grouped.items()
+                            if len(group) == 1 and group[0].typed_value().category == 'E'
+                            and chars[e] and chars[e][2] is not None)
         sentence = None
         if known:
             names = ', '.join(_tag(chars[e]) for e in opening)
             scope_text = 'throughout this shot' if exact else 'at the opening of this shot'
-            if not opening:
+            if peripheral:
+                # Raster visibility is evidence about the structural reference,
+                # not an exclusion rule for the selected peripheral cast in H3.
+                if opening:
+                    verb = 'is' if len(opening) == 1 else 'are'
+                    sentence = f'{names} {verb} visible {scope_text}.'
+            elif not opening:
                 sentence = f'No character is visible {scope_text}.'
             else:
                 noun = 'character is' if len(opening)==1 else 'characters are'
@@ -257,7 +282,11 @@ def build_spec(registry, card, transport, codes):
                       'cast_scope':'whole_shot' if exact else 'opening' if known else 'unverified',
                       'visible':opening if known else [], 'scope_record':scope.record_id if scope else None,
                       'visibility_fact_ids':[f.fact_id for f in fs], 'anchors':anchors})
-    return {'schema':'spatialdirector.h3_delivery/1','transport':transport,'speech_complete':bool(registry.speech_complete),'shots':shots,'proxies':proxies}
+        if peripheral:
+            shots[-1]['peripheral'] = peripheral
+    return {'schema':'spatialdirector.h3_delivery/1','transport':transport,
+            **speech_spec(registry, card),
+            'shots':shots,'proxies':proxies}
 
 
 def _parts(text):
@@ -583,7 +612,8 @@ def repair_delivery(prompt, context):
                      if key=='subject_definitions' else token in parts[key]))
             if not exists:
                 parts[key]=_add_once(parts[key],sentence); notes.append(('REFERENCE_PREVIS_MISSING',sentence,key,None))
-        visible_ids = {eid for guard in spec['shots'] for eid in guard['visible']}
+        visible_ids = {eid for guard in spec['shots']
+                       for eid in (guard['visible'] + guard.get('peripheral', []))}
         for proxy in spec.get('proxies', []):
             if proxy['entity_id'] not in visible_ids:
                 continue
@@ -694,7 +724,10 @@ def check_delivery(prompt, context, findings):
         if g['cast_scope'] == 'opening':
             findings.unknown(f'CAST_TIMELINE_UNVERIFIED: [Shot {num}] exact opening set only; later states remain semantic')
         if not g['cast_sentence']:
-            findings.unknown(f'CAST_UNVERIFIED: [Shot {num}] insufficient raster evidence for exact count')
+            if g.get('peripheral'):
+                findings.note(f'PERIPHERAL_CAST: [Shot {num}] selected peripheral cast is not an exclusive raster count')
+            else:
+                findings.unknown(f'CAST_UNVERIFIED: [Shot {num}] insufficient raster evidence for exact count')
         elif g['cast_sentence'] not in segment:
             findings.repairable('CAST_LOCK_MISSING',g['cast_sentence'],'detailed_description',num)
         else:
@@ -702,7 +735,7 @@ def check_delivery(prompt, context, findings):
             expected=len(g['visible'])
             for match in re.finditer(r'\bExactly (\d+) (?:characters?|people|person) (?:is|are) visible (throughout this shot|at the opening of this shot)\b',segment):
                 same_scope=(match.group(2).startswith('throughout') and g['cast_scope']=='whole_shot') or match.group(2).startswith('at the opening')
-                if same_scope and int(match.group(1))!=expected:
+                if same_scope and (int(match.group(1)) < expected or (not g.get('peripheral') and int(match.group(1)) != expected)):
                     findings.critical('CAST_LOCK_CONTRADICTION',f'Expected {expected}, found {match.group(1)}','detailed_description',num)
         for a in g['anchors']:
             conflicts = _anchor_conflicts(segment,a)

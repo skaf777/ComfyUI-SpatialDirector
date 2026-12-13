@@ -1444,41 +1444,57 @@ class _Builder:
         overlap = [fact for fact in self.registry.in_shot(shot.shot_id)
                    if fact.predicate == Predicate.SCREEN_OVERLAP]
         records = self.index.of_kind(shot.shot_id, ('SCREEN_RELATIONS',))
-        if order:
+        for mode, group in (
+                (VerificationMode.SEMANTIC, [fact for fact in order
+                                             if fact.certainty != Certainty.UNRESOLVED]),
+                (VerificationMode.CONTEXT_ONLY, [fact for fact in order
+                                                 if fact.certainty == Certainty.UNRESOLVED])):
+            if not group:
+                continue
             pairs = []
-            for fact in sorted(order, key=lambda item: (item.subject_id, item.object_id or '')):
+            for fact in sorted(group, key=lambda item: (item.subject_id, item.object_id or '')):
                 value = fact.typed_value()
                 pairs.append(f'{self._q(fact.subject_id)} {value.relation.replace("_", " ")} '
                              f'{self._q(value.other_id)}')
             entities = tuple(dict.fromkeys(
-                [fact.subject_id for fact in order] +
-                [fact.typed_value().other_id for fact in order]))
+                [fact.subject_id for fact in group] +
+                [fact.typed_value().other_id for fact in group]))
             self._add(
-                Category.SCREEN_COMPOSITION, VerificationMode.SEMANTIC,
-                f'{shot.shot_id} screen order: ' + '; '.join(pairs) +
+                Category.SCREEN_COMPOSITION, mode,
+                f'{shot.shot_id} ' + ('unresolved ' if mode == VerificationMode.CONTEXT_ONLY else '') +
+                'screen order: ' + '; '.join(pairs) +
                 ' (horizontal intervals, not depth).',
-                fact_ids=tuple(fact.fact_id for fact in order), record_ids=records,
+                fact_ids=tuple(fact.fact_id for fact in group), record_ids=records,
                 shot_id=shot.shot_id, entity_ids=entities,
-                source_path=self._source(tuple(fact.fact_id for fact in order), records),
+                source_path=self._source(tuple(fact.fact_id for fact in group), records),
                 measurement='screen_order', coordinate_frame='screen', temporal_scope='frame')
-        if overlap:
+        for mode, group in (
+                (VerificationMode.SEMANTIC, [fact for fact in overlap
+                                             if fact.certainty != Certainty.UNRESOLVED
+                                             and fact.typed_value().relation != 'indeterminate']),
+                (VerificationMode.CONTEXT_ONLY, [fact for fact in overlap
+                                                 if fact.certainty == Certainty.UNRESOLVED
+                                                 or fact.typed_value().relation == 'indeterminate'])):
+            if not group:
+                continue
             pairs = []
-            for fact in sorted(overlap, key=lambda item: (item.subject_id, item.object_id or '')):
+            for fact in sorted(group, key=lambda item: (item.subject_id, item.object_id or '')):
                 value = fact.typed_value()
                 fraction = (f' {_pct(value.overlap_fraction * 100)}'
                             if value.overlap_fraction is not None else '')
                 pairs.append(f'{self._q(fact.subject_id)}~{self._q(value.other_id)} '
                              f'{value.relation}{fraction}')
             entities = tuple(dict.fromkeys(
-                [fact.subject_id for fact in overlap] +
-                [fact.typed_value().other_id for fact in overlap]))
+                [fact.subject_id for fact in group] +
+                [fact.typed_value().other_id for fact in group]))
             self._add(
-                Category.SCREEN_COMPOSITION, VerificationMode.SEMANTIC,
-                f'{shot.shot_id} screen overlap: ' + '; '.join(pairs) +
+                Category.SCREEN_COMPOSITION, mode,
+                f'{shot.shot_id} ' + ('unresolved ' if mode == VerificationMode.CONTEXT_ONLY else '') +
+                'screen overlap: ' + '; '.join(pairs) +
                 ' (bounding intervals, not occlusion).',
-                fact_ids=tuple(fact.fact_id for fact in overlap), record_ids=records,
+                fact_ids=tuple(fact.fact_id for fact in group), record_ids=records,
                 shot_id=shot.shot_id, entity_ids=entities,
-                source_path=self._source(tuple(fact.fact_id for fact in overlap), records),
+                source_path=self._source(tuple(fact.fact_id for fact in group), records),
                 measurement='screen_overlap', coordinate_frame='screen',
                 temporal_scope='frame')
 

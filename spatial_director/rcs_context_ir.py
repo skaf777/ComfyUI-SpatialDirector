@@ -1401,9 +1401,11 @@ def _offscreen(scene, index, shot, initial):
     omitted = []
     for key, fact in semantic.items():
         entity = scene.entities.get(key)
-        if entity is None or entity.is_character:
+        if entity is None:
             continue
         category = fact.typed_value().category
+        if entity.is_character and category != 'E':
+            continue
         if category not in groups:
             continue
         if category in ('B', 'O') and pose_position is not None:

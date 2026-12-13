@@ -1,14 +1,19 @@
 """Serialize adapted-storyboard speech into the machine-readable V4 block.
 
-The V4 serializer is the first deterministic layer that sees the adapted
-storyboard.  It records every explicit speech sentence it can resolve as JSON,
-with the source quote and provenance.  The H3 compiler then reads that block
-instead of rediscovering speaker, language and timing from arbitrary prose.
+The module has two clearly separated jobs:
 
-The block is optional for backward compatibility: old V4 packages have no
-block and the H3 compiler keeps its legacy prose fallback.  A package with an
-incomplete block is marked ``complete: false``; the H3 compiler fails closed
-with the unresolved lines instead of silently dropping speech.
+``require_structured_speech``
+    The active workflow.  The structured block authored upstream is the only
+    authoritative source of speech; a missing block is an error, never an
+    empty take.  No natural-language speaker resolution runs here.
+
+``build_speech_block``
+    The legacy importer, kept only to import old scenes.  When the structured
+    block is present it is normalised and returned unchanged; when it is absent
+    the historical prose scanner runs so that archived storyboards still load.
+
+The H3 compiler never re-derives speaker, language or timing from prose: it
+reads the resolved ``FactRegistry.speech`` records, which come from this block.
 """
 from decimal import Decimal, InvalidOperation
 import json
@@ -17,6 +22,11 @@ import re
 SCHEMA = 'spatialdirector.speech/1'
 OPEN = '[SPEECH EVENTS]'
 CLOSE = '[/SPEECH EVENTS]'
+CONTRACT_OPEN = '[SPEECH EVENTS CONTRACT]'
+CONTRACT_CLOSE = '[/SPEECH EVENTS CONTRACT]'
+
+REQUIRED = 'STRUCTURED_SPEECH_REQUIRED'
+INCOMPLETE = 'STRUCTURED_SPEECH_INCOMPLETE'
 
 _TIME = r'\d{2}:\d{2}\.\d{3}'
 _PAIR = rf'({_TIME})\s*[–-]\s*({_TIME})'
@@ -252,13 +262,64 @@ def normalize_speech_block(data, pictures, characters, *, start_s=None, end_s=No
     return {**data, 'complete': complete, 'unresolved': list(unresolved), 'events': events}
 
 
-def build_speech_block(prompt, names, pictures, characters, *, take_start_s=None, take_end_s=None):
+def silent_speech_block():
+    """The explicit contract for a take with no spoken line.
+
+    A missing block is not the same statement as "this take has no speech", so
+    the silent scene still carries a complete, empty, machine-readable contract.
+    """
+    return {'schema': SCHEMA, 'source': 'authorial_silent_contract',
+            'complete': True, 'events': [], 'unresolved': []}
+
+
+def has_structured_speech(prompt):
+    """True when the prompt carries the authoritative structured block."""
+    return _generated_block(prompt) is not None
+
+
+def require_structured_speech(prompt, pictures, characters, *, take_start_s=None, take_end_s=None):
+    """The active workflow: the structured block is the only speech authority.
+
+    A missing block is reported as ``STRUCTURED_SPEECH_REQUIRED`` and an
+    incomplete block as ``STRUCTURED_SPEECH_INCOMPLETE``.  Neither the speaker
+    scanner nor the timing scanner is called on this path.
+    """
+    data = _generated_block(prompt)
+
+    if data is None:
+        raise ValueError(
+            f'{REQUIRED}: Missing authoritative speech events')
+
+    result = normalize_speech_block(
+        data,
+        pictures,
+        characters,
+        start_s=take_start_s,
+        end_s=take_end_s,
+    )
+
+    if not result['complete']:
+        detail = '; '.join(result['unresolved']) if result['unresolved'] else 'no reason recorded'
+        raise ValueError(f'{INCOMPLETE}: {detail}')
+
+    return {**result, 'source': result.get('source') or 'upstream_speech_block'}
+
+
+def build_speech_block(prompt, names, pictures, characters, *, take_start_s=None, take_end_s=None,
+                       require_structured=False):
     """Build the V4 speech block from the adapted storyboard.
 
     ``names`` is ``key -> display name``; ``pictures`` is ``key -> int``.
     The adapted storyboard is the authoritative source for the current edit.
+
+    ``require_structured=True`` switches to the active workflow: the structured
+    block must exist and be complete, and the legacy prose scanner is never
+    reached.  The default stays ``False`` so archived storyboards keep importing.
     """
     existing = _generated_block(prompt)
+    if require_structured:
+        return require_structured_speech(prompt, pictures, characters,
+                                         take_start_s=take_start_s, take_end_s=take_end_s)
     if existing is not None:
         existing.setdefault('source', 'upstream_speech_block')
         return normalize_speech_block(existing, pictures, characters,

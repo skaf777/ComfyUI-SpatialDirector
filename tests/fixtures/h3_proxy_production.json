@@ -1,0 +1,183 @@
+{
+  "context_id": "159eca8d581faf1c5ccaf758c9cc5f05",
+  "prompt": "subject_definitions:\n<Subject 1> is Niza, from <Picture 1>: a woman with long, centre-parted dark hair and fair skin, in glossy white armour with polished-silver joint plating and small cyan-lit indicators at the collar and chest.\n\n<Subject 2> is Chara, from <Picture 2>: short chestnut hair with a soft fringe, blue eyes, in white armour with metallic purple inserts and violet-lit circular shoulder modules.\n\n<Subject 3> is Irma, from <Picture 3>: dark curly hair gathered in a high bun with loose tendrils at the temples, in white and turquoise armour with gold trim, her hands in black armoured gloves.\n\n<Subject 4> is Tair, from <Picture 4>: a tall, broad-shouldered man with wavy blond hair and blue eyes, in white, black and gold segmented armour with a narrow blue light at the centre of the chest.\n\n<Subject 5> is the environment, drawn from <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9>: the retro-futuristic biomedical research laboratory LAB-03 — pale grey riveted wall panels with exposed piping, louvred vents and cable runs, cool white ceiling light panels arranged around a circular hub, a polished dark floor crossed by yellow hazard lines, cyan holographic displays on wall screens, glass plant chambers and long instrument benches. <Picture 7> gives the north wall: a wall display screen, a row of low equipment lockers and a large octagonal pressure door marked LAB-03 BIOMEDICAL RESEARCH, banded in yellow and black with blue-lit frame lamps. <Picture 8> gives the west wall with its plant cylinders, monitor bank and long bench. <Picture 9> gives the east wall with its equipment table and tall glazed cabinet. <Picture 6> gives the wide octagonal south opening with the blue-lit technical corridor receding beyond it.\n\nAll four characters are in this one laboratory and none of them walks or changes station during the take. The central research workstation (<Subject 5>) stands at the middle of the room, its long axis running east–west, 3.2 m by 1.5 m and 0.95 m high. On its north long side stand Tair at the west end, 0.35 m from that end, and Chara at the east end, 0.45 m from that end, each with the base point 0.25 m back from the long edge; they face one another along the workstation, 2.4 m apart. On its south long side stand Niza at the west end, 0.39 m from that end and her base point 0.25 m back from the long edge, and Irma at the east end, 0.42 m from that end and 0.27 m back from the nearest edge; both are turned north toward the worktop, Niza facing Tair and Irma facing Chara, each pair about 2 m apart centre to centre. Chara's body is turned west and Tair's east, so Niza is diagonally opposite Chara and Tair diagonally opposite Irma. Along the top of the workstation, from west to east, stand the white articulated robotic manipulator, the transparent cylindrical containment chamber with the triangular alien artefact held inside it, the analysis terminal set slightly to the south of the centreline and the automated sample scanner, each mounted on the worktop. The north wall (<Picture 7>) carries the main laboratory door east of centre; the east wall (<Picture 9>) carries an equipment table with a stool, and further north a storage and instrument unit and a tall glazed cabinet holding rows of white bottles; the west wall (<Picture 8>) carries the plant cylinders, the monitor bank and the long bench with its working monitors and microscope; and the south partition, with its wide central opening (<Picture 6>) to the technical room, closes the far side behind Niza and Irma.\n\n<Video 1> is the structural reference: its camera positions, the two hard cuts, the framing and shot sizes, the blocking of the four figures around the workstation, their screen positions, the relative scale of figures against the room and the represented occlusions are all preserved. Its proxy figures are replaced entirely by the appearances of <Subject 1>, <Subject 2>, <Subject 3> and <Subject 4>, and its proxy geometry by the laboratory of <Subject 5>.\n\nsummary:\n[reference generation] A 10-second, 16:9, three-shot scene in a retro-futuristic biomedical laboratory. A static medium shot holds on Irma at the south side of the central workstation; a hard cut at 4.417 s reverses to a slow push-in on her from her other side, during which she asks her question from 5.000 to 8.300 s; a second hard cut at 8.625 s lands on Chara, who gives no answer and holds her look across the room as the laboratory lights dim. The four character Pictures define the cast, the five environment Pictures define the laboratory, and <Video 1> supplies the camera, cuts, framing, blocking, screen positions, relative scale and occlusions, with its proxy figures replaced by the assigned appearances.\n\nretention_analysis:\n<Subject 1> (Niza, from <Picture 1>): fully_preserved - assigned identity and appearance, held at her station throughout the take.\n<Subject 2> (Chara, from <Picture 2>): fully_preserved - assigned identity and appearance; on screen in [Shot 3].\n<Subject 3> (Irma, from <Picture 3>): fully_preserved - assigned identity and appearance; on screen in [Shot 1] and [Shot 2].\n<Subject 4> (Tair, from <Picture 4>): fully_preserved - assigned identity and appearance, held at his station throughout the take.\n<Subject 5> (environment, from <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9>): fully_preserved - laboratory architecture, fixtures, equipment and dressing across all three shots.\n<Video 1> (camera, cuts, framing, blocking, screen positions, relative scale and represented occlusions): fully_preserved - the assigned structural role is retained; proxy figures and proxy geometry are replaced by the assigned visual references.\n\ndetailed_description:\nThe whole take is set inside the laboratory of <Subject 5>: pale grey riveted panels, cool white overhead light panels, cyan glow from the wall screens and warm orange accent light from the vents of the central workstation, with yellow hazard lines running across the polished dark floor. Follow <Video 1> for the camera, framing, blocking and cuts, replacing its proxy figures and proxy geometry with the assigned visual references.\n[Shot 1] A static eye-level camera stands 1.28 m from Irma's eye line, angled 45° across her front three-quarter from her anatomical left, with a 30° vertical field of view, looking past her toward the south-east of the room. Exactly 1 character is visible throughout this shot: Irma (<Subject 3>, <Picture 3>). Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge. She occupies the centre of the frame, from about 35% to 68% across and from 39% down to the bottom edge, cropped at the bottom, her turquoise-and-white armour and gold trim catching the overhead light, her dark curly bun and loose temple tendrils clear against the grey panels. Her torso is turned north across the worktop, so her body reads toward screen-left while her face stays open to the lens in three-quarter view; her black armoured gloves are folded in front of her waist, low in the frame, and her eyes are fixed off-frame to screen-left, on Chara's station beyond the far side of the workstation. Her expression carries an unresolved unease: brows faintly drawn, lips closed, no movement in her jaw. The workstation itself falls just below the bottom edge of the frame. Behind her the room opens out: the short grey partition wall closes the centre of the background and past it a deeper wall of the room is glimpsed; two tall cylindrical plant chambers rise a little left of centre, the nearer one almost entirely hidden behind her shoulder so that only a narrow lit sliver of green shows, the farther one at about 30–39% across standing partly behind her and behind the nearer chamber; on the left the east wall (<Picture 9>) with its long equipment table and a cropped stool fills the edge of the frame. To the right of the frame the wide south opening (<Picture 6>) cuts through the partition, and the far wall of the technical room shows through the gap beyond her. The other three are present but out of view: Chara stands at the north side with her eyes on the artefact and one hand at the workstation edge, Niza stays still at her own side with her hands at her sides, watching the artefact, and Tair is still with one hand at the workstation edge, his eyes also on the artefact. Irma holds her silent, uneasy look for the whole shot, her hands never leaving their folded position.\n\n[Shot 2] At 00:04.417, hard cut to a second medium shot from the opposite side: the camera stands 1.25 m from Irma's eye line, 45° across her front three-quarter from her anatomical right, with a 26° vertical field of view at eye height, looking south-west. It does not hold still: from about 4.400 s to 8.600 s it eases roughly 0.2 m forward toward the south-west while the vertical field of view narrows from 26° to 24°, a slow push-in that tightens on her face without altering her position, and that advance changes only the projection at the right edge, where Chara's station reaches the camera's near clip at 6.750 s and lies behind the camera from 7.792 s, without Chara moving. Exactly 1 character is visible at the opening of this shot: Irma (<Subject 3>, <Picture 3>). Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge. She fills the centre of the frame, from about 28% to 68% across and from 38% down to the bottom edge, cropped at the bottom, her body still turned north so that her torso now reads toward screen-right, her black-gloved hands still folded in front of her, her gaze thrown off-frame to screen-right toward Chara's station, her uneasy expression unchanged. From 00:05.000 to 00:08.300, <Subject 3> (S1) asks, her eyes held off-frame on Chara's station and her uneasy expression intact, her lips and jaw articulating the words only within that interval: <d>[English] why are its systems compatible with human biology?</d> The line ends at 00:08.300; her lips close and her jaw settles, and she holds her folded, silent pose with her gaze still off-frame until the cut. Behind her the far side of the laboratory opens out through the south opening (<Picture 6>): the distant south wall with its low bank of embedded consoles sits small in the left background at about 1–24% across, the wall panels beyond the partition fill the centre of the background, the west wall (<Picture 8>) shows at the far right edge above her shoulder, and on the right the short partition carries the tall glass-fronted storage unit with its lit plant, its lower part cut by the right edge of the frame and by a cropped stool standing in front of it. The line of the south partition and its wide opening enters diagonally from the right and recedes away toward the left of the background. Chara, Niza and Tair stay silent and do not speak.\n\n[Shot 3] At 00:08.625, hard cut to a static eye-level camera 1.3 m from Chara's eye line, angled 45° across her front three-quarter from her anatomical left, with a 28° vertical field of view, looking north-east. Exactly 1 character is visible throughout this shot: Chara (<Subject 2>, <Picture 2>). Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge. She fills the centre of the frame, from about 34% to 70% across and from 39% down to the bottom edge, cropped at the bottom, her white-and-purple armour and the violet rings of her shoulder modules picked out by the ceiling light, her short chestnut hair clear against the grey panels. Her torso is turned west, so her body reads toward screen-left while her face is open to the lens in three-quarter view. She does not answer; her head is turned to her own left, toward screen-right, where Irma stands off-frame on the far side of the workstation, and she holds that look in silence, her jaw closed, her body otherwise unmoving. Behind her, filling the left of the frame to about 44% across, the north wall (<Picture 7>) rises with the great octagonal main laboratory door, its yellow-and-black chevron band and blue-lit frame lamps reading clearly; on the right the wall carries a work table with a monitor between roughly 59% and 83% across, with the narrow storage and instrument unit almost entirely hidden behind that table and her shoulder; and at the far right edge the tall glazed cabinet with its rows of white bottles on lit shelves stands from about 83% across, its lower part cropped away, the east wall (<Picture 9>) closing the upper right of the frame. Irma stays off-frame at her station across the workstation, unmoving, her gloved hands still folded; Niza and Tair remain behind the camera, silent and still with their eyes on the artefact. The single look between Chara and Irma holds, and as the take reaches its end the laboratory lights dim and the image fades to black.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A",
+  "prompt_sha256": "3758a88a5e84fef5694e97d68167a24da72bebffafb800c5fc228f5b14706028",
+  "source_proxy_bindings": [
+    {
+      "entity_id": "niza",
+      "label": "Niza",
+      "subject": 1,
+      "picture": 1,
+      "color": "green"
+    },
+    {
+      "entity_id": "chara",
+      "label": "Chara",
+      "subject": 2,
+      "picture": 2,
+      "color": "blue"
+    },
+    {
+      "entity_id": "irma",
+      "label": "Irma",
+      "subject": 3,
+      "picture": 3,
+      "color": "orange"
+    },
+    {
+      "entity_id": "tair",
+      "label": "Tair",
+      "subject": 4,
+      "picture": 4,
+      "color": "pink"
+    }
+  ],
+  "delivery_contract": {
+    "proxies": [],
+    "schema": "spatialdirector.h3_delivery/1",
+    "shots": [
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.27",
+            "end": "east",
+            "end_distance": "0.42",
+            "entity_id": "irma",
+            "fact_ids": [
+              "f_0130",
+              "f_0131"
+            ],
+            "label": "Irma",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 3,
+            "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+            "side": "south",
+            "subject": 3
+          }
+        ],
+        "cast_scope": "whole_shot",
+        "cast_sentence": "Exactly 1 character is visible throughout this shot: Irma (<Subject 3>, <Picture 3>).",
+        "number": 1,
+        "scope_record": "R103",
+        "shot_id": "shot_01",
+        "visibility_fact_ids": [
+          "f_0251",
+          "f_0252",
+          "f_0258",
+          "f_0337"
+        ],
+        "visible": [
+          "irma"
+        ]
+      },
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.27",
+            "end": "east",
+            "end_distance": "0.42",
+            "entity_id": "irma",
+            "fact_ids": [
+              "f_0130",
+              "f_0131"
+            ],
+            "label": "Irma",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 3,
+            "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+            "side": "south",
+            "subject": 3
+          }
+        ],
+        "cast_scope": "opening",
+        "cast_sentence": "Exactly 1 character is visible at the opening of this shot: Irma (<Subject 3>, <Picture 3>).",
+        "number": 2,
+        "scope_record": "R150",
+        "shot_id": "shot_02",
+        "visibility_fact_ids": [
+          "f_0377",
+          "f_0378",
+          "f_0384",
+          "f_0457"
+        ],
+        "visible": [
+          "irma"
+        ]
+      },
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.25",
+            "end": "east",
+            "end_distance": "0.45",
+            "entity_id": "chara",
+            "fact_ids": [
+              "f_0119",
+              "f_0120"
+            ],
+            "label": "Chara",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 2,
+            "sentence": "Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge.",
+            "side": "north",
+            "subject": 2
+          }
+        ],
+        "cast_scope": "whole_shot",
+        "cast_sentence": "Exactly 1 character is visible throughout this shot: Chara (<Subject 2>, <Picture 2>).",
+        "number": 3,
+        "scope_record": "R179",
+        "shot_id": "shot_03",
+        "visibility_fact_ids": [
+          "f_0483",
+          "f_0489",
+          "f_0490",
+          "f_0556"
+        ],
+        "visible": [
+          "chara"
+        ]
+      }
+    ],
+    "speech_complete": true,
+    "transport": {
+      "audio": null,
+      "number": 1,
+      "pictures": null,
+      "role": "camera, cuts, framing, blocking, screen positions, relative scale and represented occlusions; replace proxy appearance with the assigned visual references",
+      "source": "storyboard_declaration",
+      "state": "declared"
+    }
+  },
+  "shots": [
+    {
+      "number": 1,
+      "start_s": "0",
+      "end_s": "4.417"
+    },
+    {
+      "number": 2,
+      "start_s": "4.417",
+      "end_s": "8.625"
+    },
+    {
+      "number": 3,
+      "start_s": "8.625",
+      "end_s": "10"
+    }
+  ],
+  "speech": [
+    {
+      "event_id": "ev_01",
+      "actor_id": "irma",
+      "subject_number": 3,
+      "picture_number": 3,
+      "start_s": "5.000",
+      "end_s": "8.300",
+      "text": "why are its systems compatible with human biology?"
+    }
+  ]
+}

@@ -20,7 +20,8 @@ from spatial_director.semantic_v2.contract import ContractError, digest
 from spatial_director.semantic_v2.facts import (Fact, FactRegistry, d, AlignmentValue,
                                                 OrientationValue, PositionValue,
                                                 SupportValue, VisibilityValue,
-                                                ScreenBoundsValue, IdentityValue)
+                                                ScreenBoundsValue, IdentityValue,
+                                                ScreenOrderValue, ScreenOverlapValue)
 from spatial_director.semantic_v2.ontology import (Certainty, CoordinateFrame, Predicate,
                                                    Source, TemporalScope)
 from spatial_director.semantic_v2.planner import plan_contract_facts
@@ -561,6 +562,56 @@ def _contract(registry, spec):
 
 
 class SyntheticSceneTests(unittest.TestCase):
+    def test_unresolved_screen_relations_are_separate_from_required_facts(self):
+        characters = [Character(f'c{i}', f'Actor {i}', i + 1) for i in range(4)]
+        spec = TakeSpec(characters=characters,
+                        shots=[ShotSpec('shot_01', 0, 0, 47,
+                                        {item.key: 'visible' for item in characters})],
+                        environment_pictures=(9,), duration_s=Decimal(2))
+        registry, _ = build_take(spec)
+
+        def relation(fid, predicate, first, second, value, certainty):
+            return Fact(fact_id=fid, predicate=predicate, subject_id=first, object_id=second,
+                        value=value, coordinate_frame=CoordinateFrame.SCREEN,
+                        temporal_scope=TemporalScope.FRAME, source=Source.RENDERED,
+                        certainty=certainty, shot_id='shot_01', start_s=d(0), end_s=d(0))
+
+        facts = (
+            relation('f_0372', Predicate.SCREEN_OVERLAP, 'c0', 'c1',
+                     ScreenOverlapValue('indeterminate', 'c1', None, 'touching', 'overlap'),
+                     Certainty.UNRESOLVED),
+            relation('f_0379', Predicate.SCREEN_OVERLAP, 'c0', 'c2',
+                     ScreenOverlapValue('indeterminate', 'c2', None, 'touching', 'overlap'),
+                     Certainty.UNRESOLVED),
+            relation('f_0380', Predicate.SCREEN_OVERLAP, 'c2', 'c3',
+                     ScreenOverlapValue('partial', 'c3', d(.2), 'overlap', 'overlap'),
+                     Certainty.SAMPLED),
+            relation('f_0381', Predicate.SCREEN_ORDER, 'c0', 'c3',
+                     ScreenOrderValue('left_of', 'c3', 'horizontal'), Certainty.UNRESOLVED),
+            relation('f_0382', Predicate.SCREEN_ORDER, 'c1', 'c2',
+                     ScreenOrderValue('left_of', 'c2', 'horizontal'), Certainty.SAMPLED),
+        )
+        registry = replace(registry, facts=registry.facts + facts)
+        contract = _contract(registry, spec)
+        card = _card(registry, spec)
+        self.assertEqual(validate_prompt_contract(contract, registry, card), ())
+        for fact, expected in ((facts[0], VerificationMode.CONTEXT_ONLY),
+                               (facts[1], VerificationMode.CONTEXT_ONLY),
+                               (facts[2], VerificationMode.SEMANTIC),
+                               (facts[3], VerificationMode.CONTEXT_ONLY),
+                               (facts[4], VerificationMode.SEMANTIC)):
+            claims = [item for item in contract.obligations if fact.fact_id in item.fact_ids]
+            self.assertEqual(len(claims), 1, fact.fact_id)
+            self.assertEqual(claims[0].verification_mode, expected.value)
+        unresolved = next(item for item in contract.obligations if 'f_0372' in item.fact_ids)
+        broken = replace(contract, obligations=tuple(
+            replace(item, verification_mode=VerificationMode.SEMANTIC.value)
+            if item == unresolved else item for item in contract.obligations),
+            contract_sha256='')
+        failures = validate_prompt_contract(broken, registry, card)
+        self.assertTrue(any('unresolved fact f_0372 is a mandatory claim' in item
+                            for item in failures))
+
     def test_scene_without_furniture(self):
         spec = base_character_spec(objects=[], characters=[
             Character('niza', 'Niza', 1, 'Niza in a grey jacket.', 'blue', None),

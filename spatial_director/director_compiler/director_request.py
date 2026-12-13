@@ -238,6 +238,7 @@ def build_semantic_request(contract, rcs_text: str, packet_id_text: str) -> str:
     view = request_view(rcs_text, spec['transport']) if spec else rcs_text
     contract_text = _contract_text(contract)
     stats = dict(contract.stats)
+    speech = _speech_assembly(spec, contract)
     payload = {
         'schema': 'spatialdirector.semantic_contract_request/1',
         'context_id': contract.context_id,
@@ -265,12 +266,32 @@ def build_semantic_request(contract, rcs_text: str, packet_id_text: str) -> str:
             'full_contract_schema': CONTRACT_SCHEMA,
             'full_contract_sha256': contract.contract_sha256,
             'registry_sha256': contract.registry_sha256,
+            **({'speech_assembly': speech} if speech else {}),
             'counts': [list(item) for item in contract.stats],
             'limitations': list(contract.limitations),
             'conflicts': [list(item) for item in contract.conflicts],
         },
     }
     return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def _speech_assembly(spec, contract):
+    """The derived deterministic speech plan, or ``None`` for a legacy contract.
+
+    The plan is built from the protected typed events and the resolved identity
+    registry.  A value returned by the language model is never read back.
+    """
+    if not spec:
+        return None
+    from .final_validation import context_from_contract
+    from .speech_assembly import build_speech_plan, speech_command_payload
+    from .speech_ir import is_typed_speech_spec
+    if not is_typed_speech_spec(spec):
+        return None
+    context = context_from_contract(contract)
+    if not context.deterministic_speech:
+        return None
+    return speech_command_payload(build_speech_plan(context))
 
 
 def _contract_text(contract) -> str:

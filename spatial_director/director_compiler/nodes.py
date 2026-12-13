@@ -21,9 +21,9 @@ from . import (DIAGNOSTICS_SCHEMA, HEADINGS, PLACEHOLDER_DIAGNOSTICS_SCHEMA, Dir
                dump_semantic_packet, expand_placeholders, finalize_h3_prompt, load_packet,
                load_protected_packet, load_semantic_packet, looks_like_final_prompt,
                looks_like_protected_packet, looks_like_semantic_packet, packet_trace,
-               parse_placeholder_draft, placeholder_packet_id, protected_fragments,
-               semantic_diagnostics, validate_expanded_prompt, validate_performance,
-               validate_placeholder_usage, verify_protected)
+               parse_placeholder_draft, placeholder_packet_id, prompt_context,
+               protected_fragments, semantic_diagnostics, validate_expanded_prompt,
+               validate_performance, validate_placeholder_usage, verify_protected)
 from .contracts import canonical_json
 
 CATEGORY = "SpatialDirector"
@@ -326,6 +326,24 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
             prompt = (director_response or '').strip()
             stage = 'COMPILER' if validation_stage == 'COMPILER' else 'CORRECTOR'
             before_sha = hashlib.sha256(prompt.encode('utf-8')).hexdigest()
+            # Deterministic speech assembly: the protected typed events are the only
+            # source of dialogue.  This runs identically for COMPILER and CORRECTOR and
+            # is idempotent, so a second pass over an already compiled prompt is a no-op.
+            from .speech_assembly import SpeechAssemblyError, build_speech_plan, expand_speech_slots
+            context = prompt_context(contract)
+            if context.deterministic_speech:
+                try:
+                    plan = build_speech_plan(context)
+                    prompt, assembly = expand_speech_slots(prompt, context, plan)
+                except SpeechAssemblyError as exc:
+                    raise DirectorError(f'deterministic speech assembly failed: {exc}') from exc
+            else:
+                plan = None
+                assembly = {'mode': 'LEGACY_PROSE', 'source': 'CONTRACT_PROSE',
+                            'heuristic_fallback_used': True,
+                            'expected_events': len(context.speech),
+                            'compiled_events': 0,
+                            'note': 'the contract carries no protected typed speech IR'}
             capture = _final_gate_capture(prompt, contract, stage)
             try:
                 prompt, gate = finalize_h3_prompt(
@@ -347,6 +365,8 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
                          if k not in ('spatial_semantics','actual_media_routing','generated_video','cast_lock','staging_lock')) else 'PASS',
             'repair_count': len(gate.repairs),
             'stage': stage,
+            'speech_assembly': assembly,
+            'speech_slots': ([item.slot for item in plan.events] if plan is not None else []),
             'before_sha256': before_sha,
             'after_sha256': hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
             'delivery_contract': json.loads(contract.delivery_spec_json) if contract.delivery_spec_json else None,

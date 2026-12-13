@@ -38,6 +38,12 @@ from .placeholders import (PLACEHOLDER_DIAGNOSTICS_SCHEMA, PLACEHOLDER_DRAFT_SCH
 from .rcs_adapter import (RcsContextRecord, ResolvedSceneCard, RcsError,
                           context_header, declared_counts, parse_context_records, parse_rcs)
 from .spatial_writer import ProtectedScene, build_protected_scene
+from .speech_assembly import (SpeechAssemblyError, SpeechPlan, build_speech_plan, expand_speech_slots,
+                              format_h3_time, render_speech_continuation, render_speech_event,
+                              skill_section, speech_command_payload, speech_slot,
+                              verify_compiled_speech)
+from .speech_ir import (SPEECH_IR_VERSION, SpeechIRError, deserialize_typed_speech,
+                        is_typed_speech_spec, speech_ir_document, speech_ir_events)
 from ..semantic_v2.prompt_contract import (ContractError as SemanticContractError,
                                           build_prompt_contract, dump_semantic_packet,
                                           looks_like_semantic_packet, load_semantic_packet,
@@ -65,6 +71,11 @@ __all__ = [
     'parse_placeholder_draft', 'parse_rcs', 'placeholder_packet_id', 'protected_fragments',
     'semantic_diagnostics', 'validate_expanded_prompt', 'validate_performance',
     'validate_placeholder_usage', 'verify_protected',
+    'SPEECH_IR_VERSION', 'SpeechAssemblyError', 'SpeechIRError', 'SpeechPlan',
+    'build_speech_plan', 'deserialize_typed_speech', 'expand_speech_slots', 'format_h3_time',
+    'is_typed_speech_spec', 'render_speech_continuation', 'render_speech_event',
+    'skill_section', 'speech_command_payload', 'speech_ir_document', 'speech_ir_events',
+    'speech_slot', 'verify_compiled_speech',
 ]
 
 

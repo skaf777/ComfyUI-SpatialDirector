@@ -19,7 +19,7 @@ from ..spatial_facts import (_axis_name, _axis_pair, _character_parent, _orienta
                              _orientation_shape, _relationships, _staging_facts, _world_axes,
                              pose_key)
 from ..spatial_relationships import axis_relation, footprint_axes, local_station, screen_relationship
-from ..speech_events import build_speech_block
+from ..speech_events import CONTRACT_OPEN, build_speech_block
 from ..unified_spatial_facts import (anatomical_offset, architecture_relations,
                                      directional_box_distance, footprint_distance,
                                      footprint_position, projected_axis, screen_region_axes,
@@ -556,7 +556,7 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
             state = with_state
         state = state or {}
         peripheral_shot = peripheral_by_shot.get(shot.shot_id) or {}
-        peripheral_initial = ((peripheral_shot.get('initial') or {}).get('entities') or {})
+        peripheral_initial = peripheral_shot.get('initial') or {}
 
         # Camera relation.
         anchor = None
@@ -676,7 +676,7 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
             entity = by_key.get(key)
             if entity is None:
                 continue
-            peripheral_entry = peripheral_initial.get(key) or {}
+            peripheral_entry = (peripheral_initial.get('characters' if entity.is_character else 'entities') or {}).get(key) or {}
             raw = dict(item)
             if 'camera_visible' not in raw:
                 raw['camera_visible'] = bool(raw.get('raster_visible'))
@@ -971,12 +971,16 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                                                start_s=first_time, end_s=first_time)
 
     # Structured speech: the authored performance source, never spatial geometry.
+    # The upstream contract declaration means the structured block is required; a
+    # storyboard that declares it and then omits it fails closed instead of being
+    # imported by the legacy prose scanner.
     speech_block = build_speech_block(prompt, names,
                                       {entity.key: _picture(entity.picture)
                                        for entity in ordered if entity.is_character},
                                       {entity.key for entity in ordered if entity.is_character},
                                       take_start_s=Decimal('0'),
-                                      take_end_s=d(analysis.get('duration_s')))
+                                      take_end_s=d(analysis.get('duration_s')),
+                                      require_structured=CONTRACT_OPEN in (prompt or ''))
     speech = tuple(SpeechRecord(
         event['event_id'], event['actor_id'], int(event['picture']), event['language'],
         event['text'], Decimal(str(event['start_s'])), Decimal(str(event['end_s'])),

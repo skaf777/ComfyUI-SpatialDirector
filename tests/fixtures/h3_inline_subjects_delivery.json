@@ -1,0 +1,132 @@
+{
+  "proxies": [
+    {
+      "color": "blue",
+      "entity_id": "chara",
+      "label": "Chara",
+      "picture": 2,
+      "subject": 2
+    },
+    {
+      "color": "orange",
+      "entity_id": "irma",
+      "label": "Irma",
+      "picture": 3,
+      "subject": 3
+    },
+    {
+      "color": "green",
+      "entity_id": "niza",
+      "label": "Niza",
+      "picture": 1,
+      "subject": 1
+    },
+    {
+      "color": "pink",
+      "entity_id": "tair",
+      "label": "Tair",
+      "picture": 4,
+      "subject": 4
+    }
+  ],
+  "schema": "spatialdirector.h3_delivery/1",
+  "shots": [
+    {
+      "anchors": [
+        {
+          "edge_distance": "0.27",
+          "end": "east",
+          "end_distance": "0.42",
+          "entity_id": "irma",
+          "fact_ids": [
+            "f_0130",
+            "f_0131"
+          ],
+          "label": "Irma",
+          "parent_id": "obj_560224de0dfc",
+          "parent_label": "Central research workstation",
+          "picture": 3,
+          "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+          "side": "south",
+          "subject": 3
+        }
+      ],
+      "cast_scope": "whole_shot",
+      "cast_sentence": "Exactly 1 character is visible throughout this shot: Irma (<Subject 3>, <Picture 3>).",
+      "number": 1,
+      "scope_record": "R102",
+      "shot_id": "shot_01",
+      "visibility_fact_ids": [
+        "f_0252",
+        "f_0253",
+        "f_0259",
+        "f_0339"
+      ],
+      "visible": [
+        "irma"
+      ]
+    },
+    {
+      "anchors": [
+        {
+          "edge_distance": "0.27",
+          "end": "east",
+          "end_distance": "0.42",
+          "entity_id": "irma",
+          "fact_ids": [
+            "f_0130",
+            "f_0131"
+          ],
+          "label": "Irma",
+          "parent_id": "obj_560224de0dfc",
+          "parent_label": "Central research workstation",
+          "picture": 3,
+          "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+          "side": "south",
+          "subject": 3
+        }
+      ],
+      "cast_scope": "opening",
+      "cast_sentence": "Exactly 1 character is visible at the opening of this shot: Irma (<Subject 3>, <Picture 3>).",
+      "number": 2,
+      "scope_record": "R139",
+      "shot_id": "shot_02",
+      "visibility_fact_ids": [
+        "f_0367",
+        "f_0368",
+        "f_0374",
+        "f_0449"
+      ],
+      "visible": [
+        "irma"
+      ]
+    },
+    {
+      "anchors": [],
+      "cast_scope": "unverified",
+      "cast_sentence": null,
+      "number": 3,
+      "peripheral": [
+        "irma"
+      ],
+      "scope_record": "R178",
+      "shot_id": "shot_03",
+      "visibility_fact_ids": [
+        "f_0481",
+        "f_0487",
+        "f_0488",
+        "f_0544"
+      ],
+      "visible": []
+    }
+  ],
+  "speech_complete": true,
+  "transport": {
+    "audio": null,
+    "number": 1,
+    "pictures": null,
+    "role": "camera, cuts, framing, blocking, screen positions, relative scale and represented occlusions; replace proxy appearance with the assigned visual references",
+    "source": "storyboard_declaration",
+    "state": "declared"
+  }
+}

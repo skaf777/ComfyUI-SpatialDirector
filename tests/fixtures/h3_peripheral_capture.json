@@ -1,0 +1,217 @@
+{
+  "context_id": "714c0d75bd5164c9f127432ae483a6b0",
+  "source_request_sha256": "b86856c4680befe2ed9a3b31f71d0b1dbdbe50299e820030301da66155e0a200",
+  "first_shot_rcs": " 0.000–5.000 s | frames 0–119\nCAMERA: R074 LOCK | shot_01 | pos=2.255,1.651,-0.005 | look=1.23,1.6,1.02 | fov_y=26 | mode=subject_relative | motion=moving(kf=2) | dir=south | anchor=O6 | anchor_side=north | anchor_end=east | anchor_gap=1.07 | anchor_centre=1.31 | axis_rel=diagonal,45deg | subject=P4 | subject_side=anatomical right | subject_view=front_three-quarter | eye_distance=1.45 | eye_offset=0.05(above) | F=f_0225\nR075 LOCK | CAMERA_KEYFRAMES | shot_01 | 0.000:pos=2.255,1.651,-0.005,look=1.23,1.6,1.02,fov=26;5.000:pos=2.149,1.645,0.101,look=1.23,1.6,1.02,fov=26 | resolved control times; interpolation is the rendered edit | F=f_0349\nCAST (opening frame; 1 confirmed visible character):\nIrma | <Subject 3> | Picture 3 | P4 | vis=raster | bbox=X31%–66%,Y40%–100% | h=60% | area=13.2% | cdepth=1.48 | sdepth=1.25–1.66 | band=foreground | view=front_three_quarter | side=anatomical_right | angle=45deg | body_world=north | body_screen=screen_right | camera_distance=1.45 | camera_rise=0.05 | crop=bottom | F=f_0264,f_0265,f_0266,f_0267,f_0269,f_0268 | R076 LOCK\nChara | <Subject 2> | Picture 2 | P1 | vis=outside_view | F=f_0263 | R077 LOCK\nNiza | <Subject 1> | Picture 1 | P2 | vis=outside_view | F=f_0270 | R078 LOCK\nTair | <Subject 4> | Picture 4 | P3 | vis=outside_view | F=f_0346 | R079 LOCK\nCOMPOSITION:\nR080 LOCK | O6 | vis=proxy | bbox=X96%–100%,Y98%–100% | cdepth=1.21 | area=0.1% | zone=unconfirmed | F=f_0279,f_0278,f_0281,f_0280\nR081 LOCK | OA | vis=raster | bbox=X87%–100%,Y32%–100% | sdepth=5.54–6.01 | area=4% | crop=right,bottom | occluded_by=OL | visible_fraction=44% | span=midground+background | F=f_0283,f_0282,f_0285,f_0284,f_0287,f_0286\nR082 LOCK | OF | vis=raster | bbox=X2%–24%,Y56%–82% | sdepth=9.03–10.38 | area=5.2% | zone=background | F=f_0338,f_0337,f_0340,f_0339\nR083 LOCK | OL | vis=raster | bbox=X86%–95%,Y40%–100% | sdepth=5.33–5.63 | area=5.2% | crop=bottom | zone=midground | F=f_0274,f_0273,f_0276,f_0275,f_0277\nR084 LOCK | W3 | kind=wall | vis=raster | bbox=X91%–100%,Y6%–33% | sdepth=6.28–6.62 | area=2.2% | crop=right | occluded_by=W6,OA,OL | visible_fraction=13% | zone=background | F=f_0289,f_0288,f_0291,f_0290,f_0293,f_0292\nR085 LOCK | W4 | kind=wall | vis=raster | bbox=X55%–72%,Y12%–89% | sdepth=7.53–8.59 | area=9.7% | occluded_by=W6,P4 | visible_fraction=48% | zone=background | F=f_0319,f_0318,f_0321,f_0320,f_0322\nR086 LOCK | W6 | kind=wall | vis=raster | bbox=X71%–92%,Y1%–100% | sdepth=5.45–6.59 | area=15.8% | crop=bottom | occluded_by=OA,OL | visible_fraction=84% | span=midground+background | F=f_0302,f_0301,f_0304,f_0303,f_0306,f_0305\nR087 LOCK | W8 | kind=wall | vis=raster | bbox=X27%–55%,Y16%–82% | sdepth=8.51–11 | area=11.2% | occluded_by=W4,W9,P4 | visible_fraction=61% | zone=background | F=f_0312,f_0311,f_0314,f_0313,f_0315\nR088 LOCK | W9 | kind=wall | vis=raster | bbox=X0%–27%,Y18%–81% | sdepth=9.2–11.01 | area=11% | crop=left | occluded_by=W8,OF | visible_fraction=68% | zone=background | F=f_0327,f_0326,f_0329,f_0328,f_0331,f_0330\nR089 LOCK | PROJECTED_BOUNDS | fully_inside W8,W4,OF | clipped P4:X22.5%–76.2%,Y33%–343.4%(bottom);OL(bottom);O6(right,bottom);OA(right,bottom);W3(right,top,bottom);W6(bottom);O1(right,bottom);W9(left,top,bottom);L1(left,top,bottom) | fully_outside P1,P2,OE,W5,OD,W2,OI,OP,OJ,O4,O2,O5,WA,OQ,OK,OM,ON,O9,O3,W1,OO,OG,OH,W7,P3 | unmasked projection, not confirmed visible pixels | F=f_0226,f_0227,f_0228,f_0229,f_0230,f_0231,f_0232,f_0233,f_0234,f_0235,f_0236,f_0237,f_0238,f_0239,f_0240,f_0241,f_0242,f_0243,f_0244,f_0245,f_0246,f_0247,f_0248,f_0249,f_0250,f_0251,f_0252,f_0253,f_0254,f_0255,f_0256,f_0257,f_0258,f_0259,f_0260,f_0261,f_0262\nR090 LOCK | PROJECTED_AXIS | O6 | state=outside | orientation=diagonal | screen=screen_right | depth=recedes | sampled projection, not a confirmed edge | F=f_0348\nR091 LOCK | SCREEN_RELATIONS | order P4<O6 | overlap none | axis-aligned intervals | F=f_0347\nR092 LOCK | BACKGROUND | P4 | around=W8(8.52–11);W4(7.54–8.59);W6(5.47–5.76) | ray hit is bounding geometry\nR093 LOCK | REFERENCE_PLANE | L1 | plane=approximate | bbox=X0%–71%,Y0%–100% | beyond_plane=W4(2.05–3.74);W8(3.72–7.09);W9(5.93–7.11);OF(5.66–6.7) | F=f_0341\nR094 LOCK | PERIPHERAL | O2 | position=beyond_screen_right | cdepth=1.61 | F=f_0307\nR095 LOCK | PERIPHERAL | O3 | position=beyond_screen_right | cdepth=1.61 | F=f_0334\nR096 LOCK | PERIPHERAL | O4 | position=beyond_screen_right | cdepth=2.29 | F=f_0300\nR097 LOCK | PERIPHERAL | O5 | position=beyond_screen_right | cdepth=0.81 | F=f_0310\nR098 LOCK | PERIPHERAL | O9 | position=beyond_screen_right | cdepth=4.26 | F=f_0333\nR099 LOCK | PERIPHERAL | OG | position=beyond_screen_left | cdepth=1.43 | F=f_0343\nR100 LOCK | PERIPHERAL | ON | position=beyond_screen_right | cdepth=4.97 | F=f_0332\nR101 LOCK | PERIPHERAL | OO | position=beyond_screen_right | cdepth=3.4 | F=f_0336\nR102 LOCK | PERIPHERAL | OP | position=beyond_screen_left | cdepth=6.23 | F=f_0298\nR103 LOCK | PERIPHERAL | OQ | position=beyond_screen_left | cdepth=7.95 | F=f_0323\nR104 LOCK | PERIPHERAL | W5 | position=beyond_screen_left | cdepth=1.72 | F=f_0272\nR105 LOCK | PERIPHERAL | W7 | position=beyond_screen_left | cdepth=1.64 | F=f_0345\nR106 LOCK | PERIPHERAL | WA | position=beyond_screen_left | cdepth=4.05 | F=f_0316\nR107 LOCK | UNRESOLVED | O1 | reason=not_resolved | F=f_0308\nR108 LOCK | OFFSCREEN | BEHIND_CAMERA=O7,O8,OB,OC | OUTSIDE_VIEW=OD,OJ,OM,W2 | OCCLUDED=none | NOT_PRESENT=none | FAR_OUTSIDE_VIEW=OE,OH,OI,OK,W1 | these stay in WORLD LAYOUT | F=f_0272,f_0298,f_0300,f_0307,f_0310,f_0316,f_0323,f_0332,f_0333,f_0334,f_0336,f_0343,f_0345,f_0294,f_0309,f_0317,f_0342,f_0295,f_0296,f_0299,f_0325,f_0308,f_0341,f_0271,f_0297,f_0324,f_0335,f_0344\nR109 LOCK | VISIBILITY_SCOPE | frames=120 | confirmed=P4 in every sampled frame | F=f_0263,f_0264,f_0270,f_0346\nSCREEN MAP | shot_01\nFRAME=0\nTIME=0.000\nGRID=32x18\nRIGHT=+X\nDOWN=+Y\nEMPTY=.\nSHARED_CELL=+\nASPECT=16:9\nSCREEN CELLS place projected bounds centres; they are not silhouettes and do not prove physical overlap.\nDOTS=n means n consecutive . cells; every other token is one cell.\n00 .32\n01 .32\n02 .32\n03 .30 W3 .\n04 .32\n05 .32\n06 .32\n07 .32\n08 .4 W9 .8 W8 .18\n09 .11 L1 .8 W4 .5 W6 .5\n10 .32\n11 .29 OA .2\n12 .4 OF .10 P4 .13 OL .2\n13 .32\n14 .32\n15 .32\n16 .32\n17 .31 O6\nVISIBLE_RASTER: OA, OF, OL, P4, W3, W4, W6, W8, W9\nVISIBLE_PROXY: O6\nREFERENCE_PLANES: L1\nPERIPHERAL: O2, O3, O4, O5, O9, OG, ON, OO, OP, OQ, P2, P3, W5, W7, WA\nBEHIND_CAMERA: O7, O8, OB, OC\nOUTSIDE_VIEW: OD, OE, OH, OI, OJ, OK, OM, P1, W1, W2\nUNRESOLVED: O1\nPERFORMANCE: AUTHOR 0.000–5.000 s: Four figures hold their places around the workstation, the containment chamber and its softly glowing artefact between them, green elements lit by cyan AUTHOR 0.000–5.000 s: <Picture 2> (Chara) rests one hand on the table edge, eyes on the artefact AUTHOR 0.000–5.000 s: <Picture 4> (Tair) is silent AUTHOR 0.000–5.000 s: <Picture 1> (Niza) stands with hands at her sides, silent AUTHOR 0.000–5.000 s: <Picture 3> (Irma) keeps her black-gloved hands folded in front of her, her eyes already on <Picture 2> (Chara) with a quiet, unresolved unease AUTHOR 0.000–5.000 s: <Picture 3> (Irma) draws a slow breath, holds her gaze on <Picture 2> (Chara), and her expression tightens into the question she is about to ask\nR110 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=none\nR111 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P1\nR112 | AUTHOR_CONFLICT | 0.000–5.000 | author_requires=P1 | resolved_confirmed=P4 | resolved geometry wins; the author sentence is retained verbatim\nR113 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P3\nR114 | AUTHOR_CONFLICT | 0.000–5.000 | author_requires=P3 | resolved_confirmed=P4 | resolved geometry wins; the author sentence is retained verbatim\nR115 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P2\nR116 | AUTHOR_CONFLICT | 0.000–5.000 | author_requires=P2 | resolved_confirmed=P4 | resolved geometry wins; the author sentence is retained verbatim\nR117 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P1,P4\nR118 | AUTHOR_CONFLICT | 0.000–5.000 | author_requires=P1 | resolved_confirmed=P4 | resolved geometry wins; the author sentence is retained verbatim\nR119 | PERFORMANCE_EVENT | shot_01 | 0.000–5.000 | author_text | UNRESOLVED AUTHOR INTENT, not a resolved spatial instruction | text_in=PERFORMANCE | mentions=P1,P4\nR120 | AUTHOR_CONFLICT | 0.000–5.000 | author_requires=P1 | resolved_confirmed=P4 | resolved geometry wins; the author sentence is retained verbatim\nCHANGES: camera_move=1 resolved change records below; every record is one resolved change.\nR121 LOCK | CHANGE | camera_move | 0.000 | 5.000 | camera | plan_distance=0.15 | toward=south-west | resolved interval | F=f_0349\n",
+  "first_shot_contract": [
+    "O063 | - | shot_01: moving camera at (2.25, 1.65, -0.01) m toward (1.23, 1.6, 1.02) m, direction south-west, vertical FOV 26°; anchored north/eastern of \"Analysis terminal\" at 1.07 m; camera-to-axis 45° (a viewing angle); frames \"Irma\" from the anatomical right side at 45°.",
+    "O064 | temporal_scope=frame | shot_01 eye distance to \"Irma\": 1.45 m (0.05 m above the eye line) (camera to the subject eye line, not optical-axis depth).",
+    "O067 | - | shot_01: \"Irma\" = <Subject 3> / <Picture 3>, first appearance; source identity irma; visibility V.",
+    "O090 | - | shot_01 authored performance 0.000–5.000 s naming \"Chara\", \"Tair\", \"Niza\" and \"Irma\". Perform the authored actions, gestures and expressions as written; they are not reconstructed from geometry. An authored instruction conflicts with the resolved frame: keep the authored sentence, keep the resolved composition, state the conflict.",
+    "O068 | - | shot_01 \"Irma\": x 31%–66%, y 40%–100% (centre/bottom); 13% of frame; crop bottom.",
+    "O069 | - | shot_01 \"Irma\": optical-axis depth foreground, centre 1.48 m (surface 1.25 m–1.66 m); seen front three-quarter from the anatomical right side at 45°; body screen-right / north; camera distance 1.45 m (not optical depth).",
+    "O077 | - | shot_01 screen order: \"Irma\" left of \"Analysis terminal\" (horizontal intervals, not depth).",
+    "O078 | coordinate_frame=screen;temporal_scope=frame | shot_01 architectural background: \"Irma\" | around=\"Стена (8)\"(8.52–11);\"Стена (4)\"(7.54–8.59);\"Стена (6)\"(5.47–5.76) | ray hit is bounding geometry.",
+    "O079 | - | shot_01 \"Irma\" is visible raster; on screen.",
+    "O084 | - | shot_01 \"Niza\" is outside the frame; present, not in view.",
+    "O085 | - | shot_01 \"Tair\" is outside the frame; present, not in view."
+  ],
+  "delivery_contract": {
+    "proxies": [
+      {
+        "color": "blue",
+        "entity_id": "chara",
+        "label": "Chara",
+        "picture": 2,
+        "subject": 2
+      },
+      {
+        "color": "orange",
+        "entity_id": "irma",
+        "label": "Irma",
+        "picture": 3,
+        "subject": 3
+      },
+      {
+        "color": "green",
+        "entity_id": "niza",
+        "label": "Niza",
+        "picture": 1,
+        "subject": 1
+      },
+      {
+        "color": "pink",
+        "entity_id": "tair",
+        "label": "Tair",
+        "picture": 4,
+        "subject": 4
+      }
+    ],
+    "schema": "spatialdirector.h3_delivery/1",
+    "shots": [
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.27",
+            "end": "east",
+            "end_distance": "0.42",
+            "entity_id": "irma",
+            "fact_ids": [
+              "f_0130",
+              "f_0131"
+            ],
+            "label": "Irma",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 3,
+            "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+            "side": "south",
+            "subject": 3
+          }
+        ],
+        "cast_scope": "whole_shot",
+        "cast_sentence": "Exactly 1 character is visible throughout this shot: Irma (<Subject 3>, <Picture 3>).",
+        "number": 1,
+        "scope_record": "R109",
+        "shot_id": "shot_01",
+        "visibility_fact_ids": [
+          "f_0263",
+          "f_0264",
+          "f_0270",
+          "f_0346"
+        ],
+        "visible": [
+          "irma"
+        ]
+      },
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.25",
+            "end": "east",
+            "end_distance": "0.45",
+            "entity_id": "chara",
+            "fact_ids": [
+              "f_0119",
+              "f_0120"
+            ],
+            "label": "Chara",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 2,
+            "sentence": "Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge.",
+            "side": "north",
+            "subject": 2
+          },
+          {
+            "edge_distance": "0.27",
+            "end": "east",
+            "end_distance": "0.42",
+            "entity_id": "irma",
+            "fact_ids": [
+              "f_0130",
+              "f_0131"
+            ],
+            "label": "Irma",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 3,
+            "sentence": "Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge.",
+            "side": "south",
+            "subject": 3
+          }
+        ],
+        "cast_scope": "whole_shot",
+        "cast_sentence": "Exactly 2 characters are visible throughout this shot: Chara (<Subject 2>, <Picture 2>), Irma (<Subject 3>, <Picture 3>).",
+        "number": 2,
+        "scope_record": "R163",
+        "shot_id": "shot_02",
+        "visibility_fact_ids": [
+          "f_0385",
+          "f_0391",
+          "f_0397",
+          "f_0462"
+        ],
+        "visible": [
+          "chara",
+          "irma"
+        ]
+      },
+      {
+        "anchors": [
+          {
+            "edge_distance": "0.25",
+            "end": "east",
+            "end_distance": "0.45",
+            "entity_id": "chara",
+            "fact_ids": [
+              "f_0119",
+              "f_0120"
+            ],
+            "label": "Chara",
+            "parent_id": "obj_560224de0dfc",
+            "parent_label": "Central research workstation",
+            "picture": 2,
+            "sentence": "Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge.",
+            "side": "north",
+            "subject": 2
+          }
+        ],
+        "cast_scope": "whole_shot",
+        "cast_sentence": "Exactly 1 character is visible throughout this shot: Chara (<Subject 2>, <Picture 2>).",
+        "number": 3,
+        "scope_record": "R189",
+        "shot_id": "shot_03",
+        "visibility_fact_ids": [
+          "f_0489",
+          "f_0495",
+          "f_0496",
+          "f_0562"
+        ],
+        "visible": [
+          "chara"
+        ]
+      }
+    ],
+    "speech_complete": true,
+    "transport": {
+      "audio": null,
+      "number": 1,
+      "pictures": null,
+      "role": "camera, cuts, framing, blocking, screen positions, relative scale and represented occlusions; replace proxy appearance with the assigned visual references",
+      "source": "storyboard_declaration",
+      "state": "declared"
+    }
+  },
+  "final_prompt": "subject_definitions:\n<Subject 1> Niza, <Picture 1>: long dark hair, white and polished-silver armour with cyan indicators. Green mannequin in <Video 1>.\n<Subject 2> Chara, <Picture 2>: short chestnut hair, white armour with metallic purple inserts and violet-lit shoulder modules. Blue mannequin in <Video 1>.\n<Subject 3> Irma, <Picture 3>: dark curly hair in a high bun, white and turquoise armour with gold trim and black armoured gloves. Orange mannequin in <Video 1>.\n<Subject 4> Tair, <Picture 4>: tall and broad, white, black and gold segmented armour with a blue chest light. Pink mannequin in <Video 1>.\n\n<Subject 5> Environment, <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8>, <Picture 9>: a white, grey and blue-lit biomedical laboratory with glossy reflective floors, overhead light panels, exposed pipework, glass plant chambers, instrument bays and console banks. <Picture 5> supplies the overall finish and lighting; <Picture 6> supplies the south open passage into the technical room; <Picture 7> supplies the north wall with the LAB-03 Biomedical Research door and wall display; <Picture 8> supplies the west wall with the central plant chamber and long work table; <Picture 9> supplies the east wall’s paneling and equipment bay. The environment is not a character and has no proxy body.\n\nThe four characters and the environment occupy one continuous laboratory. The Central research workstation is a 3.2 m by 1.5 m bench, 0.95 m high, with its long axis east-west. On its top, the white articulated robotic manipulator is near the west end, the transparent cylindrical containment chamber with the triangular alien artefact is at the centre, and the automated sample scanner and analysis terminal are near the east end, with the terminal offset toward the south long side. The north wall carries the main laboratory door and wall display; the east wall carries the bottle refrigerator, storage and instrument units and a work table; the west wall carries the long work table with plant chambers, monitors and microscope; the south side opens through the wide technical passage to the console bank. Chara stands on the north long side near the east end, body west, facing Tair; Tair stands on the same north side near the west end, body east, facing Chara. Niza stands on the south long side near the west end, body north, facing Tair; Irma stands on the south long side near the east end, body north, facing Chara. Chara and Irma are 2.02 m apart centre to centre; Niza and Tair are 2 m apart. No one walks or changes station during the take.\n\n<Video 1> is the structural reference for the successive camera compositions, hard cuts, blocking, screen positions, relative scale and represented occlusions. Reproduce its three compositions and replace each visible coloured proxy with its assigned real subject at the same projected position, scale and orientation, respecting the represented occlusions. Blue stands for Chara, orange for Irma, green for Niza and pink for Tair; these colours identify the structural proxies only and are not part of the finished characters’ clothing or skin. Replace simplified surfaces with the assigned Pictures while retaining the resolved physical layout and placement of the architecture and equipment. The appearance Pictures supply appearance rather than alternate camera viewpoints.\n\nsummary:\n[reference generation] A 10.000-second, 16:9, 24 fps three-shot laboratory scene: Irma holds a moving foreground view, then an over-the-shoulder composition frames her question to Chara, followed by a static view of Chara’s silent reaction. Irma’s single line runs from 5.000 to 8.300 s. The Pictures define the four characters and the laboratory environment; <Video 1> supplies the camera, cuts, blocking, screen positions, relative scale and represented occlusions.\n\nretention_analysis:\n<Subject 1> (no confirmed on-screen appearance): fully_preserved - assigned identity and appearance retained for the off-screen participant.\n<Subject 2> (appears in [Shot 2], [Shot 3]): fully_preserved - assigned identity and appearance.\n<Subject 3> (appears in [Shot 1], [Shot 2]): fully_preserved - assigned identity and appearance.\n<Subject 4> (no confirmed on-screen appearance): fully_preserved - assigned identity and appearance retained for the off-screen participant.\n<Subject 5> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - assigned environment appearance and architecture.\n<Video 1> (camera, cuts, framing, blocking, screen positions, relative scale and represented occlusions): fully_preserved - the assigned structural role is retained; proxy appearance is replaced by the assigned Pictures.\n\ndetailed_description:\nThe scene is a cool-toned biomedical laboratory: glossy white and grey paneling, cyan and blue instrument light, white overhead fixtures, dark reflective floor and practical glass-and-metal equipment. The image is clean and controlled, with soft industrial light on faces and armour.\n\n[Shot 1] A moving medium close-up places Irma (<Subject 3>, <Picture 3>, orange proxy) in the foreground centre, cropped at the bottom, her white and turquoise armour with gold trim and black armoured gloves clearly readable. Exactly 1 character is visible throughout this shot: Irma (<Subject 3>, <Picture 3>). Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge. She is seen in front three-quarter view from her anatomical right at about 45 degrees, her torso angled screen-right while her body faces north toward Chara’s off-screen station. The camera sits north-east of the analysis terminal, 1.07 m from it and about 45 degrees to the workstation axis, looking south-west with a 26-degree vertical field of view at just above her eye line; over the shot it drifts 0.15 m toward the south-west without changing the framing logic. Behind her, the background is asymmetrical: a chair in the right midground partly hides the glass-fronted storage unit with plant, a tiny fragment of the analysis terminal enters at the lower-right edge, and a low bank of built-in consoles sits far away on the left; pale wall segments overlap behind her rather than forming a flat backdrop. Irma keeps her black-gloved hands folded in front of her, her eyes already on Chara with a quiet, unresolved unease. She draws a slow breath, holds that gaze on Chara’s off-screen position, and her expression tightens into the question she is about to ask. Chara, Niza and Tair remain outside the image at their stations.\n\n[Shot 2] At 00:05.000, hard cut to an over-the-shoulder view from behind Chara’s right rear shoulder on the north side of the workstation, looking across to Irma on the south side. Exactly 2 characters are visible throughout this shot: Chara (<Subject 2>, <Picture 2>), Irma (<Subject 3>, <Picture 3>). Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge. Irma (<Subject 3>, <Picture 3>) is positioned at the south side of Central research workstation, 0.42 m from its east end, 0.27 m from its nearest edge. Chara (<Subject 2>, <Picture 2>, blue proxy) cuts into the right foreground in rear three-quarter view, her body screen-right and west-facing, cropped at the right, top and bottom; her white armour with metallic purple inserts and violet-lit shoulder modules is visible, while her face is largely away from the camera. Irma (<Subject 3>, <Picture 3>, orange proxy) stands in the central midground in essentially frontal view, her body toward the camera and north-facing, her eyes fixed on Chara. The camera is fixed in position at 2.81 m from Irma and 0.22 m below her eye line, with a narrow 17.1-degree vertical field of view that slowly narrows to 15.7 degrees, a slight zoom in rather than a physical push. The far laboratory wall fills the background: console banks sit low at both lower corners, a laboratory door is low at centre, and the automated sample scanner and analysis terminal sit at the bottom edge, partly hidden by Chara’s foreground body; Irma partly hides the laboratory door behind her. From 00:05.000 to 00:08.300, <Subject 3> (S1) speaks with a quiet, controlled unease, her eyes on Chara throughout and her folded hands still; her lips and jaw articulate the words naturally within that interval: <d>[English] why are its systems compatible with human biology?</d> Chara stays silent and does not articulate the line. The line ends at 00:08.300; Irma’s lips close and her jaw settles, and she holds the same uneasy look through the remaining fraction before the cut.\n\n[Shot 3] At 00:08.333, hard cut to a static medium close-up of Chara from the south-west, looking north-east. Exactly 1 character is visible throughout this shot: Chara (<Subject 2>, <Picture 2>). Chara (<Subject 2>, <Picture 2>) is positioned at the north side of Central research workstation, 0.45 m from its east end, 0.25 m from its nearest edge. Chara (<Subject 2>, <Picture 2>, blue proxy) occupies the centre-left foreground, cropped at the bottom, seen in front three-quarter view from her anatomical left at about 45 degrees; her torso angles screen-left while her body remains west-facing. The camera is static, 1.28 m from her and 0.04 m above her eye line, with a 27.3-degree vertical field of view. The large main laboratory door fills the left background behind her, while the right side is closed by the work table with wall monitor, the glass-fronted bottle refrigerator cabinet cropped at the right edge, and a narrow storage and instrument unit between them; pale north and east wall surfaces complete the background. Chara does not answer. After the line, she turns her head toward Irma’s off-screen position behind the camera and holds her look in silence, otherwise unmoving, her guarded expression carrying the unresolved unease of the exchange. Niza and Tair remain behind the camera. Toward the end, the laboratory lights dim and the image fades to black on her silent look.\n\noverall_soundscape:\nN/A\n\nnon_diegetic_music:\nN/A",
+  "speech": {
+    "event_id": "line_01",
+    "actor_id": "irma",
+    "actor_label": "Irma",
+    "subject_number": 3,
+    "picture_number": 3,
+    "language": "English",
+    "text": "why are its systems compatible with human biology?",
+    "start_s": "5.000",
+    "end_s": "8.300"
+  },
+  "shots": [
+    {
+      "shot_id": "shot_01",
+      "number": 1,
+      "start_s": "0.000",
+      "end_s": "5.000"
+    },
+    {
+      "shot_id": "shot_02",
+      "number": 2,
+      "start_s": "5.000",
+      "end_s": "8.333"
+    },
+    {
+      "shot_id": "shot_03",
+      "number": 3,
+      "start_s": "8.333",
+      "end_s": "10.000"
+    }
+  ]
+}

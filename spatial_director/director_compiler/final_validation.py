@@ -74,6 +74,15 @@ REPAIRED = 'REPAIRED'
 FAIL = 'FAIL'
 UNVERIFIED = 'UNVERIFIED'
 
+# Where the canonical speech of the context came from.  ``STRUCTURED_IR`` is the
+# active workflow: the protected typed events travel in the delivery spec, and the
+# deterministic assembler writes every H3 sentence.  ``LEGACY_PROSE`` means the
+# events had to be read from obligation prose; the old heuristics stay available
+# only for that archived shape.
+SPEECH_SOURCE_IR = 'STRUCTURED_IR'
+SPEECH_SOURCE_PACKET = 'PACKET'
+SPEECH_SOURCE_LEGACY = 'LEGACY_PROSE'
+
 _HEADING = re.compile(r'^[ \t]*([A-Za-z][A-Za-z _\-]*?)[ \t]*:[ \t]*$')
 _HEADING_ALIASES = {
     'subject definition': 'subject_definitions',
@@ -92,6 +101,9 @@ _HEADING_ALIASES = {
     'non_diegetic_music': 'non_diegetic_music',
 }
 _SHOT = re.compile(r'\[Shot\s+(\d+)\]')
+_CANONICAL_SPEECH_HEAD = re.compile(
+    r'[ \t]*,?[ \t]*<Subject\s+\d+>[^\n]{0,200}?\(\s*S\d+\s*\)[ \t]*,[ \t]*'
+    r'begins speaking\b')
 _TIME = re.compile(r'(?<!\d)(\d{1,2}):(\d{2})\.(\d{3})(?!\d)')
 _SUBJECT = re.compile(r'<Subject\s+(\d+)>')
 _PICTURE = re.compile(r'<Picture\s+(\d+)>')
@@ -188,6 +200,12 @@ class PromptContext:
     complete: bool = True
     missing: tuple[str, ...] = ()
     delivery_spec_json: str = ''
+    speech_source: str = SPEECH_SOURCE_LEGACY
+
+    @property
+    def deterministic_speech(self) -> bool:
+        """True when the protected typed speech IR drives the speech assembly."""
+        return self.speech_source == SPEECH_SOURCE_IR
 
     def subject_map(self) -> dict[int, CanonicalSubject]:
         return {item.subject_number: item for item in self.subjects}
@@ -285,7 +303,8 @@ def _generic_context(packet, source: str) -> PromptContext:
         or None,
         environment_pictures=tuple(sorted(int(item)
                                           for item in getattr(packet, 'environment_pictures', ()))),
-        labels=tuple(sorted(labels.items())), pictures=tuple(sorted(pictures)))
+        labels=tuple(sorted(labels.items())), pictures=tuple(sorted(pictures)),
+        speech_source=SPEECH_SOURCE_PACKET)
 
 
 def context_from_director_packet(packet: DirectorPacket) -> PromptContext:
@@ -375,44 +394,64 @@ def context_from_contract(contract) -> PromptContext:
             pictures = set(declared)
 
     speech = []
-    for obligation in contract.obligations:
-        if obligation.category != 'SPEECH':
-            continue
-        found = _SPEECH_REQUIREMENT.match(obligation.requirement or '')
-        if found is None:
-            missing.append(f'{obligation.obligation_id}: speech record is not machine-readable')
-            continue
-        actor_id = obligation.entity_ids[0] if obligation.entity_ids else None
-        if actor_id is None:
-            missing.append(f'{obligation.obligation_id}: speech record names no actor')
-            continue
-        start = _decimal(found.group('start'))
-        end = _decimal(found.group('end'))
-        if start is None or end is None:
-            missing.append(f'{obligation.obligation_id}: speech interval is not readable')
-            continue
-        addressee_id = None
-        addressee_label = None
-        addressee_number = None
-        tail = found.group('tail') or ''
-        address = _SPEECH_ADDRESSEE.match(tail)
-        if address is not None:
-            addressee_label = address.group('label')
-            addressee_id = address.group('body').split(',', 1)[0].strip() or None
-            subject = re.search(r'<Subject (\d+)>', address.group('body'))
-            if subject is not None:
-                addressee_number = int(subject.group(1))
-        speech.append(CanonicalSpeech(
-            event_id=found.group('event'), actor_id=actor_id,
-            actor_label=found.group('name'),
-            subject_number=(None if obligation.subject_number is None
-                            else int(obligation.subject_number)),
-            picture_number=(None if obligation.picture_number is None
-                            else int(obligation.picture_number)),
-            language=found.group('language'), text=found.group('text'),
-            start_s=start, end_s=end,
-            addressee_id=addressee_id, addressee_label=addressee_label,
-            addressee_number=addressee_number))
+    speech_source = SPEECH_SOURCE_LEGACY
+    typed = None
+    if delivery_spec_json:
+        from .speech_ir import is_typed_speech_spec
+        candidate = json.loads(delivery_spec_json)
+        if is_typed_speech_spec(candidate):
+            typed = candidate
+    if typed is not None:
+        # The active workflow: the protected typed events are authoritative.  The
+        # obligation prose is not consulted for a single spoken value.
+        from .speech_ir import deserialize_typed_speech
+        known = tuple(subjects[number] for number in sorted(subjects))
+        speech = list(deserialize_typed_speech(
+            typed.get('speech_events') or (), known, duration_s=duration))
+        speech_source = SPEECH_SOURCE_IR
+        if not typed.get('speech_complete', True):
+            missing.append('the protected speech contract is marked incomplete')
+    else:
+        # Explicit legacy compatibility only: archived contracts that carry no typed
+        # speech IR still have their programmatic obligation records read.
+        for obligation in contract.obligations:
+            if obligation.category != 'SPEECH':
+                continue
+            found = _SPEECH_REQUIREMENT.match(obligation.requirement or '')
+            if found is None:
+                missing.append(f'{obligation.obligation_id}: speech record is not machine-readable')
+                continue
+            actor_id = obligation.entity_ids[0] if obligation.entity_ids else None
+            if actor_id is None:
+                missing.append(f'{obligation.obligation_id}: speech record names no actor')
+                continue
+            start = _decimal(found.group('start'))
+            end = _decimal(found.group('end'))
+            if start is None or end is None:
+                missing.append(f'{obligation.obligation_id}: speech interval is not readable')
+                continue
+            addressee_id = None
+            addressee_label = None
+            addressee_number = None
+            tail = found.group('tail') or ''
+            address = _SPEECH_ADDRESSEE.match(tail)
+            if address is not None:
+                addressee_label = address.group('label')
+                addressee_id = address.group('body').split(',', 1)[0].strip() or None
+                subject = re.search(r'<Subject (\d+)>', address.group('body'))
+                if subject is not None:
+                    addressee_number = int(subject.group(1))
+            speech.append(CanonicalSpeech(
+                event_id=found.group('event'), actor_id=actor_id,
+                actor_label=found.group('name'),
+                subject_number=(None if obligation.subject_number is None
+                                else int(obligation.subject_number)),
+                picture_number=(None if obligation.picture_number is None
+                                else int(obligation.picture_number)),
+                language=found.group('language'), text=found.group('text'),
+                start_s=start, end_s=end,
+                addressee_id=addressee_id, addressee_label=addressee_label,
+                addressee_number=addressee_number))
 
     shots: list[CanonicalShot] = []
     seen: set[str] = set()
@@ -435,8 +474,8 @@ def context_from_contract(contract) -> PromptContext:
         missing.append('the contract declares no Subject binding')
     if not shots:
         missing.append('the contract declares no readable shot boundary')
-    if contract.obligations and any(item.category == 'SPEECH' for item in contract.obligations) \
-            and not speech:
+    if typed is None and contract.obligations \
+            and any(item.category == 'SPEECH' for item in contract.obligations) and not speech:
         missing.append('speech obligations exist but none could be read')
 
     ordered_speech = tuple(sorted(speech, key=lambda item: (item.start_s, item.event_id)))
@@ -453,7 +492,8 @@ def context_from_contract(contract) -> PromptContext:
         pictures=tuple(sorted(pictures)),
         complete=not missing,
         missing=tuple(dict.fromkeys(missing)),
-        delivery_spec_json=getattr(contract, 'delivery_spec_json', ''))
+        delivery_spec_json=getattr(contract, 'delivery_spec_json', ''),
+        speech_source=speech_source)
 
 
 def prompt_context(packet) -> PromptContext:
@@ -676,11 +716,19 @@ def _mmss(value: Decimal) -> str:
 
 
 def _leading_timecode(text: str):
-    """A timecode written immediately after a shot label."""
+    """A timecode written immediately after a shot label.
+
+    A canonical speech block also opens with ``At MM:SS.mmm,``.  It is recognised by
+    its own generated shape (speaker identity, voice tag, ``begins speaking``), so
+    the montage checks never read a protected speech start as a cut time and an
+    ordinary leading timecode is still reported exactly as before.
+    """
     match = re.match(r'\s*\[Shot\s+\d+\]', text)
     offset = match.end() if match is not None else 0
     found = re.match(r'\s*(?:At\s+)?(?P<time>\d{2}:\d{2}\.\d{3})(?!\d)', text[offset:])
     if found is not None:
+        if _CANONICAL_SPEECH_HEAD.match(text[offset + found.end():]):
+            return None
         return (_seconds_from_match(found), offset + found.start('time'),
                 offset + found.end('time'))
     return None
@@ -1244,6 +1292,41 @@ def _speaker_mentioned(window: str, event: CanonicalSpeech, context: PromptConte
     return attributed[3] == event.actor_label
 
 
+def _check_deterministic_speech(context: PromptContext, body: str, findings: _Findings):
+    """Compare the document with the protected plan; no speaker heuristics run."""
+    from .speech_assembly import build_speech_plan, verify_compiled_speech
+    try:
+        plan = build_speech_plan(context)
+        report = verify_compiled_speech(body, context, plan, is_body=True)
+    except Exception as exc:                      # a protected event is not writable
+        findings.critical('SPEECH_ASSEMBLY', str(exc), section='detailed_description')
+        return
+    for failure in report['failures']:
+        findings.critical('SPEECH_ASSEMBLY', failure, section='detailed_description')
+    if report['dialogue_integrity'] != PASS:
+        findings.critical('SPEECH_DIALOGUE_INTEGRITY',
+                          'the compiled dialogue does not equal the protected speech events',
+                          section='detailed_description')
+    if report['speaker_binding'] != PASS:
+        findings.critical('SPEECH_SPEAKER_BINDING',
+                          'a protected speaker block is missing from its assigned shot',
+                          section='detailed_description')
+    if report['timing_integrity'] != PASS:
+        findings.critical('SPEECH_TIMING_INTEGRITY',
+                          'a protected speech interval is not written exactly',
+                          section='detailed_description')
+    if report['voice_integrity'] != PASS:
+        findings.critical('SPEECH_VOICE_INTEGRITY',
+                          'a protected voice identifier is not written exactly',
+                          section='detailed_description')
+    if report['continuity_integrity'] != PASS:
+        findings.critical('SPEECH_CONTINUITY_INTEGRITY',
+                          'a line that crosses a cut lacks its continuity declaration',
+                          section='detailed_description')
+    if not context.speech:
+        findings.note('the protected speech contract declares silence; no <d> line is allowed')
+
+
 def _check_speech(context: PromptContext, body: str, spans, findings: _Findings):
     opens = body.count('<d>')
     closes = body.count('</d>')
@@ -1251,6 +1334,9 @@ def _check_speech(context: PromptContext, body: str, spans, findings: _Findings)
         findings.critical('SPEECH_UNCLOSED',
                           'the <d> dialogue tags are not opened and closed as a pair',
                           section='detailed_description')
+    if context.deterministic_speech:
+        _check_deterministic_speech(context, body, findings)
+        return
     if not context.speech:
         if _DIALOGUE.search(body):
             for tag in _dialogue_tags(body):
@@ -1548,7 +1634,8 @@ def _check_all(prompt: str, context: PromptContext, findings: _Findings) -> dict
     detailed = _section_text(document, 'detailed_description')
     spans = _check_montage(context, detailed, findings)
     _check_speech(context, detailed, spans, findings)
-    _check_voice_stability(context, detailed, findings)
+    if not context.deterministic_speech:
+        _check_voice_stability(context, detailed, findings)
     _check_scenetrans(context, detailed, spans, findings)
     _check_soundscape(context, _section_text(document, 'overall_soundscape'), findings)
     _check_silence(context, detailed, findings)
@@ -1949,6 +2036,27 @@ def _repair_task_type(context, summary):
                               'summary')]
 
 
+def _repair_subject_definition_layout(
+        context: PromptContext, body: str, separator: str) -> tuple[str, tuple[Finding, ...]]:
+    """Place only canonical inline character definitions at the start of a line."""
+    edits = []
+    for subject in context.subjects:
+        if subject.picture_number is None or not subject.label:
+            continue
+        token = re.escape(f'<Subject {subject.subject_number}>')
+        name = re.escape(subject.label)
+        picture = re.escape(f'<Picture {subject.picture_number}>')
+        definition = (rf'{token}[ \t]+(?:{name}[ \t]*,[ \t]*{picture}'
+                      rf'|is[ \t]+{name}[ \t]+from[ \t]+{picture})[ \t]*:')
+        for match in re.finditer(rf'(?<=[^\s])[ \t]+(?={definition})', body):
+            edits.append((match.start(), match.end(), separator))
+    if not edits:
+        return body, ()
+    return _apply_edits(body, edits), (
+        Finding('REFERENCE_DEFINITION_LAYOUT', 'repair',
+                'Normalized inline subject declaration', section='subject_definitions'),)
+
+
 def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Finding, ...]]:
     """Apply only the repairs that follow unambiguously from the packet.
 
@@ -1993,23 +2101,39 @@ def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Fi
         if names != list(HEADINGS):
             return text, tuple(_dedupe_findings(repairs))
     sections = _sections(document)
+    definitions = _section_text(document, 'subject_definitions')
+    definitions, layout_repairs = _repair_subject_definition_layout(
+        context, definitions, document.separator)
+    if layout_repairs:
+        _swap_body(lines, sections['subject_definitions'], definitions, document.separator)
+        repairs.extend(layout_repairs)
+        text = document.separator.join(lines)
+        document = _document(text)
+        lines = list(document.lines)
+        sections = _sections(document)
 
     body = _section_text(document, 'detailed_description')
     if body and _SHOT.search(body):
         spans = _shot_spans(body)
         body_edits = []
         body_repairs = []
+        deterministic = context.deterministic_speech
         for number, start, end in spans:
             shot = _shot_bounds(context, number)
             segment = body[start:end]
-            new_segment, segment_repairs = _repair_segment(context, shot, number, segment)
+            if deterministic:
+                new_segment, segment_repairs = _repair_segment_deterministic(
+                    context, shot, number, segment)
+            else:
+                new_segment, segment_repairs = _repair_segment(context, shot, number, segment)
             if new_segment != segment:
                 body_edits.append((start, end, new_segment))
             body_repairs.extend(segment_repairs)
         body = _apply_edits(body, body_edits)
-        voice_edits, voice_repairs = _repair_voice_numbers(context, body)
-        body = _apply_edits(body, voice_edits)
-        body_repairs.extend(voice_repairs)
+        if not deterministic:
+            voice_edits, voice_repairs = _repair_voice_numbers(context, body)
+            body = _apply_edits(body, voice_edits)
+            body_repairs.extend(voice_repairs)
         silence_edits, silence_repairs = _repair_silence(context, body)
         body = _apply_edits(body, silence_edits)
         body_repairs.extend(silence_repairs)
@@ -2036,8 +2160,140 @@ def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Fi
     return candidate, tuple(_dedupe_findings(repairs))
 
 
+# Explicit temporal notation only. Do not interpret arbitrary scene numbers as time.
+_H3_TIME_LITERAL = r'(?:\d{1,2}:\d{1,2}(?:\.\d{1,3})?|\d{1,5}(?:\.\d{1,3})?)'
+_H3_TIME_UNIT = r'(?:[ \t]*(?:seconds?|s)\b)?'
+_H3_HEAD_TIME = re.compile(
+    rf'^(?P<label>\[Shot\s+\d+\])\s*(?:At\s+)?(?P<t>{_H3_TIME_LITERAL})'
+    rf'{_H3_TIME_UNIT}(?=\s*,)', re.I)
+_H3_VOICE_AHEAD = r'(?=[ \t]*,?[ \t]*<Subject\s+\d+>[ \t]+\(S\d+\))'
+_H3_SPEECH_RANGE = re.compile(
+    rf'\b(?P<word>From|Between)[ \t]+(?P<a>{_H3_TIME_LITERAL}){_H3_TIME_UNIT}'
+    rf'[ \t]+(?P<link>to|and)[ \t]+(?P<b>{_H3_TIME_LITERAL}){_H3_TIME_UNIT}'
+    + _H3_VOICE_AHEAD, re.I)
+_H3_SPEECH_AT = re.compile(
+    rf'\bAt[ \t]+(?P<t>{_H3_TIME_LITERAL}){_H3_TIME_UNIT}' + _H3_VOICE_AHEAD, re.I)
+_H3_SPEECH_ENDPOINT = re.compile(
+    rf'\b(?:The[ \t]+)?(?:line|utterance|question|speech)[ \t]+'
+    rf'(?:starts?|begins?|ends?|finishes?)[ \t]+at[ \t]+'
+    rf'(?P<t>{_H3_TIME_LITERAL}){_H3_TIME_UNIT}(?![\d.:])(?=[ \t]*(?:[,;.!?]|$|and\b))', re.I)
+
+
+def _h3_clock_literal(value):
+    """Convert notation, never choose a new time or round an invalid value."""
+    if ':' in value:
+        minutes, seconds = value.split(':')
+        if Decimal(seconds) >= 60:
+            return None
+        time = Decimal(minutes) * 60 + Decimal(seconds)
+    else:
+        time = Decimal(value)
+    if not 0 <= time < 6000:
+        return None
+    return _mmss(time)
+
+
+def _normalize_h3_time_notation(segment, number):
+    """Normalize clearly identified cut/speech times before the existing strict checks.
+
+    No spatial number, dialogue word, shot label, actual time, or reference changes.
+    A genuinely missing/contradictory time still reaches the existing gate.
+    """
+    before = segment
+    if segment.count('<d>') != segment.count('</d>'):
+        return segment, []
+    # A head match is before any dialogue; preserve all non-time prose.
+    head = _H3_HEAD_TIME.match(segment)
+    if head:
+        clock = _h3_clock_literal(head['t'])
+        if clock is not None:
+            segment = head['label'] + ' At ' + clock + segment[head.end():]
+
+    def range_repl(m):
+        a, b = _h3_clock_literal(m['a']), _h3_clock_literal(m['b'])
+        if a is None or b is None:
+            return m[0]
+        return f"{m['word']} {a} {m['link']} {b}"
+
+    def single_repl(m):
+        clock = _h3_clock_literal(m['t'])
+        return m[0] if clock is None else m[0][:m.start('t')-m.start()] + clock
+
+    pieces = re.split(r'(<d>.*?</d>)', segment, flags=re.S)
+    for i in range(0, len(pieces), 2):
+        pieces[i] = _H3_SPEECH_RANGE.sub(range_repl, pieces[i])
+        pieces[i] = _H3_SPEECH_AT.sub(single_repl, pieces[i])
+        pieces[i] = _H3_SPEECH_ENDPOINT.sub(single_repl, pieces[i])
+    segment = ''.join(pieces)
+    if segment == before:
+        return segment, []
+    return segment, [Finding('H3_TIME_NOTATION', 'repair',
+        f'[Shot {number}]: normalized explicit seconds notation to MM:SS.mmm without changing its value',
+        'detailed_description', number)]
+
+
+def _explicit_speaker_names(segment, context, shot, number):
+    """Disambiguate a proved Subject-only speaker from a listener named later.
+
+    Do not rename a speaker, rebind a Subject/voice, or resolve ambiguous dialogue.
+    Only add the canonical name to an already exact subject/voice/word binding.
+    The existing identity checks run unchanged on the result.
+    """
+    edits, notes = [], []
+    tags = _dialogue_tags(segment)
+    for index, tag in enumerate(tags):
+        window = _speaker_window(segment, tag['start'], tags[index-1]['end'] if index else 0)
+        candidates = [e for e in _candidate_events(context, shot)
+                      if _match_tag(tag, e) and _language(tag['language']).casefold() == _language(e.language).casefold()]
+        if len(candidates) != 1:
+            continue
+        event = candidates[0]
+        subject = context.subject_map().get(event.subject_number)
+        voice = context.voice_numbers().get(event.actor_id)
+        if not subject or not voice or subject.label != event.actor_label or subject.entity_id != event.actor_id:
+            continue
+        # Require the explicit speaker at the actual speech verb. A wrong name,
+        # wrong voice, wrong Subject, or multi-actor clause is not rewritten.
+        direct = re.search(rf'<Subject {subject.subject_number}>[ \t]+\(S{voice}\)[ \t]+', window)
+        verb = _SPEECH_VERB.search(window)
+        if direct is None or verb is None or direct.end() != verb.start():
+            continue
+        if len(_SUBJECT.findall(window)) != 1 or _PICTURE.search(window):
+            continue
+        labels = _label_pattern(context)
+        if labels is None or labels.search(window[:verb.start()]):
+            continue
+        # Fix the actual paragraph-level ambiguity, not every Subject-only phrase.
+        line_start = segment.rfind('\n', 0, tag['start']) + 1
+        line_end = segment.find('\n', tag['end'])
+        line = segment[line_start:len(segment) if line_end < 0 else line_end]
+        names = {m.group(0) for m in labels.finditer(line)}
+        if len(_SUBJECT.findall(line)) != 1 or len(names) != 1 or subject.label in names:
+            continue
+        if not labels.search(window[verb.end():]):
+            continue
+        pos = tag['start'] - len(window) + verb.start()
+        edits.append((pos, pos, subject.label + ' '))
+        notes.append(Finding('IDENTITY_EXPLICIT_SPEAKER_NAME', 'repair',
+            f'{event.event_id}: made the already bound speaker {subject.label!r} explicit',
+            'detailed_description', number))
+    return _apply_edits(segment, edits), notes
+
+
+def _repair_segment_deterministic(context, shot, number, segment):
+    """Repair only the machine montage notation; speech is already canonical.
+
+    The deterministic assembler wrote every protected speech sentence from the
+    contract, so no speaker, word, language, voice or interval is re-derived here.
+    """
+    edits, repairs = _repair_shots(context, segment)
+    return _apply_edits(segment, edits), repairs
+
+
 def _repair_segment(context, shot, number, segment):
     """Repair one shot segment; every edit is local to the segment string."""
+    segment, format_repairs = _normalize_h3_time_notation(segment, number)
+    segment, identity_repairs = _explicit_speaker_names(segment, context, shot, number)
     tags = _dialogue_tags(segment)
     windows = [_speaker_window(segment, tag['start'],
                                tags[index - 1]['end'] if index else 0)
@@ -2082,7 +2338,7 @@ def _repair_segment(context, shot, number, segment):
     shots_edits, shots_repairs = _repair_shots(context, segment)
     edits.extend(shots_edits)
     repairs.extend(shots_repairs)
-    return _apply_edits(segment, edits), repairs
+    return _apply_edits(segment, edits), format_repairs + identity_repairs + repairs
 
 
 def _dedupe_findings(findings):
@@ -2101,8 +2357,19 @@ def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False) -> tup
     """Validate, repair, revalidate; raise when a critical violation remains."""
     context = prompt_context(packet)
     text = prompt if isinstance(prompt, str) else ''
+    if context.deterministic_speech and text.strip():
+        # Deterministic assembly is part of the gate: the protected typed events
+        # always reach their canonical form, and the operation is idempotent.
+        from .speech_assembly import expand_speech_slots
+        text, _ = expand_speech_slots(text, context)
     first = validate_final_prompt(text, context)
     repaired, repairs = repair_final_prompt(text, context, first.findings)
+    if context.deterministic_speech and repaired.strip():
+        # The gate may have inserted non-speech sentences around the protected block.
+        # Normalise the machine speech constructs once more so the emitted prompt is
+        # already in its fixed point: compiling it again changes nothing.
+        from .speech_assembly import expand_speech_slots
+        repaired, _ = expand_speech_slots(repaired, context)
     final = validate_final_prompt(repaired, context)
     remaining = [item for item in final.findings if item.critical or
                  (context.delivery_spec_json and item.severity == 'repair')]

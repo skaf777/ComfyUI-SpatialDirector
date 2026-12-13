@@ -23,7 +23,7 @@ def fixture(scope='VISIBILITY_SCOPE | frames=48 | confirmed=P1 in every sampled 
         fact('f4','relative_position','a',relation='station',parent_id='t',side_world='south',end='east',distance_to_end_m=D('.42')),
         fact('f5','distance','a',object_id='t',measurement='base_point_to_footprint',distance_m=D('.27')),
         fact('f6','distance','a',object_id='other',measurement='base_point_to_footprint',distance_m=D('9.9')),
-        fact('f7','reference','a',proxy_color='orange')]
+        fact('f7','reference_binding','a',proxy_color='orange')]
     reg=NS(facts=fs,characters=lambda:chars,entity_map=lambda:{x.source_id:x for x in chars+[table]},
            in_shot=lambda sid:[f for f in fs if f.shot_id==sid],speech_complete=True)
     card=NS(video_number=None,environment_text='',identities=[NS(label='Ava',subject_number=1,picture_number=1),NS(label='Ben',subject_number=2,picture_number=2)],
