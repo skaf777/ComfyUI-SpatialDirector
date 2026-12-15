@@ -19,6 +19,7 @@ Nothing here measures a scene, projects a frame or reads the rendered compositio
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import re
@@ -28,6 +29,7 @@ LIBRARY_SCHEMA = "spatialdirector.shot_library/1"
 BINDINGS_SCHEMA = "spatialdirector.keyframe_bindings/1"
 ANALYSIS_SCHEMA = "spatialdirector.keyframe_analysis/1"
 TIMELINE_SCHEMA = "spatialdirector.keyframe_timeline/1"
+KEYFRAME_DATA_SCHEMA = "spatialdirector.keyframe_data/1"
 
 BLOCK_OPEN = "[KEYFRAME BINDINGS]"
 BLOCK_CLOSE = "[/KEYFRAME BINDINGS]"
@@ -267,6 +269,182 @@ def load_bindings(text: str) -> BindingDocument:
                                   and not isinstance(content_revision, bool) else 0),
         storyboard_sha256=str(payload.get("storyboard_sha256") or ""),
         enabled=payload.get("enabled", True) is not False,
+    )
+
+
+# --- unified transport -----------------------------------------------------------------------------------------------
+
+@dataclass
+class KeyframeData:
+    """One parsed ``spatialdirector.keyframe_data/1`` transport package."""
+
+    enabled: bool = False
+    manifest: dict = field(default_factory=dict)
+    bindings: BindingDocument = field(default_factory=BindingDocument)
+    schema: str = KEYFRAME_DATA_SCHEMA
+
+    def as_dict(self) -> dict:
+        return {
+            "schema": KEYFRAME_DATA_SCHEMA,
+            "enabled": bool(self.enabled),
+            "manifest": copy.deepcopy(self.manifest),
+            "bindings": self.bindings.as_dict(),
+        }
+
+    def dump(self) -> str:
+        return canonical_json(self.as_dict())
+
+
+def build_keyframe_data(manifest: dict, bindings, *, enabled: bool | None = None) -> str:
+    """Serialize the gallery manifest and its bindings as one ``KEYFRAME_DATA`` string.
+
+    The package carries identities and technical metadata only: no connection settings, API
+    key, SKILL text, raw model answer, image tensors, base64 payloads or original files.
+    ``bindings`` may be a :class:`BindingDocument` or a document dictionary.
+    """
+    if not isinstance(manifest, dict):
+        raise KeyframeContractError("KEYFRAME_DATA manifest does not hold a JSON object")
+    manifest_copy = copy.deepcopy(manifest)
+    if manifest_copy.get("schema") != LIBRARY_SCHEMA:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA manifest schema is {manifest_copy.get('schema')!r}, "
+            f"expected {LIBRARY_SCHEMA!r}")
+    if isinstance(bindings, BindingDocument):
+        document = bindings
+    elif isinstance(bindings, dict):
+        document = load_bindings(canonical_json(bindings))
+    elif bindings is None:
+        document = BindingDocument()
+    else:
+        raise KeyframeContractError("KEYFRAME_DATA bindings is not a BindingDocument or object")
+
+    manifest_enabled = manifest_copy.get("enabled", True) is not False
+    requested = manifest_enabled if enabled is None else bool(enabled)
+    effective = bool(requested) and bool(document.enabled)
+
+    library_id = str(document.library_id or "")
+    if not library_id:
+        # An OFF/empty resolver document has no gallery metadata of its own; carry the
+        # identity of the manifest it was produced against so the package stays consistent.
+        library_id = str(manifest_copy.get("library_id") or "")
+    revision = int(document.library_revision or 0)
+    content_revision = int(document.library_content_revision or 0)
+    if not document.library_id:
+        revision = int(manifest_copy.get("revision") or revision or 0)
+        content_revision = int(manifest_copy.get("content_revision") or content_revision or 0)
+
+    normalised = BindingDocument(
+        bindings=list(document.bindings) if effective else [],
+        library_id=library_id,
+        library_revision=revision,
+        library_content_revision=content_revision,
+        storyboard_sha256=str(document.storyboard_sha256 or ""),
+        enabled=effective,
+    )
+    payload = {
+        "schema": KEYFRAME_DATA_SCHEMA,
+        "enabled": effective,
+        "manifest": manifest_copy,
+        "bindings": normalised.as_dict(),
+    }
+    return canonical_json(payload)
+
+
+def validate_keyframe_data(document) -> dict:
+    """Validate a ``KEYFRAME_DATA`` object and return its normalised dictionary.
+
+    Raises :class:`KeyframeContractError` when the schema, the enabled state, the gallery
+    identity, the content revision or a binding entry is damaged or inconsistent.
+    """
+    if isinstance(document, KeyframeData):
+        document = document.as_dict()
+    if isinstance(document, str):
+        try:
+            document = json.loads(document)
+        except json.JSONDecodeError as error:
+            raise KeyframeContractError(
+                f"KEYFRAME_DATA is not valid JSON (line {error.lineno}, "
+                f"column {error.colno}: {error.msg})") from error
+    if not isinstance(document, dict):
+        raise KeyframeContractError("KEYFRAME_DATA does not hold a JSON object")
+    schema = document.get("schema")
+    if schema != KEYFRAME_DATA_SCHEMA:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA schema is {schema!r}, expected {KEYFRAME_DATA_SCHEMA!r}")
+    enabled = document.get("enabled")
+    if not isinstance(enabled, bool):
+        raise KeyframeContractError("KEYFRAME_DATA enabled is not a boolean")
+    manifest = document.get("manifest")
+    if not isinstance(manifest, dict):
+        raise KeyframeContractError("KEYFRAME_DATA manifest does not hold a JSON object")
+    if manifest.get("schema") != LIBRARY_SCHEMA:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA manifest schema is {manifest.get('schema')!r}, "
+            f"expected {LIBRARY_SCHEMA!r}")
+    bindings = document.get("bindings")
+    if not isinstance(bindings, dict):
+        raise KeyframeContractError("KEYFRAME_DATA bindings does not hold a JSON object")
+    bindings_schema = bindings.get("schema")
+    if bindings_schema != BINDINGS_SCHEMA:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA bindings schema is {bindings_schema!r}, "
+            f"expected {BINDINGS_SCHEMA!r}")
+    bindings_enabled = bindings.get("enabled")
+    if not isinstance(bindings_enabled, bool):
+        raise KeyframeContractError("KEYFRAME_DATA bindings enabled is not a boolean")
+    manifest_library = str(manifest.get("library_id") or "")
+    bindings_library = str(bindings.get("library_id") or "")
+    if manifest_library != bindings_library:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA library_id mismatch: manifest {manifest_library!r} vs "
+            f"bindings {bindings_library!r}")
+    manifest_revision = manifest.get("content_revision", 0)
+    bindings_revision = bindings.get("library_content_revision", 0)
+    if (not isinstance(manifest_revision, int) or isinstance(manifest_revision, bool)
+            or not isinstance(bindings_revision, int) or isinstance(bindings_revision, bool)):
+        raise KeyframeContractError("KEYFRAME_DATA content revision is not an integer")
+    if manifest_revision != bindings_revision:
+        raise KeyframeContractError(
+            f"KEYFRAME_DATA content revision mismatch: manifest {manifest_revision} vs "
+            f"bindings {bindings_revision}")
+    raw_bindings = bindings.get("bindings", [])
+    if not isinstance(raw_bindings, list):
+        raise KeyframeContractError("KEYFRAME_DATA bindings field is not a list")
+    for entry in raw_bindings:
+        binding = shape_binding(entry)
+        if enabled and bindings_enabled:
+            if not binding.card_uuid:
+                raise KeyframeContractError(
+                    f"binding for {binding.shot_id} has no card_uuid; the selected photograph "
+                    f"cannot be identified")
+            if not binding.image_sha256:
+                raise KeyframeContractError(
+                    f"binding for {binding.shot_id} has no image_sha256; the selected photograph "
+                    f"cannot be verified")
+    return {
+        "schema": KEYFRAME_DATA_SCHEMA,
+        "enabled": enabled,
+        "manifest": copy.deepcopy(manifest),
+        "bindings": copy.deepcopy(bindings),
+    }
+
+
+def load_keyframe_data(text: str) -> KeyframeData:
+    """Parse and validate one ``KEYFRAME_DATA`` string.
+
+    An empty string is a damaged package for the Control node: unlike ``KEYFRAME_BINDINGS``
+    (where an empty field meant "no binding selected"), ``KEYFRAME_DATA`` is the whole
+    transport and its absence is reported as an error without touching the conditioning.
+    """
+    if not (text or "").strip():
+        raise KeyframeContractError("KEYFRAME_DATA is empty")
+    document = validate_keyframe_data(text)
+    bindings = load_bindings(canonical_json(document["bindings"]))
+    return KeyframeData(
+        enabled=bool(document["enabled"]),
+        manifest=document["manifest"],
+        bindings=bindings,
+        schema=KEYFRAME_DATA_SCHEMA,
     )
 
 

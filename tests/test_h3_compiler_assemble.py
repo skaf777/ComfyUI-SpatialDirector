@@ -46,7 +46,10 @@ class EndToEndBoundaryTests(unittest.TestCase):
     def test_cli_writes_trace_and_fails_without_emitting_h3(self):
         with tempfile.TemporaryDirectory() as temp:
             prefix = Path(temp) / 'D04'
-            run = subprocess.run([sys.executable, '-m', 'spatial_director.h3_compiler.cli',
+            bootstrap = ("import runpy,sys; "
+                         f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r}); "
+                         "runpy.run_module('spatial_director.h3_compiler.cli', run_name='__main__')")
+            run = subprocess.run([sys.executable, '-c', bootstrap,
                                   '--input', str(ROOT / 'D04_semantic_input.txt'),
                                   '--performance', str(ROOT / 'D04_performance.json'),
                                   '--out', str(prefix)], capture_output=True, text=True, encoding='utf-8')

@@ -86,7 +86,10 @@ class CandidateTests(unittest.TestCase):
     def test_candidate_file_hash_matches_trace(self):
         with tempfile.TemporaryDirectory() as temp:
             prefix = Path(temp) / 'D04'
-            subprocess.run([sys.executable, '-m', 'spatial_director.h3_compiler.candidate',
+            bootstrap = ("import runpy,sys; "
+                         f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r}); "
+                         "runpy.run_module('spatial_director.h3_compiler.candidate', run_name='__main__')")
+            subprocess.run([sys.executable, '-c', bootstrap,
                             '--input', str(ROOT / 'D04_semantic_input.txt'),
                             '--performance', str(ROOT / 'D04_performance.json'),
                             '--out', str(prefix)], check=True, capture_output=True)

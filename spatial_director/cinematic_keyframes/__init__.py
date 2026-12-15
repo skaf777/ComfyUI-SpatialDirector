@@ -20,13 +20,16 @@ Only :mod:`contracts` and :mod:`library` are import-light; the nodes and the val
 ComfyUI.
 """
 
-from .contracts import (ANALYSIS_SCHEMA, BINDINGS_SCHEMA, LIBRARY_SCHEMA, TIMELINE_SCHEMA,
-                        Binding, BindingDocument, KeyframeContractError)
+from .contracts import (ANALYSIS_SCHEMA, BINDINGS_SCHEMA, KEYFRAME_DATA_SCHEMA, LIBRARY_SCHEMA,
+                        TIMELINE_SCHEMA, Binding, BindingDocument, KeyframeContractError,
+                        KeyframeData, build_keyframe_data, load_keyframe_data,
+                        validate_keyframe_data)
 from .catalog import append_catalog, catalog_text
 from .resolver import resolve
 
 __all__ = [
-    "ANALYSIS_SCHEMA", "BINDINGS_SCHEMA", "LIBRARY_SCHEMA", "TIMELINE_SCHEMA",
-    "Binding", "BindingDocument", "KeyframeContractError",
+    "ANALYSIS_SCHEMA", "BINDINGS_SCHEMA", "KEYFRAME_DATA_SCHEMA", "LIBRARY_SCHEMA",
+    "TIMELINE_SCHEMA", "Binding", "BindingDocument", "KeyframeContractError", "KeyframeData",
+    "build_keyframe_data", "load_keyframe_data", "validate_keyframe_data",
     "append_catalog", "catalog_text", "resolve",
 ]

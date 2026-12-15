@@ -1,0 +1,1 @@
+Historical CORRECTOR failure capture and result JSON, plus the saved DIRECTOR_REQUEST with matching context_id f734f7ffcb47ea0f5d51d143eb467037. The request is NOT the original DIRECTOR_PACKET; do not claim exact replay without the original packet. Use these as historical evidence and for a reconstructed regression fixture if necessary.

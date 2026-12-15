@@ -1102,3 +1102,37 @@ Uncommitted work on top of the one-entity stage:
 - Not done on purpose: no new node, no new model call, no change to geometry, camera,
   visibility, references, RCS text, MASTER SELF-SKILL or the mathematical core. Reused audio,
   voiceover and joint speech remain unsupported until an explicit event type exists.
+
+### Audio 1 production binding (uncommitted)
+
+- `delivery_guard.resolve_transport()` now fills an absent declaration with the production
+  assignment: `previs=1`, `audio=[1]`, `source="production_profile"`. A blank `REFERENCE
+  TRANSPORT` no longer means "unknown". Audio 1 is wired directly to MiniMax H3 and is never
+  visible on a SpatialDirector media input.
+- An explicit declaration still wins (`previs=2` and `audio=[]` remain supported profiles).
+  Explicit `audio` that is non-empty and not `[1]`, and an authored `SOURCE AUTHORITY` video
+  other than `<Video 1>`, raise `CONFIGURATION_CONFLICT`.
+- `request_view()` replaces `AUDIO | unassigned | no reference audio number is supplied` with
+  `AUDIO | declared | <Audio 1> | voice characteristics reference; dialogue text and timing
+  supplied by the structured speech contract`, and upgrades `Task: Ref2VA reference
+  generation.` to `+ audio reference`. The source RCS bytes and hash are unchanged.
+- `build_spec()` adds `audio_reference` to the delivery contract.
+- `repair_delivery()` declares Audio 1 once in `subject_definitions` and `retention_analysis`
+  (`reference`, never `fully_copy`), expands the summary task bracket to `[reference generation
+  + audio reference]`, removes `No audio reference is assigned for this take.`, and never
+  attaches the voice reference to a character. `check_delivery()` reports the same records as
+  repairable so the gate fails closed before repair.
+- `final_validation`: `_audio_assignment()` reads the protected transport; audio retention is
+  verified against it, `<Audio N>` outside the assignment is critical, and `audio reference`
+  as a task type is accepted when the contract assigns it (no need to repeat `<Audio 1>` in
+  the summary). `_repair_task_type()` uses the assigned task list.
+- Replayed the real failing capture
+  (`%TEMP%/spatialdirector_final_gate/...CORRECTOR_...txt`): before `FAIL RETENTION_INVALID_ENTRY`,
+  after `UNVERIFIED` with no critical findings, speech check PASS, one Audio 1 definition and
+  one retention entry, unchanged dialogue, idempotent.
+- Skills: full `compiler_skill_v5_7.md` and `corrector_skill_v5_7.md`. The workspace contained
+  no v5.6 document, so the base is the published Resolved-Cinematic-Scene-to-H3 SKILL plus the
+  deterministic speech revision; only the Audio 1 block is a guaranteed delta.
+- Tests: `tests/test_audio_reference_binding.py` (19) plus updated transport expectations in
+  `test_h3_delivery_guard.py` and `test_h3_restore.py`. Focused batch 290 tests with only the
+  pre-existing `test_resolved_cinematic_scene` audio-task failure.

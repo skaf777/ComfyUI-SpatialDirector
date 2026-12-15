@@ -347,7 +347,8 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
             capture = _final_gate_capture(prompt, contract, stage)
             try:
                 prompt, gate = finalize_h3_prompt(
-                    prompt, contract, allow_draft=(stage == 'COMPILER'))
+                    prompt, contract, allow_draft=(stage == 'COMPILER'),
+                    correction_mode=(stage == 'CORRECTOR'))
             except DirectorError as exc:
                 _delivery_capture(capture, {'status':'FAIL', 'stage':stage,
                                   'context_id':contract.context_id, 'before_sha256':before_sha,
@@ -361,7 +362,7 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
         report.update({
             'mode': 'SEMANTIC CONTRACT',
             'status': gate.status,
-            'formal_status': 'FAIL' if gate.status == 'DRAFT_NEEDS_CORRECTION' else 'UNVERIFIED' if any(v != 'PASS' for k,v in gate.checks
+            'formal_status': 'FAIL' if gate.has_critical or gate.status == 'DRAFT_NEEDS_CORRECTION' else 'UNVERIFIED' if any(v != 'PASS' for k,v in gate.checks
                          if k not in ('spatial_semantics','actual_media_routing','generated_video','cast_lock','staging_lock')) else 'PASS',
             'repair_count': len(gate.repairs),
             'stage': stage,
@@ -383,7 +384,7 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
                          for heading in HEADINGS],
         })
         _delivery_capture(capture, report, prompt)
-        if gate.status in ('UNVERIFIED', 'DRAFT_NEEDS_CORRECTION'):
+        if gate.status in ('UNVERIFIED', 'PARTIALLY_REPAIRED', 'DRAFT_NEEDS_CORRECTION'):
             print('[SpatialDirector] WARNING:', stage, contract.context_id, gate.status,
                   '; '.join([f'{x.code}: {x.detail}' for x in gate.findings] + list(gate.unverified)))
         return io.NodeOutput(prompt, json.dumps(report, ensure_ascii=False, indent=2))

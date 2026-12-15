@@ -23,6 +23,19 @@ AUDIO = re.compile(r'<Audio\s+(\d+)>')
 PICTURE = re.compile(r'<Picture\s+(\d+)>')
 CARDINAL = {'north': 'north', 'south': 'south', 'east': 'east', 'west': 'west'}
 
+# The production workflow always binds one structural previs and one voice reference.
+# An absent declaration therefore means this assignment, never "unknown": Audio 1 is
+# wired directly to MiniMax H3 and is not visible on any SpatialDirector media input.
+PRODUCTION_PREVIS = 1
+PRODUCTION_AUDIO = 1
+AUDIO_DECLARATION = ('AUDIO | declared | <Audio 1> | voice characteristics reference; '
+                     'dialogue text and timing supplied by the structured speech contract')
+AUDIO_DEFINITION = ('<Audio 1> is the voice reference for the assigned speaker. It supplies '
+                    'vocal characteristics, not dialogue wording or timing.')
+AUDIO_RETENTION = ('<Audio 1> (voice characteristics): reference - preserve the assigned voice '
+                   'characteristics while speaking the scripted dialogue.')
+AUDIO_CONFLICT = re.compile(r'(?im)^[ \t]*No audio reference is assigned for this take\.?[ \t]*\r?\n?')
+
 
 def canonical(data):
     return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
@@ -41,18 +54,35 @@ def _authored_previs(author_text):
 
 
 def resolve_transport(card, text='', *, author_text=''):
-    """A single declared assignment, not a media input. Blank means unknown."""
-    data = json.loads(text) if text and text.strip() else {}
-    if not isinstance(data, dict) or set(data) - {'previs', 'pictures', 'audio'}:
+    """A single declared assignment, not a media input. Blank means the production profile.
+
+    The production workflow always uses ``<Video 1>`` and ``<Audio 1>``.  An absent
+    key is therefore filled with the production assignment, not with "unknown": the
+    voice reference is wired directly to MiniMax H3 and never appears on a
+    SpatialDirector media input.  An explicit declaration still wins, and an audio
+    number that contradicts the single production voice reference is a configuration
+    error.
+    """
+    declared = json.loads(text) if text and text.strip() else {}
+    if not isinstance(declared, dict) or set(declared) - {'previs', 'pictures', 'audio'}:
         raise ValueError('REFERENCE TRANSPORT: expected an object with previs, pictures, audio')
-    n = data.get('previs', -1)
+    data = dict(declared)
+    defaulted = set()
+    if 'previs' not in data:
+        data['previs'] = PRODUCTION_PREVIS
+        defaulted.add('previs')
+    if 'audio' not in data:
+        data['audio'] = [PRODUCTION_AUDIO]
+        defaulted.add('audio')
+    n = data['previs']
     if type(n) is not int or n < -1:
         raise ValueError('previs must be -1 (unknown), 0 (absent), or a positive ordinal')
     old = card.video_number
     if old is not None and n >= 0 and old != n:
         raise ValueError(f'PREVIS_BINDING_CONFLICT: RCS declares {old}, Director Input declares {n}')
     if n > 0:
-        result = {'state': 'declared', 'number': n, 'source': 'director_input', 'role': ROLE}
+        result = {'state': 'declared', 'number': n, 'role': ROLE,
+                  'source': 'production_profile' if 'previs' in defaulted else 'director_input'}
     elif n == 0:
         result = {'state': 'absent', 'number': None, 'source': 'director_input'}
     elif old is not None:
@@ -70,6 +100,20 @@ def resolve_transport(card, text='', *, author_text=''):
                 len(set(values)) != len(values)):
             raise ValueError(f'REFERENCE TRANSPORT: invalid or duplicate {key} ordinal')
         result[key] = sorted(values) if values is not None else None
+    audio = result['audio']
+    if audio not in (None, []):
+        if audio != [PRODUCTION_AUDIO]:
+            raise ValueError(
+                f'CONFIGURATION_CONFLICT: audio {audio} contradicts the production '
+                f'<Audio {PRODUCTION_AUDIO}> voice reference; one take has one voice reference')
+        result['audio_declaration'] = AUDIO_DECLARATION
+    if 'previs' in defaulted:
+        authored = _authored_previs(author_text)
+        if authored is not None and authored != PRODUCTION_PREVIS:
+            raise ValueError(
+                f'CONFIGURATION_CONFLICT: the authored source declares <Video {authored}> '
+                f'but the production workflow uses <Video {PRODUCTION_PREVIS}>')
+    result['production_profile'] = {'previs', 'audio'} <= defaulted
     if result['pictures'] is not None:
         expected = {x.picture_number for x in card.identities if x.picture_number is not None}
         expected.update(map(int, PICTURE.findall(card.environment_text or '')))
@@ -87,9 +131,12 @@ def request_view(rcs, transport):
     hash independently; source hash remains the one from the Render.
     """
     original = rcs
-    if transport['state'] == 'declared' and transport['source'] in ('director_input', 'storyboard_declaration'):
+    origins = {'director_input': 'DIRECTOR_INPUT',
+               'storyboard_declaration': 'STORYBOARD_DECLARATION',
+               'production_profile': 'PRODUCTION_PROFILE'}
+    if transport['state'] == 'declared' and transport['source'] in origins:
         n = transport['number']
-        origin = 'DIRECTOR_INPUT' if transport['source'] == 'director_input' else 'STORYBOARD_DECLARATION'
+        origin = origins[transport['source']]
         line = f'VIDEO | video | C | resolved previs | - | <Video {n}> | - | {origin} | declared'
         rcs = re.sub(r'^VIDEO \| unassigned[^\r\n]*', lambda _: line, rcs, count=1, flags=re.M)
         if '[/IDENTITY]' in rcs and not re.search(r'^<Video\s+\d+>\s*\|', rcs, re.M):
@@ -103,6 +150,11 @@ def request_view(rcs, transport):
                           'Task: Ref2VA reference generation.')
         rcs = rcs.replace('AUDIO | unassigned | no reference audio number is supplied',
                           'AUDIO | absent | downstream transport declares no audio reference')
+    elif transport.get('audio') == [PRODUCTION_AUDIO]:
+        rcs = rcs.replace('AUDIO | unassigned | no reference audio number is supplied',
+                          AUDIO_DECLARATION)
+        rcs = rcs.replace('Task: Ref2VA reference generation.',
+                          'Task: Ref2VA reference generation + audio reference.')
     if original != rcs:
         rcs = re.sub(r'(?m)^CONTEXT_SHA256=', 'SOURCE_CONTEXT_SHA256=', rcs, count=1)
         rcs = re.sub(r'(?m)^TRANSPORT \|[^\r\n]*',
@@ -240,6 +292,7 @@ def build_spec(registry, card, transport, codes):
         scope = scopes[0] if len(scopes)==1 else None
         exact = False
         union = None
+        absent = []
         if scope is not None and 'sampled_states_missing=' not in scope.text:
             # RCS records carry compact P-codes, not source IDs. Parse only the
             # explicit visibility keys; never infer membership from all tokens.
@@ -256,6 +309,10 @@ def build_spec(registry, card, transport, codes):
                         or (union == set() and 'union' in fields))
             count=fields.get('frames','')
             full_frames=count.isdigit() and int(count)==shot.last_frame-shot.first_frame+1
+            if (full_frames and union is not None and
+                    ('union' in fields or 'present_in_all_frames' in fields or
+                     ('confirmed' in fields and 'in every sampled frame' in scope.text))):
+                absent = sorted(set(chars) - union)
             exact = known and constant and full_frames and not moves and union == set(opening)
         if union is not None and not set(opening) <= union:
             known = False
@@ -281,12 +338,22 @@ def build_spec(registry, card, transport, codes):
         shots.append({'number':shot.number,'shot_id':sid,'cast_sentence':sentence,
                       'cast_scope':'whole_shot' if exact else 'opening' if known else 'unverified',
                       'visible':opening if known else [], 'scope_record':scope.record_id if scope else None,
-                      'visibility_fact_ids':[f.fact_id for f in fs], 'anchors':anchors})
+                      'visibility_fact_ids':[f.fact_id for f in fs], 'anchors':anchors,
+                      'absent_all_frames': absent})
         if peripheral:
             shots[-1]['peripheral'] = peripheral
     return {'schema':'spatialdirector.h3_delivery/1','transport':transport,
+            'audio_reference': ({'number':PRODUCTION_AUDIO,'role':'voice characteristics',
+                                 'declaration':AUDIO_DECLARATION}
+                                if transport.get('audio')==[PRODUCTION_AUDIO] else None),
             **speech_spec(registry, card),
-            'shots':shots,'proxies':proxies}
+            'shots':shots,'proxies':proxies,
+            'reference_owners': [
+                {'entity_id': entity.source_id, 'label': entity.label,
+                 'picture': entity.picture, 'kind': entity.kind}
+                for entity in getattr(registry, 'entities', ())
+                if entity.picture is not None and entity.label
+            ]}
 
 
 def _parts(text):
@@ -361,7 +428,7 @@ def _local_anchor_present(segment, anchor):
     gap = anchor.get('edge_distance')
     for clause in _actor_clauses(segment, anchor):
         lower = clause.lower()
-        if not re.search(rf'\b{side}(?:ern)?(?:\s+long)?\s+side\b', lower):
+        if not re.search(rf'\b{side}(?:ern)?(?:\s+long)?\s+(?:side|edge)\b', lower):
             continue
         if anchor['parent_label'].lower() not in lower:
             # In project prose, an immediately resolved bench/table alias is
@@ -390,7 +457,7 @@ def _anchor_conflicts(segment, anchor):
             # proof of geometric falsity, and request correction against source.
             out.append('room-centre station competes with the protected furniture station: '+clause)
         if anchor['parent_label'].lower() in lower:
-            side = re.search(r'\b(north|south|east|west)(?:ern)?(?:\s+long)?\s+side\s+of\b', lower)
+            side = re.search(r'\b(north|south|east|west)(?:ern)?(?:\s+long)?\s+(?:side|edge)\s+of\b', lower)
             if side and side.group(1) != anchor['side']:
                 out.append('opposite furniture side: '+clause)
             end = re.search(r'\b(?:near|toward|at)\s+(?:its|the)\s+(north|south|east|west)(?:ern)?\s+end\b', lower)
@@ -406,6 +473,38 @@ def _anchor_conflicts(segment, anchor):
     return out
 
 
+def _repair_anchor(segment, anchor):
+    clauses = _actor_clauses(segment, anchor)
+    if len(clauses) != 1 or anchor['parent_label'].casefold() not in clauses[0].casefold():
+        return segment
+    clause = clauses[0]
+    if re.search(r'\b(?:moves?|walks?|turns?|crosses|later|then)\b', clause, re.I):
+        return segment
+    new = clause
+    side = re.compile(r'\b(north|south|east|west)(ern)?(?=\s+(?:long\s+)?(?:side|edge)\s+of\b)', re.I)
+    matches = list(side.finditer(new))
+    if len(matches) == 1 and anchor.get('side'):
+        m = matches[0]
+        value = anchor['side'] + ('ern' if m.group(2) else '')
+        new = new[:m.start()] + value + new[m.end():]
+    end = re.compile(r'(?<=\bthe\s)(north|south|east|west)(ern)?(?=\s+end\b)', re.I)
+    matches = list(end.finditer(new))
+    if len(matches) == 1 and anchor.get('end'):
+        m = matches[0]
+        value = anchor['end'] + ('ern' if m.group(2) else '')
+        new = new[:m.start()] + value + new[m.end():]
+    for field, role in (('end_distance', 'end'), ('edge_distance', 'edge')):
+        value = anchor.get(field)
+        pattern = re.compile(rf'(?<![\d.])(\d+(?:\.\d+)?)\s*m\b(?=[^,;]{{0,35}}\b{role}\b)', re.I)
+        matches = list(pattern.finditer(new))
+        if value is not None and len(matches) == 1:
+            m = matches[0]
+            new = new[:m.start(1)] + str(value) + new[m.end(1):]
+    if new == clause or segment.count(clause) != 1:
+        return segment
+    return segment.replace(clause, new, 1)
+
+
 def _insert_guard(segment, sentences):
     """Do not insert after continuity markers or inside a dialogue tag."""
     suffix = re.search(r'(?:\s*<scenetrans>\s*)+$', segment)
@@ -413,7 +512,45 @@ def _insert_guard(segment, sentences):
     return segment[:point].rstrip()+'\n'+' '.join(sentences)+'\n\n'+segment[point:].lstrip()
 
 
-def _repair_grouped_offscreen(parts, context, spec):
+def _cast_declaration(segment, guard):
+    """Recognize only explicit counts with an explicit visibility time scope."""
+    pattern = re.compile(
+        r'\b(?:Exactly\s+)?(?P<count>\d+)\s+(?:characters?|people|persons?)\s+'
+        r'(?:is|are)\s+visible\s+(?P<scope>throughout (?:this|the) shot|'
+        r'at the (?:opening|start) of (?:this|the) shot)(?:\s*:\s*[^.\n]*)?\.', re.I)
+    matches = list(pattern.finditer(segment))
+    expected_scope = guard.get('cast_scope')
+    matches = [m for m in matches if
+               (m.group('scope').lower().startswith('throughout') and expected_scope == 'whole_shot') or
+               (not m.group('scope').lower().startswith('throughout') and expected_scope == 'opening')]
+    if len(matches) != 1:
+        return 'unknown', None
+    match = matches[0]
+    expected = set(re.findall(r'<Subject\s+(\d+)>', guard.get('cast_sentence') or ''))
+    actual = set(re.findall(r'<Subject\s+(\d+)>', match.group(0)))
+    count = int(match.group('count'))
+    if guard.get('peripheral'):
+        return 'unknown', None
+    if count != len(guard.get('visible', [])) or (actual and actual != expected):
+        return 'conflict', match
+    if expected and actual != expected:
+        return 'unknown', None
+    return 'match', match
+
+
+def _confirmed_offscreen(context, spec):
+    shots = spec.get('shots', [])
+    if not shots:
+        return set()
+    return {s.subject_number for s in context.subjects
+            if getattr(s, 'entity_id', None) and all(
+                s.entity_id not in shot.get('peripheral', []) and
+                (s.entity_id in shot.get('absent_all_frames', []) or
+                 (shot.get('cast_scope') == 'whole_shot' and s.entity_id not in shot.get('visible', [])))
+                for shot in shots)}
+
+
+def _repair_grouped_offscreen(parts, context, spec, *, correction_mode=False):
     known = {s.subject_number for s in context.subjects
              if s.picture_number is not None}
     defined = {int(m) for m in re.findall(
@@ -435,7 +572,8 @@ def _repair_grouped_offscreen(parts, context, spec):
             line.strip(), re.I))
         if (not is_group or not ids or len(ids) != len(set(ids)) or
                 not set(ids) <= known & defined or set(ids) & seen or
-                set(ids) & visible):
+                set(ids) & visible or
+                (correction_mode and not set(ids) <= _confirmed_offscreen(context, spec))):
             rows.append(line)
             continue
         for number in ids:
@@ -462,7 +600,7 @@ def _has_definition(body, token):
                for line in body.splitlines() for m in [_START_LABEL.match(line)])
 
 
-def _repair_scoped_retention(parts, context, spec):
+def _repair_scoped_retention(parts, context, spec, *, correction_mode=False, single=False, skip=0):
     """Normalize explicit reference roles only, with source-owned identities.
 
     Never convert an arbitrary invalid marker or invent a missing reference.
@@ -492,6 +630,7 @@ def _repair_scoped_retention(parts, context, spec):
         number = int(number)
         picture = bindings.get(number)
         if (picture is None or number in visible or len(definitions.get(label, [])) != 1
+                or (correction_mode and number not in _confirmed_offscreen(context, spec))
                 or {int(n) for n in PICTURE.findall(definitions[label][0])} != {picture}
                 or set(map(int, PICTURE.findall(scope))) - {picture}
                 or sum(bool(_START_LABEL.match(r) and _START_LABEL.match(r).group(1) == label)
@@ -500,9 +639,76 @@ def _repair_scoped_retention(parts, context, spec):
         if not (re.search(r'\b(?:outside (?:the|both) frames?|off[- ]screen|out of frame)\b', detail, re.I)
                 and re.search(r'\bno on[- ]screen retention applies\b', detail, re.I)):
             continue
+        if single and skip:
+            skip -= 1
+            continue
         rows[i] = f'{label}: weak_reference - assigned identity reference only; {detail}'
         notes.append(('RETENTION_OFFSCREEN_ROLE', label+' normalized explicit off-screen identity role',
                       'retention_analysis', None))
+        if single:
+            parts['retention_analysis'] = '\n'.join(rows)
+            return notes
+
+    # Absence in one opening frame is not proof of absence across the take.
+    shots = spec.get('shots', [])
+    offscreen = _confirmed_offscreen(context, spec) if correction_mode else set()
+    if offscreen:
+        for subject in context.subjects:
+            eid = getattr(subject, 'entity_id', None)
+            number = subject.subject_number
+            picture = subject.picture_number
+            label = f'<Subject {number}>'
+            if (not eid or number not in offscreen or picture is None or len(definitions.get(label, [])) != 1 or
+                    set(map(int, PICTURE.findall(definitions[label][0]))) != {picture} or
+                    any(_START_LABEL.match(row) and _START_LABEL.match(row).group(1) == label for row in rows)):
+                continue
+            if single and skip:
+                skip -= 1
+                continue
+            row = (f'{label}: weak_reference - assigned identity reference only; '
+                   'preserve the resolved edit and visibility, without adding an appearance.')
+            rows.append(row)
+            notes.append(('RETENTION_SUBJECT_MISSING', row + '; source: complete shot visibility and subject binding',
+                          'retention_analysis', None))
+            if single:
+                parts['retention_analysis'] = '\n'.join(rows)
+                return notes
+
+    # A portrait mentioned only as the assigned Subject's source is provenance,
+    # provided it has no independent definition and is not shared.
+    for number, picture in bindings.items():
+        owner = f'<Subject {number}>'
+        token = f'<Picture {picture}>'
+        if sum(p == picture for p in bindings.values()) != 1 or token in definitions:
+            continue
+        if any(key != owner and key.startswith('<Subject ') and
+               any(token in line for line in values) for key, values in definitions.items()):
+            continue
+        subject_rows = [(i, _RETAIN.match(row)) for i, row in enumerate(rows)
+                        if _START_LABEL.match(row) and _START_LABEL.match(row).group(1) == owner]
+        picture_rows = [(i, _RETAIN.match(row)) for i, row in enumerate(rows)
+                        if _START_LABEL.match(row) and _START_LABEL.match(row).group(1) == token]
+        if (len(definitions.get(owner, [])) != 1 or token not in definitions[owner][0] or
+                len(subject_rows) != 1 or len(picture_rows) != 1):
+            continue
+        owner_i, owner_match = subject_rows[0]
+        picture_i, picture_match = picture_rows[0]
+        if (owner_match is None or picture_match is None or owner_match.group(2) not in _VISUAL or
+                owner_match.group(2) != picture_match.group(2)):
+            continue
+        tail = rows[picture_i][picture_match.end():].strip().lstrip('-–—').strip()
+        if not tail or re.search(r'\b(?:keyframes?|first frame|last frame|composition anchor|storyboard|shot.planning)\b', rows[picture_i], re.I):
+            continue
+        if single and skip:
+            skip -= 1
+            continue
+        rows[owner_i] = rows[owner_i].rstrip() + f' For {token}: {tail}'
+        rows.pop(picture_i)
+        notes.append(('RETENTION_SUBJECT_PROVENANCE',
+                      f'{token} folded into {owner}; source: unique subject binding', 'retention_analysis', None))
+        if single:
+            parts['retention_analysis'] = '\n'.join(rows)
+            return notes
 
     # The canonical environment Subject and its source Pictures are known from
     # PromptContext, not inferred from arbitrary labels in the generated draft.
@@ -568,10 +774,16 @@ def _repair_scoped_retention(parts, context, spec):
                     additions.append(f'{reference} are assigned{tail if tail.startswith(",") else " "+tail}')
                 else:
                     continue
+                if single and skip:
+                    skip -= 1
+                    additions.pop()
+                    continue
                 removed.add(i)
                 notes.append(('RETENTION_ENVIRONMENT_PROVENANCE',
                               reference+' folded into '+env+' without changing its role',
                               'retention_analysis', None))
+                if single:
+                    break
         if removed:
             rows[owner_i] = rows[owner_i].rstrip() + ' ' + ' '.join(additions)
             rows = [r for i, r in enumerate(rows) if i not in removed]
@@ -580,17 +792,139 @@ def _repair_scoped_retention(parts, context, spec):
     return notes
 
 
-def repair_delivery(prompt, context):
+def _with_audio_task(summary):
+    """Ensure the task bracket declares the assigned audio reference."""
+    summary = summary or ''
+    match = re.match(r'^\s*\[(?P<body>[^\]]*)\]', summary)
+    if match is None:
+        return '[reference generation + audio reference] ' + summary.lstrip()
+    items = [item.strip() for item in match.group('body').split('+') if item.strip()]
+    if 'audio reference' in [item.casefold() for item in items]:
+        return summary
+    items.append('audio reference')
+    return summary[:match.start('body')] + ' + '.join(items) + summary[match.end('body'):]
+
+
+def _repair_audio_reference(parts, transport, notes):
+    """Declare the production voice reference once, without touching the speech IR."""
+    if transport.get('audio') != [PRODUCTION_AUDIO]:
+        return
+    token = f'<Audio {PRODUCTION_AUDIO}>'
+    for key in FIELDS:
+        cleaned = AUDIO_CONFLICT.sub('', parts[key])
+        if cleaned != parts[key]:
+            parts[key] = cleaned
+            notes.append(('AUDIO_CONFLICT_REMOVED',
+                          'removed a statement that contradicts the declared Audio 1 reference',
+                          key, None))
+    entry = re.search(rf'(?m)^\s*{re.escape(token)}[^\n]*$', parts['retention_analysis'])
+    if entry is None:
+        parts['retention_analysis'] = _add_once(parts['retention_analysis'], AUDIO_RETENTION)
+        notes.append(('AUDIO_REFERENCE_MISSING', AUDIO_RETENTION, 'retention_analysis', None))
+    elif not re.match(rf'^\s*{re.escape(token)}[^:\n]*:\s*reference\b', entry.group(0)):
+        parts['retention_analysis'] = parts['retention_analysis'].replace(
+            entry.group(0), AUDIO_RETENTION, 1)
+        notes.append(('AUDIO_RETENTION_VALUE', AUDIO_RETENTION, 'retention_analysis', None))
+    if not _has_definition(parts['subject_definitions'], token):
+        parts['subject_definitions'] = _add_once(parts['subject_definitions'], AUDIO_DEFINITION)
+        notes.append(('AUDIO_REFERENCE_MISSING', AUDIO_DEFINITION, 'subject_definitions', None))
+    summary = _with_audio_task(parts['summary'])
+    if summary != parts['summary']:
+        parts['summary'] = summary
+        notes.append(('TASK_TYPE_AUDIO', 'summary declares the assigned audio reference',
+                      'summary', None))
+
+
+def _repair_identity_pairs(text, context):
+    """Repair one token only when an exact name and another binding agree."""
+    notes = []
+    subjects = list(context.subjects)
+    for subject in subjects:
+        label = getattr(subject, 'label', '')
+        picture = subject.picture_number
+        if not label or picture is None or sum(getattr(s, 'label', '').casefold() == label.casefold() for s in subjects) != 1:
+            continue
+        pattern = re.compile(rf'(?<!\w){re.escape(label)}\s*\(\s*<Subject\s+(\d+)>\s*,\s*<Picture\s+(\d+)>\s*\)', re.I)
+        def replace_pair(match):
+            if text.rfind('<d>', 0, match.start()) > text.rfind('</d>', 0, match.start()):
+                return match.group(0)
+            number, pic = map(int, match.groups())
+            if number == subject.subject_number and pic != picture:
+                replacement = match.group(0)[:match.start(2)-match.start()] + str(picture) + match.group(0)[match.end(2)-match.start():]
+            elif pic == picture and number != subject.subject_number and sum(s.picture_number == picture for s in subjects) == 1:
+                replacement = match.group(0)[:match.start(1)-match.start()] + str(subject.subject_number) + match.group(0)[match.end(1)-match.start():]
+            else:
+                return match.group(0)
+            notes.append(('IDENTITY_PICTURE_MISMATCH', f'{match.group(0)} -> {replacement}; source: canonical subject registry', None, None))
+            return replacement
+        text = pattern.sub(replace_pair, text)
+    return text, notes
+
+
+def _owner_mismatches(text, spec):
+    owners = spec.get('reference_owners', [])
+    for owner in owners:
+        label = owner.get('label', '')
+        picture = owner.get('picture')
+        if (not label or picture is None or
+                sum(item.get('label', '').casefold() == label.casefold() for item in owners) != 1):
+            continue
+        pattern = re.compile(rf'(?<!\w){re.escape(label)}\s*\(\s*<Picture\s+(\d+)>\s*\)', re.I)
+        for match in pattern.finditer(text):
+            if text.rfind('<d>', 0, match.start()) > text.rfind('</d>', 0, match.start()):
+                continue
+            if int(match.group(1)) != picture:
+                yield owner, match
+
+
+def repair_delivery(prompt, context, *, correction_mode=False):
     """Repair exact, positive obligations only; never rewrite arbitrary prose.
 
     Return (text, list[(code, detail, section, shot)]). Source and H3 output are
     not conflated. Unknown/conflicting video references are not repaired by guess.
     """
+    identity_notes = []
+    if correction_mode:
+        prompt, identity_notes = _repair_identity_pairs(prompt, context)
     spec=_spec(context); parts=_parts(prompt)
     if not spec or parts is None:
         return prompt, []
-    notes=_repair_grouped_offscreen(parts, context, spec)
-    notes.extend(_repair_scoped_retention(parts, context, spec))
+    if correction_mode:
+        matches = list(_owner_mismatches(prompt, spec))
+        for owner, match in reversed(matches):
+            before = match.group(1)
+            after = str(owner['picture'])
+            prompt = prompt[:match.start(1)] + after + prompt[match.end(1):]
+            identity_notes.append(('REFERENCE_OWNER_MISMATCH',
+                                   f'{owner["label"]}: Picture {before} -> Picture {after}; '
+                                   f'source: entity {owner["entity_id"]}', None, None))
+        parts = _parts(prompt)
+    notes=identity_notes + _repair_grouped_offscreen(parts, context, spec, correction_mode=correction_mode)
+    notes.extend(_repair_scoped_retention(parts, context, spec, correction_mode=correction_mode))
+    if correction_mode:
+        colors = {p['color'].casefold() for p in spec.get('proxies', []) if p.get('color')}
+        if len(colors) > 1:
+            for field in ('subject_definitions', 'summary', 'detailed_description'):
+                chunks = re.split(r'(<d>.*?</d>)', parts[field], flags=re.S)
+                for i in range(0, len(chunks), 2):
+                    chunks[i], count = re.subn(r'\bgr(?:e|a)y proxies\b', 'coloured proxies', chunks[i], flags=re.I)
+                    if count:
+                        notes.append(('REFERENCE_PROXY_GENERALIZATION',
+                                      'grey proxies -> coloured proxies; source: proxy registry', field, None))
+                parts[field] = ''.join(chunks)
+        for field, code in (('subject_definitions', 'REFERENCE_DUPLICATE_DEFINITION'),
+                            ('retention_analysis', 'RETENTION_DUPLICATE_ENTRY')):
+            lines = parts[field].splitlines()
+            seen = set()
+            kept = []
+            for line in lines:
+                if _START_LABEL.match(line) and line in seen:
+                    notes.append((code, f'{line!r} -> removed identical duplicate; source: existing entry', field, None))
+                    continue
+                if _START_LABEL.match(line):
+                    seen.add(line)
+                kept.append(line)
+            parts[field] = '\n'.join(kept)
     transport=spec['transport']; n=transport['number']
     if transport['state']=='declared' and set(map(int,VIDEO.findall(prompt))) <= {n}:
         token=f'<Video {n}>'
@@ -623,7 +957,20 @@ def repair_delivery(prompt, context):
             if definition is None:
                 continue
             line = definition.group(0)
+            if correction_mode:
+                # Only a colour directly modifying the proxy is a proxy colour.
+                match = re.search(r'\b(?P<color>black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', line, re.I)
+                if match and match.group('color').casefold() != color.casefold():
+                    corrected = line[:match.start('color')] + color + line[match.end('color'):]
+                    parts['subject_definitions'] = (parts['subject_definitions'][:definition.start()] + corrected +
+                                                     parts['subject_definitions'][definition.end():])
+                    notes.append(('REFERENCE_PROXY_BINDING',
+                                  f'{subject}: {match.group("color")} -> {color}; source: proxy registry',
+                                  'subject_definitions', None))
+                    line = corrected
             if color.casefold() in line.casefold() and token in line:
+                continue
+            if correction_mode and re.search(r'\b(?:black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', line, re.I):
                 continue
             sentence=f' The {color} proxy in {token} represents this subject; the assigned Picture defines the real appearance.'
             parts['subject_definitions']=(parts['subject_definitions'][:definition.end()]+sentence+
@@ -635,18 +982,33 @@ def repair_delivery(prompt, context):
             sentence=f'Follow {token} for the camera, framing, blocking and cuts; replace the proxy appearance.'
             parts['detailed_description']=detailed[:first.start()].rstrip()+'\n'+sentence+'\n'+detailed[first.start():]
             notes.append(('REFERENCE_PREVIS_MISSING',sentence,'detailed_description',None))
+    _repair_audio_reference(parts, transport, notes)
     body=parts['detailed_description']
     guards={s['number']:s for s in spec['shots']}
     for number,start,end in reversed(_segments(body)):
-        segment=body[start:end]; guard=guards.get(number)
+        segment=body[start:end]; original_segment=segment; guard=guards.get(number)
         if guard is None: continue
         added=[]
         if guard['cast_sentence'] and guard['cast_sentence'] not in segment:
-            added.append(('CAST_LOCK_MISSING',guard['cast_sentence']))
+            state, match = _cast_declaration(segment, guard)
+            if correction_mode and state == 'conflict':
+                original = match.group(0)
+                segment = segment[:match.start()] + guard['cast_sentence'] + segment[match.end():]
+                notes.append(('CAST_LOCK_CONTRADICTION', original + ' -> ' + guard['cast_sentence'],
+                              'detailed_description', number))
+            elif not correction_mode:
+                added.append(('CAST_LOCK_MISSING',guard['cast_sentence']))
         for anchor in guard['anchors']:
             if _anchor_conflicts(segment,anchor):
+                if correction_mode:
+                    corrected = _repair_anchor(segment, anchor)
+                    if corrected != segment:
+                        notes.append(('STAGING_LOCK_CONTRADICTION',
+                                      f'{segment!r} -> {corrected!r}; source: {anchor["fact_ids"]}',
+                                      'detailed_description', number))
+                        segment = corrected
                 continue
-            if not _local_anchor_present(segment,anchor):
+            if not correction_mode and not _local_anchor_present(segment,anchor):
                 added.append(('STAGING_LOCK_MISSING',anchor['sentence']))
         # Do not impose total silence on takes using audio reuse/reference, whose
         # audible layers are not completely modelled by the current contract.
@@ -656,14 +1018,44 @@ def repair_delivery(prompt, context):
                     added.append(('SPEECH_GAP_UNSTATED',sentence))
         if added:
             segment=_insert_guard(segment,[s for _,s in added])
-            body=body[:start]+segment+body[end:]
             notes.extend((code,s,'detailed_description',number) for code,s in added)
+        if segment != original_segment:
+            body=body[:start]+segment+body[end:]
     parts['detailed_description']=body.strip()
     rebuilt=_join_parts(parts)
     # Report substitutions too, even if they required no added line.
     if rebuilt != _join_parts(_parts(prompt)) and not notes:
         notes.append(('REFERENCE_PREVIS_MISSING','Restored numbered structural reference.','subject_definitions',None))
     return (rebuilt,notes) if notes else (prompt,[])
+
+
+def _check_audio_reference(parts, prompt, findings):
+    """Verify the one declared production voice reference; never assign it to everyone."""
+    token = f'<Audio {PRODUCTION_AUDIO}>'
+    if not _has_definition(parts['subject_definitions'], token):
+        findings.repairable('AUDIO_REFERENCE_MISSING',
+                            f'{token} is not declared in subject_definitions',
+                            'subject_definitions')
+    entry = re.search(rf'(?m)^\s*{re.escape(token)}[^\n:]*:\s*(?P<value>[a-z_]+)\b',
+                      parts['retention_analysis'])
+    if entry is None:
+        findings.repairable('AUDIO_REFERENCE_MISSING', f'{token} has no retention entry',
+                            'retention_analysis')
+    elif entry.group('value') != 'reference':
+        findings.repairable('AUDIO_RETENTION_VALUE',
+                            f'{token} must use "reference", not {entry.group("value")!r}',
+                            'retention_analysis')
+    if AUDIO_CONFLICT.search(prompt):
+        findings.repairable('AUDIO_CONFLICT',
+                            f'the prompt denies the declared {token} reference',
+                            'retention_analysis')
+    match = re.match(r'^\s*\[(?P<body>[^\]]*)\]', parts['summary'])
+    declared = [] if match is None else [item.strip().casefold()
+                                         for item in match.group('body').split('+')]
+    if 'audio reference' not in declared:
+        findings.repairable('TASK_TYPE_AUDIO',
+                            'summary must declare "audio reference" for the assigned Audio 1',
+                            'summary')
 
 
 def check_delivery(prompt, context, findings):
@@ -694,6 +1086,8 @@ def check_delivery(prompt, context, findings):
     audio_used=set(map(int,AUDIO.findall(prompt)))
     if t['audio'] is not None and audio_used-set(t['audio']):
         findings.critical('REFERENCE_UNDECLARED_AUDIO',f'Unexpected audio IDs: {sorted(audio_used-set(t["audio"]))}')
+    if t.get('audio') == [PRODUCTION_AUDIO]:
+        _check_audio_reference(parts, prompt, findings)
     if t['pictures'] is not None:
         used_pictures=set(map(int,PICTURE.findall(prompt)))
         if used_pictures-set(t['pictures']):
@@ -712,9 +1106,30 @@ def check_delivery(prompt, context, findings):
         if not re.search(rf'(?m)^\s*{re.escape(token)}[^\n:]*:\s*(fully_preserved|partially_preserved|attribute_transfer|weak_reference)\b',parts['retention_analysis']):
             findings.critical('RETENTION_SUBJECT_MISSING',f'{token} lacks a numbered retention entry','retention_analysis')
     bindings={s.subject_number:s.picture_number for s in context.subjects}
+    for owner, match in _owner_mismatches(prompt, spec):
+        findings.critical('REFERENCE_OWNER_MISMATCH',
+                          f'{owner["label"]} has Picture {match.group(1)}, expected Picture {owner["picture"]}')
     for a,b in re.findall(r'\(\s*<Subject\s+(\d+)>\s*,\s*<Picture\s+(\d+)>\s*\)',prompt):
         if int(a) in bindings and bindings[int(a)] is not None and bindings[int(a)]!=int(b):
             findings.critical('IDENTITY_PICTURE_MISMATCH',f'<Subject {a}> is not <Picture {b}>')
+    for proxy in spec.get('proxies', []):
+        token = f'<Subject {proxy["subject"]}>'
+        lines = [line for line in parts['subject_definitions'].splitlines()
+                 if _START_LABEL.match(line) and _START_LABEL.match(line).group(1) == token]
+        if len(lines) != 1:
+            continue
+        colors = re.findall(r'\b(black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', lines[0], re.I)
+        if len(colors) == 1 and colors[0].casefold() != proxy['color'].casefold():
+            findings.repairable('REFERENCE_PROXY_BINDING',
+                                f'{token} proxy is {colors[0]}, expected {proxy["color"]}',
+                                'subject_definitions')
+    proxy_colors = {p['color'].casefold() for p in spec.get('proxies', []) if p.get('color')}
+    if len(proxy_colors) > 1:
+        for field in ('subject_definitions', 'summary', 'detailed_description'):
+            prose = re.sub(r'<d>.*?</d>', '', parts[field], flags=re.S)
+            if re.search(r'\bgr(?:e|a)y proxies\b', prose, re.I):
+                findings.repairable('REFERENCE_PROXY_GENERALIZATION',
+                                    'grey proxies conflicts with the assigned proxy colors', field)
     # Character count: exact generated guard is checked, free prose remains unverified.
     body=parts['detailed_description']; guards={s['number']:s for s in spec['shots']}
     for num,start,end in _segments(body):
@@ -729,7 +1144,13 @@ def check_delivery(prompt, context, findings):
             else:
                 findings.unknown(f'CAST_UNVERIFIED: [Shot {num}] insufficient raster evidence for exact count')
         elif g['cast_sentence'] not in segment:
-            findings.repairable('CAST_LOCK_MISSING',g['cast_sentence'],'detailed_description',num)
+            state, match = _cast_declaration(segment, g)
+            if state == 'conflict':
+                findings.critical('CAST_LOCK_CONTRADICTION',
+                                  f'Expected protected cast: {g["cast_sentence"]}; found {match.group(0)}',
+                                  'detailed_description', num)
+            elif state == 'unknown':
+                findings.unknown(f'CAST_UNVERIFIED: [Shot {num}] no recognizable declaration for the protected scope')
         else:
             # Detect conflicting canonical count declarations, not arbitrary paraphrases.
             expected=len(g['visible'])
@@ -747,7 +1168,7 @@ def check_delivery(prompt, context, findings):
                 else:
                     findings.critical('STAGING_LOCK_CONTRADICTION',conflict+'; source '+','.join(a['fact_ids']),'detailed_description',num)
             if not conflicts and not _local_anchor_present(segment,a):
-                findings.repairable('STAGING_LOCK_MISSING',a['sentence']+' Source: '+','.join(a['fact_ids']),'detailed_description',num)
+                findings.unknown(f'STAGING_UNVERIFIED: [Shot {num}] station wording cannot be confirmed; source '+','.join(a['fact_ids']))
         if t['audio'] == [] and not AUDIO.search(prompt):
             for sentence in _speech_gap_sentences(context,num):
                 if sentence not in segment:
@@ -863,7 +1284,11 @@ def _check_h3_format(parts, context, spec, findings):
     for m in re.finditer(r'<d>(.*?)</d>',d,re.S):
         if not re.match(r'^\[[^\]\n]+\]\s+\S',m.group(1)):
             findings.critical('SPEECH_TAG_FORMAT','dialogue must begin with a language label and words','detailed_description')
-        if not re.search(r'[.!?]\s*$',m.group(1)) and '<cutoff>' not in d:
+        canonical = any(getattr(event, 'language', None) is not None and
+                        getattr(event, 'text', None) is not None and
+                        m.group(1).strip() == f'[{event.language}] {event.text}'.strip()
+                        for event in context.speech)
+        if not canonical and not re.search(r'[.!?]\s*$',m.group(1)) and '<cutoff>' not in d:
             # Never silently change protected authored dialogue punctuation.
             findings.critical('SPEECH_SOURCE_PUNCTUATION','complete dialogue must end in basic punctuation; correct the source contract if necessary','detailed_description')
     if spec['transport']['audio']==[]:

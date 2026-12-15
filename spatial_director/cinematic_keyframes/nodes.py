@@ -379,8 +379,6 @@ class SpatialDirectorCinematicKeyframeControl(io.ComfyNode):
     @classmethod
     def execute(cls, positive, latent, vae, shot_library_json="", keyframe_bindings="",
                 debug_data="", spatial_facts_json="", enabled=True) -> io.NodeOutput:
-        from . import h3_adapter
-
         manifest, library_note = store.read_manifest_json(shot_library_json)
         gallery_enabled = manifest.get("enabled", True) is not False
         if not enabled or not gallery_enabled:
@@ -400,55 +398,94 @@ class SpatialDirectorCinematicKeyframeControl(io.ComfyNode):
                                             str(error),
                                             "The conditioning is returned unchanged."]))
 
+        positive, document, text = run_keyframe_control(
+            positive, latent, vae, manifest, bindings, debug_data, spatial_facts_json,
+            enabled=True, library_note=library_note)
         if not bindings.bindings:
-            notes = [library_note] if library_note else []
-            document = _timeline(manifest, [], enabled=True, notes=notes)
-            return io.NodeOutput(positive, json.dumps(document, ensure_ascii=False, indent=2),
-                                 "\n".join([CONTROL_HEADER, "", "Status: NO BINDINGS",
-                                            "The director selected no cinematic keyframe.",
-                                            "The conditioning is returned unchanged."]
-                                           + [f"Note: {note}" for note in notes]))
-
-        try:
-            size = h3_adapter.latent_size(latent)
-        except h3_adapter.GuideError as error:
-            raise ValueError(f"SpatialDirector Cinematic Keyframe Control: {error}") from error
-
-        before = h3_adapter.conditioning_signature(positive)
-        notes = [library_note] if library_note else []
-        validation = validate(bindings.bindings, manifest, debug_data, spatial_facts_json,
-                              h3_frame_count=size["frames"])
-        library_name = store.resolve_library_name(manifest.get("library_id"))
-        positive, applied, attach_notes = h3_adapter.attach_guides(
-            positive, latent, vae, validation.plans, library_name=library_name)
-        notes.extend(attach_notes)
-        if bindings.storyboard_sha256:
-            notes.append(f"Bindings were parsed from storyboard sha256 "
-                         f"{bindings.storyboard_sha256[:16]}\u2026")
-        if (bindings.library_revision
-                and manifest.get("revision") not in (None, bindings.library_revision)):
-            notes.append(f"The library revision changed from {bindings.library_revision} to "
-                         f"{manifest.get('revision')} after the storyboard was parsed; cards were "
-                         f"resolved by their stable id.")
-        if (bindings.library_content_revision
-                and manifest.get("content_revision") not in (None, bindings.library_content_revision)):
-            notes.append(f"The gallery content revision changed from "
-                         f"{bindings.library_content_revision} to "
-                         f"{manifest.get('content_revision')} after the storyboard was parsed; "
-                         f"cards were resolved by their stable UUID and verified sha256.")
-
-        preservation = h3_adapter.preservation(positive, before)
-        document = _timeline(manifest, validation.plans, enabled=True, applied=applied,
-                             h3=size, notes=notes,
-                             library_revision=bindings.library_revision,
-                             storyboard_sha256=bindings.storyboard_sha256,
-                             preservation=preservation)
-        text = validation_report(validation, library=manifest,
-                                 available=len(store.enabled_cards(manifest)),
-                                 selected=len(bindings.bindings), preservation=preservation,
-                                 extra_notes=notes)
+            return io.NodeOutput(positive, json.dumps(document, ensure_ascii=False, indent=2), text)
         return io.NodeOutput(positive, json.dumps(document, ensure_ascii=False, indent=2), text,
                              ui=ui.PreviewText(text))
+
+
+def run_keyframe_control(positive, latent, vae, manifest, bindings, debug_data="",
+                         spatial_facts_json="", enabled=True, *, library_note="",
+                         include_take=False):
+    """Shared executor of the legacy and V2 Keyframe Control nodes.
+
+    ``manifest`` is the runtime gallery manifest, ``bindings`` a :class:`BindingDocument`.
+    Returns ``(positive, timeline_document, diagnostics_text)``. The stock H3 guide node,
+    ``validate()`` and ``h3_adapter`` are called unchanged.
+    """
+    from . import h3_adapter
+
+    manifest = manifest if isinstance(manifest, dict) else {}
+    gallery_enabled = manifest.get("enabled", True) is not False
+    if not enabled or not gallery_enabled:
+        document = _timeline(manifest, [], enabled=False)
+        text = (_disabled_report() if not enabled else
+                "\n".join([CONTROL_HEADER, "", "Status: DISABLED BY THE SHOT LIBRARY",
+                           "CINEMATIC KEYFRAMES is OFF: the conditioning is returned "
+                           "unchanged."]))
+        return positive, document, text
+
+    if not bindings.bindings:
+        notes = [library_note] if library_note else []
+        document = _timeline(manifest, [], enabled=True, notes=notes)
+        text = "\n".join([CONTROL_HEADER, "", "Status: NO BINDINGS",
+                          "The director selected no cinematic keyframe.",
+                          "The conditioning is returned unchanged."]
+                         + [f"Note: {note}" for note in notes])
+        return positive, document, text
+
+    try:
+        size = h3_adapter.latent_size(latent)
+    except h3_adapter.GuideError as error:
+        raise ValueError(f"SpatialDirector Cinematic Keyframe Control: {error}") from error
+
+    before = h3_adapter.conditioning_signature(positive)
+    notes = [library_note] if library_note else []
+    validation = validate(bindings.bindings, manifest, debug_data, spatial_facts_json,
+                          h3_frame_count=size["frames"])
+    library_name = store.resolve_library_name(manifest.get("library_id"))
+    positive, applied, attach_notes = h3_adapter.attach_guides(
+        positive, latent, vae, validation.plans, library_name=library_name)
+    notes.extend(attach_notes)
+    if bindings.storyboard_sha256:
+        notes.append(f"Bindings were parsed from storyboard sha256 "
+                     f"{bindings.storyboard_sha256[:16]}\u2026")
+    if (bindings.library_revision
+            and manifest.get("revision") not in (None, bindings.library_revision)):
+        notes.append(f"The library revision changed from {bindings.library_revision} to "
+                     f"{manifest.get('revision')} after the storyboard was parsed; cards were "
+                     f"resolved by their stable id.")
+    if (bindings.library_content_revision
+            and manifest.get("content_revision") not in (None, bindings.library_content_revision)):
+        notes.append(f"The gallery content revision changed from "
+                     f"{bindings.library_content_revision} to "
+                     f"{manifest.get('content_revision')} after the storyboard was parsed; "
+                     f"cards were resolved by their stable UUID and verified sha256.")
+
+    preservation = h3_adapter.preservation(positive, before)
+    take = None
+    if include_take:
+        take_info = validation.take or {}
+        fps = take_info.get("fps")
+        frame_count = take_info.get("frame_count")
+        duration = None
+        if isinstance(fps, (int, float)) and not isinstance(fps, bool) and fps > 0 \
+                and isinstance(frame_count, (int, float)) and not isinstance(frame_count, bool):
+            duration = float(frame_count) / float(fps)
+        take = {"fps": fps, "frame_count": frame_count, "duration_s": duration}
+    document = _timeline(manifest, validation.plans, enabled=True, applied=applied,
+                         h3=size, notes=notes,
+                         library_revision=bindings.library_revision,
+                         storyboard_sha256=bindings.storyboard_sha256,
+                         preservation=preservation, take=take)
+    text = validation_report(validation, library=manifest,
+                             available=len(store.enabled_cards(manifest)),
+                             selected=len(bindings.bindings), preservation=preservation,
+                             extra_notes=notes)
+    return positive, document, text
 
 
 def _disabled_report() -> str:
@@ -457,13 +494,13 @@ def _disabled_report() -> str:
 
 
 def _timeline(manifest, plans, *, enabled, applied=None, h3=None, notes=(),
-              library_revision=0, storyboard_sha256="", preservation=None) -> dict:
+              library_revision=0, storyboard_sha256="", preservation=None, take=None) -> dict:
     cards = store.enabled_cards(manifest)
     guides = [plan.as_dict() for plan in plans]
     counts = {}
     for plan in plans:
         counts[plan.status] = counts.get(plan.status, 0) + 1
-    return timeline_document(
+    document = timeline_document(
         enabled=bool(enabled),
         library_id=str((manifest or {}).get("library_id") or ""),
         library_revision=int((manifest or {}).get("revision") or 0),
@@ -480,3 +517,6 @@ def _timeline(manifest, plans, *, enabled, applied=None, h3=None, notes=(),
         guides=guides,
         notes=list(notes),
     )
+    if take is not None:
+        document["take"] = take
+    return document

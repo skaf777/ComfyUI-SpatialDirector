@@ -8,13 +8,14 @@ class RestoreTests(unittest.TestCase):
         _,card,_,_=fixture()
         source='SOURCE AUTHORITY: Geometry is resolved. <Video 1> is the corresponding previs. This text supplies appearance only.'
         t=g.resolve_transport(card,'',author_text=source)
-        self.assertEqual((t['state'],t['number'],t['source']),('declared',1,'storyboard_declaration'))
-        self.assertIsNone(t['audio']);self.assertIsNone(t['pictures'])
-        self.assertEqual(g.resolve_transport(card,'',author_text='A figure in <Video 1>.')['state'],'unknown')
+        # Blank now resolves to the production assignment, not to "unknown".
+        self.assertEqual((t['state'],t['number'],t['source']),('declared',1,'production_profile'))
+        self.assertEqual(t['audio'],[1]);self.assertIsNone(t['pictures'])
+        self.assertEqual(g.resolve_transport(card,'',author_text='A figure in <Video 1>.')['state'],'declared')
         self.assertEqual(g.resolve_transport(card,'{"previs":0}',author_text=source)['state'],'absent')
         self.assertEqual(g.resolve_transport(card,'{"previs":2}',author_text=source)['number'],2)
         view=g.request_view('[IDENTITY]\n[/IDENTITY]\nVIDEO | unassigned | no reference video number is supplied',t)
-        self.assertIn('STORYBOARD_DECLARATION',view);self.assertIn('<Video 1>',view)
+        self.assertIn('PRODUCTION_PROFILE',view);self.assertIn('<Video 1>',view)
         with self.assertRaises(ValueError):
             g.resolve_transport(card,'',author_text=source+'\nSOURCE AUTHORITY: <Video 2> is the corresponding previs.')
     def test_explicit_offscreen_line_normalized_and_idempotent(self):

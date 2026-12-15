@@ -1,0 +1,10 @@
+{
+  "diagnostics": {
+    "status": "FAIL",
+    "stage": "CORRECTOR",
+    "context_id": "f734f7ffcb47ea0f5d51d143eb467037",
+    "before_sha256": "43cc8bb2700380724c6d0146223c5398aa7341d7ae4a59c510890a592142c1d8",
+    "error": "the finished H3 prompt cannot be passed to MiniMax H3: RETENTION_VALUE: <Subject 4>: 'assigned' is not a visual retention value; REFERENCE_DUPLICATE_DEFINITION: <Video 1> has multiple definition lines; RETENTION_VALUE: <Subject 4> has invalid marker assigned; RETENTION_VALUE: <Picture 7> has invalid marker assigned; RETENTION_UNDEFINED_LABEL: <Picture 6> has no independent reference definition; RETENTION_UNDEFINED_LABEL: <Picture 8> has no independent reference definition; RETENTION_UNDEFINED_LABEL: <Picture 7> has no independent reference definition; RETENTION_SUBJECT_MISSING: <Subject 4> lacks a numbered retention entry"
+  },
+  "h3_prompt": null
+}

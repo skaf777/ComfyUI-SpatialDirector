@@ -30,7 +30,9 @@ or artistic text.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from collections import Counter
 from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
 import json
 import re
 
@@ -247,6 +249,27 @@ class PromptContext:
             if shot.start_s <= value < shot.end_s:
                 return shot
         return self.shots[-1] if self.shots and value == self.shots[-1].end_s else None
+
+
+def _audio_assignment(context):
+    """The protected Audio assignment of the delivery contract, if one is declared."""
+    raw = getattr(context, 'delivery_spec_json', '')
+    if not raw:
+        return None
+    try:
+        spec = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        return None
+    transport = spec.get('transport') if isinstance(spec, dict) else None
+    if not isinstance(transport, dict):
+        return None
+    audio = transport.get('audio')
+    if not audio:
+        return None
+    try:
+        return tuple(int(item) for item in audio)
+    except (TypeError, ValueError):
+        return None
 
 
 def _decimal(value) -> Decimal | None:
@@ -994,9 +1017,13 @@ def _check_task_type(context: PromptContext, summary: str, findings: _Findings) 
                               section='summary')
             continue
         if item in ('audio reuse', 'audio reference') and '<Audio' not in summary:
-            findings.critical('TASK_TYPE_UNASSIGNED_REFERENCE',
-                              f'task type {item!r} needs an assigned <Audio N> reference',
-                              section='summary')
+            assigned = _audio_assignment(context)
+            if item == 'audio reference' and assigned:
+                pass          # the protected contract assigns the voice reference
+            else:
+                findings.critical('TASK_TYPE_UNASSIGNED_REFERENCE',
+                                  f'task type {item!r} needs an assigned <Audio N> reference',
+                                  section='summary')
         if item in ('video editing', 'video continuation') and context.video_number is None:
             findings.critical('TASK_TYPE_UNASSIGNED_REFERENCE',
                               f'task type {item!r} needs an assigned <Video N> reference',
@@ -1054,8 +1081,19 @@ def _check_retention(context: PromptContext, body: str, declared: set[int],
                 findings.critical('RETENTION_VALUE',
                                   f'<Audio {number}>: {value!r} is not an audio retention value',
                                   section='retention_analysis')
-            findings.unknown('audio reference retention cannot be verified: the Director '
-                             'packet carries no audio assignment')
+            assigned = _audio_assignment(context)
+            if assigned is None:
+                findings.unknown('audio reference retention cannot be verified: the Director '
+                                 'packet carries no audio assignment')
+            elif number not in assigned:
+                findings.critical('REFERENCE_UNKNOWN_AUDIO',
+                                  f'retention_analysis names unassigned <Audio {number}>',
+                                  section='retention_analysis')
+            elif assigned == (1,) and value != 'reference':
+                findings.repairable('RETENTION_VALUE',
+                                    f'<Audio {number}> is the voice reference and must use '
+                                    f'"reference", not {value!r}',
+                                    section='retention_analysis')
 
 
 def _check_references(context: PromptContext, document: _Document, findings: _Findings) -> None:
@@ -1084,9 +1122,17 @@ def _check_references(context: PromptContext, document: _Document, findings: _Fi
                                   f'{name}: <Video {number}> is not the assigned structural '
                                   'video', section=name)
         if _AUDIO.search(body):
-            findings.unknown('audio reference numbers are declared by the prompt but the '
-                             'Director packet carries no audio assignment; they are not '
-                             'confirmed as physically attached')
+            assigned = _audio_assignment(context)
+            if assigned is None:
+                findings.unknown('audio reference numbers are declared by the prompt but the '
+                                 'Director packet carries no audio assignment; they are not '
+                                 'confirmed as physically attached')
+            else:
+                for number in {int(item) for item in _AUDIO.findall(body)}:
+                    if number not in assigned:
+                        findings.critical('REFERENCE_UNKNOWN_AUDIO',
+                                          f'{name}: <Audio {number}> is not the assigned voice '
+                                          'reference', section=name)
         if _DIALOGUE.search(body) and name != 'detailed_description':
             findings.critical('SPEECH_TAG_OUTSIDE_DESCRIPTION',
                               f'{name}: a <d> dialogue tag belongs only to the shot description',
@@ -1897,7 +1943,7 @@ def _repair_voice_binding(segment, tag, window, event, context):
     return edits, repairs
 
 
-def _repair_shots(context, body):
+def _repair_shots(context, body, *, exact=False):
     spans = _shot_spans(body)
     edits = []
     repairs = []
@@ -1925,10 +1971,20 @@ def _repair_shots(context, body):
                                    'detailed_description', 1))
             continue
         cut = _cut_timecode(text)
-        if canonical is None or cut is None:
+        if canonical is None:
+            continue
+        if cut is None:
+            if exact and len([s for s in context.shots if s.number == number]) == 1:
+                label = _SHOT.match(text)
+                if label:
+                    edits.append((start + label.end(), start + label.end(),
+                                  f' At {_mmss(canonical.start_s)},'))
+                    repairs.append(Finding('MONTAGE_MISSING_TIMECODE', 'repair',
+                                           f'[Shot {number}]: restored cut time',
+                                           'detailed_description', number))
             continue
         value, time_start, time_end = cut
-        if value != canonical.start_s and abs(value - canonical.start_s) <= Decimal('1.000'):
+        if value != canonical.start_s and (exact or abs(value - canonical.start_s) <= Decimal('1.000')):
             edits.append((start + time_start, start + time_end, _mmss(canonical.start_s)))
             repairs.append(Finding('MONTAGE_TIMECODE', 'repair',
                                    f'[Shot {number}]: cut time restored to '
@@ -2026,11 +2082,13 @@ def _repair_retention(body):
 
 
 def _repair_task_type(context, summary):
+    assigned = _audio_assignment(context)
+    task = '[reference generation' + (' + audio reference' if assigned else '') + '] '
     if re.match(r'^\s*\[[^\]]*\]', summary or ''):
         return summary, []
-    if not context.pictures and context.video_number is None:
+    if not context.pictures and context.video_number is None and not assigned:
         return summary, []
-    repaired = '[reference generation] ' + (summary or '').lstrip()
+    repaired = task + (summary or '').lstrip()
     return repaired, [Finding('TASK_TYPE_MISSING', 'repair',
                               'summary: restored the assigned reference-generation task type',
                               'summary')]
@@ -2057,7 +2115,7 @@ def _repair_subject_definition_layout(
                 'Normalized inline subject declaration', section='subject_definitions'),)
 
 
-def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Finding, ...]]:
+def repair_final_prompt(prompt: str, packet, findings=(), *, correction_mode=False) -> tuple[str, tuple[Finding, ...]]:
     """Apply only the repairs that follow unambiguously from the packet.
 
     The function re-derives its work from the packet instead of trusting the
@@ -2123,9 +2181,9 @@ def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Fi
             segment = body[start:end]
             if deterministic:
                 new_segment, segment_repairs = _repair_segment_deterministic(
-                    context, shot, number, segment)
+                    context, shot, number, segment, exact=correction_mode)
             else:
-                new_segment, segment_repairs = _repair_segment(context, shot, number, segment)
+                new_segment, segment_repairs = _repair_segment(context, shot, number, segment, exact=correction_mode)
             if new_segment != segment:
                 body_edits.append((start, end, new_segment))
             body_repairs.extend(segment_repairs)
@@ -2154,7 +2212,7 @@ def repair_final_prompt(prompt: str, packet, findings=()) -> tuple[str, tuple[Fi
     rebuilt = document.separator.join(lines)
     candidate = rebuilt if repairs else prompt
     from .delivery_guard import repair_delivery
-    candidate, delivery_repairs = repair_delivery(candidate, context)
+    candidate, delivery_repairs = repair_delivery(candidate, context, correction_mode=correction_mode)
     repairs.extend(Finding(code, 'repair', detail, section, shot)
                    for code, detail, section, shot in delivery_repairs)
     return candidate, tuple(_dedupe_findings(repairs))
@@ -2280,17 +2338,17 @@ def _explicit_speaker_names(segment, context, shot, number):
     return _apply_edits(segment, edits), notes
 
 
-def _repair_segment_deterministic(context, shot, number, segment):
+def _repair_segment_deterministic(context, shot, number, segment, *, exact=False):
     """Repair only the machine montage notation; speech is already canonical.
 
     The deterministic assembler wrote every protected speech sentence from the
     contract, so no speaker, word, language, voice or interval is re-derived here.
     """
-    edits, repairs = _repair_shots(context, segment)
+    edits, repairs = _repair_shots(context, segment, exact=exact)
     return _apply_edits(segment, edits), repairs
 
 
-def _repair_segment(context, shot, number, segment):
+def _repair_segment(context, shot, number, segment, *, exact=False):
     """Repair one shot segment; every edit is local to the segment string."""
     segment, format_repairs = _normalize_h3_time_notation(segment, number)
     segment, identity_repairs = _explicit_speaker_names(segment, context, shot, number)
@@ -2335,7 +2393,7 @@ def _repair_segment(context, shot, number, segment):
         local, notes = _repair_speech_time(tag, windows[index], event, number)
         edits.extend(local)
         repairs.extend(notes)
-    shots_edits, shots_repairs = _repair_shots(context, segment)
+    shots_edits, shots_repairs = _repair_shots(context, segment, exact=exact)
     edits.extend(shots_edits)
     repairs.extend(shots_repairs)
     return _apply_edits(segment, edits), format_repairs + identity_repairs + repairs
@@ -2353,10 +2411,165 @@ def _dedupe_findings(findings):
     return result
 
 
-def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False) -> tuple[str, FinalPromptReport]:
+def _retention_information_preserved(before, after):
+    old = _section_text(_document(before), 'retention_analysis').splitlines()
+    new = _section_text(_document(after), 'retention_analysis').splitlines()
+    counts = Counter(new)
+    for line in old:
+        if counts[line]:
+            counts[line] -= 1
+            continue
+        if old.count(line) > 1 and line in new:
+            continue
+        match = re.match(r'^\s*<(?:Subject|Picture|Video|Audio)\s+\d+>[^:\n]*:\s*'
+                         r'[a-z_]+\b\s*[-–—]?\s*(.*)', line, re.I)
+        if match:
+            detail = re.sub(r'^appearance only\s*;\s*', '', match.group(1).strip(), flags=re.I)
+            if detail and detail not in '\n'.join(new):
+                return False
+    return True
+
+
+def _finalize_correction(prompt, context):
+    """Accept independent textual edits only when validation proves progress."""
+    if not prompt.strip() or not context.complete:
+        raise FinalPromptError('empty prompt or incomplete protected source')
+    text = prompt
+    repairs = []
+    if context.deterministic_speech:
+        from .speech_assembly import expand_speech_slots
+        text, _ = expand_speech_slots(text, context)
+        if text != prompt:
+            for kind, a, b, c, d in SequenceMatcher(None, prompt, text, autojunk=False).get_opcodes():
+                if kind != 'equal':
+                    repairs.append(Finding('SPEECH_RESTORE_PROTECTED', 'repair',
+                                           f'old={prompt[a:b]!r}; new={text[c:d]!r}; source=protected speech events',
+                                           'detailed_description'))
+    seen = set()
+    def accept(current, trial, *, retention=False):
+        if context.deterministic_speech:
+            protected = r'<d>.*?</d>|<scenetrans>|<cutoff>'
+            if re.findall(protected, current, re.S) != re.findall(protected, trial, re.S):
+                return None
+        if not retention and _section_text(_document(current), 'retention_analysis') != _section_text(_document(trial), 'retention_analysis'):
+            return None
+        if not _retention_information_preserved(current, trial):
+            return None
+        prior = validate_final_prompt(current, context)
+        after = validate_final_prompt(trial, context)
+        def keys(report):
+            return Counter((f.code, f.section, f.shot, f.detail) for f in report.findings)
+        removed = keys(prior) - keys(after)
+        if not removed or keys(after) - keys(prior):
+            return None
+        return list(removed.elements())
+
+    for _ in range(3):
+        if text in seen:
+            break
+        seen.add(text)
+        changed = False
+        # A transferred Picture row and its owner update are one operation.
+        from .delivery_guard import _parts, _repair_audio_reference, _repair_scoped_retention, _spec
+        parts, spec = _parts(text), _spec(context)
+        if parts is not None and spec is not None:
+            audio_notes = []
+            _repair_audio_reference(parts, spec['transport'], audio_notes)
+            if audio_notes:
+                document = _document(text)
+                lines = list(document.lines)
+                sections = _sections(document)
+                for field in reversed(HEADINGS):
+                    if parts[field] != _section_text(document, field).strip():
+                        _swap_body(lines, sections[field], parts[field], document.separator)
+                trial = document.separator.join(lines)
+                removed = accept(text, trial, retention=True)
+                if removed is not None:
+                    for code, detail, section, shot in audio_notes:
+                        old_value = _section_text(document, section) if section else ''
+                        new_value = _section_text(_document(trial), section) if section else ''
+                        repairs.append(Finding(code, 'repair',
+                            f'old={old_value!r}; new={new_value!r}; source={detail}', section, shot))
+                    text = trial
+                    changed = True
+        skip = 0
+        for _row in range(2 * len(text.splitlines())):
+            parts, spec = _parts(text), _spec(context)
+            if parts is None or spec is None:
+                break
+            notes = _repair_scoped_retention(parts, context, spec, correction_mode=True, single=True, skip=skip)
+            if not notes:
+                break
+            document = _document(text)
+            lines = list(document.lines)
+            _swap_body(lines, _sections(document)['retention_analysis'], parts['retention_analysis'], document.separator)
+            trial = document.separator.join(lines)
+            removed = accept(text, trial, retention=True)
+            if removed is None:
+                skip += 1
+                continue
+            old_value = _section_text(document, 'retention_analysis')
+            new_value = _section_text(_document(trial), 'retention_analysis')
+            code, detail, section, shot = notes[0]
+            repairs.append(Finding(code, 'repair', f'old={old_value!r}; new={new_value!r}; source={detail}', section, shot))
+            text = trial
+            skip = 0
+            changed = True
+        before = validate_final_prompt(text, context)
+        proposed, proposed_repairs = repair_final_prompt(text, context, before.findings, correction_mode=True)
+        if proposed == text:
+            break
+        old_lines = text.splitlines(keepends=True)
+        new_lines = proposed.splitlines(keepends=True)
+        edits = [op for op in SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes()
+                 if op[0] != 'equal']
+        for _, i, j, a, b in reversed(edits):
+            if j - i > 1 or b - a > 1:
+                continue
+            old, new = ''.join(old_lines[i:j]), ''.join(new_lines[a:b])
+            chunks = [(0, len(old), new)]
+            if j - i == 1 and b - a == 1:
+                old_tokens = re.findall(r'\s+|\S+', old)
+                new_tokens = re.findall(r'\s+|\S+', new)
+                chunks = [(sum(map(len, old_tokens[:x])), sum(map(len, old_tokens[:y])),
+                           ''.join(new_tokens[u:v])) for tag, x, y, u, v in
+                          SequenceMatcher(None, old_tokens, new_tokens, autojunk=False).get_opcodes()
+                          if tag != 'equal']
+            for x, y, replacement in reversed(chunks):
+                current = ''.join(old_lines)
+                candidate_line = old[:x] + replacement + old[y:]
+                trial_lines = old_lines[:i] + [candidate_line] + old_lines[j:]
+                trial = ''.join(trial_lines)
+                removed = accept(current, trial)
+                if removed is None:
+                    continue
+                for code, section, shot, _detail in sorted(removed, key=str):
+                    repairs.append(Finding(code, 'repair',
+                        f'old={old[x:y]!r}; new={replacement!r}; source=protected packet', section, shot))
+                old_lines = trial_lines
+                old = candidate_line
+                changed = True
+        text = ''.join(old_lines)
+        if not changed:
+            break
+    final = validate_final_prompt(text, context)
+    document = _document(text)
+    if [name for _, name in document.headings] != list(HEADINGS):
+        raise FinalPromptError('the six-field prompt structure cannot be restored')
+    remaining = any(f.critical or f.severity == 'repair' for f in final.findings)
+    status = ('PARTIALLY_REPAIRED' if remaining else
+              'UNVERIFIED' if final.unverified else
+              'REPAIRED' if repairs else 'PASS')
+    return text, replace(final, status=status, repairs=tuple(repairs), words=len(text.split()))
+
+
+def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False,
+                       correction_mode: bool = False) -> tuple[str, FinalPromptReport]:
     """Validate, repair, revalidate; raise when a critical violation remains."""
     context = prompt_context(packet)
     text = prompt if isinstance(prompt, str) else ''
+    if correction_mode:
+        return _finalize_correction(text, context)
     if context.deterministic_speech and text.strip():
         # Deterministic assembly is part of the gate: the protected typed events
         # always reach their canonical form, and the operation is idempotent.

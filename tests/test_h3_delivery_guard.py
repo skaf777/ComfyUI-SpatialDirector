@@ -70,9 +70,18 @@ class GuardTests(unittest.TestCase):
         f=Findings();g.check_delivery(text,ctx,f);return f
     def test_explicit_transport(self):
         _,card,_,_=fixture()
-        self.assertEqual(g.resolve_transport(card,'')['state'],'unknown')
+        blank=g.resolve_transport(card,'')
+        self.assertEqual((blank['state'],blank['number'],blank['source']),('declared',1,'production_profile'))
+        self.assertEqual(blank['audio'],[1])
+        self.assertTrue(blank['production_profile'])
         self.assertEqual(g.resolve_transport(card,'{"previs":0}')['state'],'absent')
         self.assertEqual(g.resolve_transport(card,'{"previs":1}')['number'],1)
+        # An explicit previs still wins; the absent audio key keeps the production voice reference.
+        self.assertEqual(g.resolve_transport(card,'{"previs":2}')['number'],2)
+        self.assertEqual(g.resolve_transport(card,'{"previs":2}')['audio'],[1])
+        # A second audio number contradicts the single production voice reference.
+        with self.assertRaises(ValueError): g.resolve_transport(card,'{"audio":[2]}')
+        with self.assertRaises(ValueError): g.resolve_transport(card,'{"audio":[1,2]}')
         card.video_number=2
         with self.assertRaises(ValueError): g.resolve_transport(card,'{"previs":1}')
     def test_unassigned_rcs_overlay(self):

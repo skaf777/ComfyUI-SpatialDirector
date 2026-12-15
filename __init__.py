@@ -13,6 +13,8 @@ from .spatial_director.cinematic_keyframes.nodes import (SpatialDirectorCinemati
                                                          SpatialDirectorKeyframeResolver,
                                                          SpatialDirectorShotLibrary,
                                                          SpatialDirectorVisionDirector)
+from .spatial_director.cinematic_keyframes.unified_nodes import (SpatialDirectorKeyframeControlV2,
+                                                                SpatialDirectorVisionDirectorV2)
 from .spatial_director.cinematic_keyframes.server import register_routes
 
 
@@ -22,7 +24,8 @@ class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
                 SpatialDirectorAlignedPrevis, SpatialDirectorDirectorInput,
                 SpatialDirectorDirectorCompiler, SpatialDirectorShotLibrary,
                 SpatialDirectorVisionDirector,
-                SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl]
+                SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl,
+                SpatialDirectorVisionDirectorV2, SpatialDirectorKeyframeControlV2]
 
 
 async def comfy_entrypoint():

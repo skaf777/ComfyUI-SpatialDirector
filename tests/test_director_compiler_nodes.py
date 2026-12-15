@@ -263,13 +263,14 @@ class SemanticContractNodeTests(unittest.TestCase):
         packet = json.loads(self.packet_text)
         self.assertEqual(packet['schema'], 'spatialdirector.semantic_contract_packet/1')
 
-    def test_missing_environment_retention_is_rejected(self):
-        with self.assertRaisesRegex(
-            ValueError, r'RETENTION_(MISSING_ENTRY|SUBJECT_MISSING)'
-        ):
-            director_nodes.SpatialDirectorDirectorCompiler.execute(
-                self.packet_text, self.prompt
-            )
+    def test_missing_environment_retention_is_reported(self):
+        prompt, report = director_nodes.SpatialDirectorDirectorCompiler.execute(
+            self.packet_text, self.prompt).args
+        data = json.loads(report)
+        self.assertTrue(prompt)
+        self.assertEqual(data['status'], 'PARTIALLY_REPAIRED')
+        self.assertEqual(data['formal_status'], 'FAIL')
+        self.assertTrue(any(f['code'].startswith('RETENTION_') for f in data['final_gate']['findings']))
 
     def test_compiler_passes_valid_prompt_without_faking_verification(self):
         valid = self.prompt.replace(
@@ -309,12 +310,14 @@ class SemanticContractNodeTests(unittest.TestCase):
             json.loads(report2)['final_gate']['repairs'], []
         )
 
-    def test_leaked_identifiers_are_blocked(self):
+    def test_leaked_identifiers_are_reported(self):
         bad = self.prompt + 'See f_0001 and R001.\n'
-        with self.assertRaises(ValueError) as caught:
-            director_nodes.SpatialDirectorDirectorCompiler.execute(
-                self.packet_text, bad)
-        self.assertIn('internal fact id', str(caught.exception))
+        prompt, report = director_nodes.SpatialDirectorDirectorCompiler.execute(
+            self.packet_text, bad).args
+        data = json.loads(report)
+        self.assertIn('f_0001', prompt)
+        self.assertEqual(data['formal_status'], 'FAIL')
+        self.assertTrue(any(f['code'] == 'DOCUMENT_INTERNAL_ID' for f in data['final_gate']['findings']))
 
     def test_gate_failure_writes_the_input_diagnostics(self):
         from pathlib import Path
