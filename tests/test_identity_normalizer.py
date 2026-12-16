@@ -250,6 +250,38 @@ She is the pink proxy in <Video 1>.''',
         self.assertEqual(report['unresolved'], [])
         self.assertEqual(validate_identity_bindings(output, context), ())
 
+    def test_retention_named_owner_form(self):
+        context = _context()
+        # Real retention form: the Picture is after the colon and scope block.
+        source = ('subject_definitions:\n'
+                  '<Subject 1> is Niza from <Picture 1>.\n'
+                  '<Subject 2> is Chara from <Picture 2>.\n'
+                  'summary:\n[reference generation] Niza and Chara.\n'
+                  'retention_analysis:\n'
+                  '<Subject 1> (Chara, appears in [Shot 5]): fully_preserved - '
+                  'assigned identity and appearance from <Picture 2>, replacing the '
+                  'blue proxy of <Video 1>.\n'
+                  '<Subject 2> (Niza, appears in [Shot 2]): fully_preserved - '
+                  'assigned identity and appearance from <Picture 1>, replacing the '
+                  'green proxy of <Video 1>.\n'
+                  'detailed_description:\n'
+                  '[Shot 2] Niza and Chara stand still.\n'
+                  'overall_soundscape:\nN/A\n'
+                  'non_diegetic_music:\nN/A')
+        output, report = normalize_identities(source, context)
+        self.assertIn(
+            '<Subject 2> (Chara, appears in [Shot 5]): fully_preserved - assigned '
+            'identity and appearance from <Picture 2>, replacing the blue proxy of '
+            '<Video 1>.', output)
+        self.assertIn(
+            '<Subject 1> (Niza, appears in [Shot 2]): fully_preserved - assigned '
+            'identity and appearance from <Picture 1>, replacing the green proxy of '
+            '<Video 1>.', output)
+        self.assertEqual(report['status'], 'REPAIRED')
+        self.assertEqual(report['unresolved'], [])
+        self.assertEqual(validate_identity_bindings(output, context), ())
+        self.assertEqual(normalize_identities(output, context)[0], output)
+
     def test_real_defect_before_fix_is_detected(self):
         context = _context()
         findings = validate_identity_bindings(SWAPPED_FRAGMENT, context)
@@ -443,18 +475,20 @@ She is the pink proxy in <Video 1>.
 <Subject 2>: fully_preserved.
 <Video 1> (camera and editing structure): fully_preserved.''')
         out, report = normalize_identities(doc, context)
-        self.assertIn('<Subject 4> is Tair from <Picture 4>.', out)
-        self.assertIn('<Subject 3> is Irma from <Picture 3>.', out)
-        # The lone <Subject 4>: line is left verbatim and reported.
-        self.assertIn('<Subject 4>: fully_preserved - ambiguous owner reference.', out)
+        # The transaction is withheld so the ambiguous bare reference keeps its
+        # original evidence; no partial permutation and no false PASS on rerun.
+        self.assertEqual(out, doc)
+        self.assertEqual(report['repairs'], [])
         codes = {item['code'] for item in report['unresolved']}
         self.assertEqual(codes, {'IDENTITY_AMBIGUOUS_BINDING'})
-        self.assertEqual(report['status'], 'PARTIALLY_REPAIRED')
+        self.assertEqual(report['status'], 'UNRESOLVED')
         self.assertTrue(any(item.code == 'IDENTITY_AMBIGUOUS_BINDING'
                             for item in validate_identity_bindings(doc, context)))
         again, second = normalize_identities(out, context)
         self.assertEqual(again, out)
         self.assertEqual(second['repairs'], [])
+        self.assertEqual(second['status'], 'UNRESOLVED')
+        self.assertTrue(second['unresolved'])
 
     def test_conflicting_name_subject_picture_is_not_guessed(self):
         context = _context()
@@ -533,7 +567,8 @@ She is the pink proxy in <Video 1>.
                   '<Subject 3> is Tair from <Picture 4>:\n'
                   'He is the orange proxy in <Video 1>.\n'
                   'summary:\n[reference generation] Tair.\n'
-                  'retention_analysis:\n<Subject 4>: fully_preserved.\n'
+                  'retention_analysis:\n'
+                  '<Subject 4> Tair (<Picture 4>, pink proxy in <Video 1>): fully_preserved.\n'
                   'detailed_description:\nTair (<Subject 3>, <Picture 4>).\n'
                   'overall_soundscape:\nN/A\n'
                   'non_diegetic_music:\nN/A')

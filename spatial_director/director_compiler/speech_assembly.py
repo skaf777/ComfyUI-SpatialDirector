@@ -356,6 +356,87 @@ def _overlaps(item, number, context):
     return item.event.start_s < shot.end_s and item.event.end_s > shot.start_s
 
 
+_SPEECH_CUE = re.compile(
+    r'\b(?:speak|speaks|speaking|spoke|say|says|said|ask|asks|asked|'
+    r'whisper|whispers|murmur|murmurs|articulat\w*|question|line|voice|'
+    r'reply|replies|answer|answers|utter\w*|continues?|continuing)\b',
+    re.I,
+)
+
+
+def _outside_dialogue_occurrences(text: str, phrase: str):
+    """Yield occurrence offsets of ``phrase`` that are not inside ``<d>...</d>``."""
+    if not phrase:
+        return
+    spans = [(match.start(), match.end()) for match in DIALOGUE.finditer(text)]
+    start = 0
+    while True:
+        found = text.find(phrase, start)
+        if found < 0:
+            return
+        end = found + len(phrase)
+        if not any(a < end and b > found for a, b in spans):
+            yield found
+        start = found + 1
+
+
+def _quoted_occurrences(text: str, phrase: str):
+    """Exact quoted copies of a protected spoken line outside dialogue tags."""
+    if not phrase:
+        return []
+    dialogue = [(match.start(), match.end()) for match in DIALOGUE.finditer(text)]
+    patterns = [
+        re.compile(re.escape(left) + r'[ \t]*' + re.escape(phrase) + r'[ \t]*' +
+                   re.escape(right))
+        for left, right in (('"', '"'), ('\u201c', '\u201d'), ('\u00ab', '\u00bb'))
+    ]
+    patterns.append(re.compile(
+        r"(?<![\w])'[ \t]*" + re.escape(phrase) + r"[ \t]*'(?![\w])"))
+    found = []
+    seen = set()
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            if any(a < match.end() and b > match.start() for a, b in dialogue):
+                continue
+            key = (match.start(), match.end())
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append((match.start(), match.end(), match))
+    found.sort(key=lambda item: item[0])
+    return found
+
+
+def _actor_present(text: str, start: int, end: int, item) -> bool:
+    window = text[max(0, start - 260):start]
+    event = item.event
+    if getattr(event, 'subject_number', None) is not None and \
+            f'<Subject {event.subject_number}>' in window:
+        return True
+    label = getattr(event, 'actor_label', None)
+    if label and re.search(rf'(?<![\w-]){re.escape(label)}(?![\w-])', window):
+        return True
+    return False
+
+
+def _quoted_speech_related(text: str, start: int, end: int, item, plan) -> bool:
+    prefix = text[max(0, start - 260):start]
+    suffix = text[end:end + 120]
+    if not _SPEECH_CUE.search(prefix + ' ' + suffix):
+        return False
+    same_text = [other for other in plan.events
+                 if other.event.text == item.event.text]
+    if len(same_text) > 1:
+        if not _actor_present(text, start, end, item):
+            return False
+        for other in same_text:
+            if other.event_id != item.event_id and _actor_present(text, start, end, other):
+                return False
+        return True
+    return bool(_SPEECH_CUE.search(prefix) or _SPEECH_CUE.search(suffix)
+                or _actor_present(text, start, end, item))
+
+
 def _insert_block(segment, item, plan, number):
     """Place a restored block in the deterministic speech position of its shot."""
     later = [other for other in plan.for_shot(number)
@@ -437,6 +518,44 @@ def _process_segment(segment, number, plan, context, log):
         else:
             rest = _strip_span(rest, start, end)
 
+    # 3b. Recognize a quoted duplicate of a protected spoken line outside the
+    # dialogue tags. Only an exact quoted copy directly attached to the speech
+    # event is touched; artistic words and articulation descriptions stay.
+    quote_edits = []
+    for item in plan.events:
+        phrase = getattr(item.event, 'text', '') or ''
+        if not phrase:
+            continue
+        occurrences = [occurrence for occurrence in _quoted_occurrences(rest, phrase)
+                       if _quoted_speech_related(rest, occurrence[0], occurrence[1],
+                                                 item, plan)]
+        if not occurrences:
+            continue
+        canonical_present = item.text in rest
+        for start, end, match in occurrences:
+            if canonical_present or item.shot_number != number:
+                replacement = ''
+                remove_end = end + 1 if rest[end:end + 1] in (' ', '\t') else end
+                if remove_end == end and start > 0 and rest[start - 1] in (' ', '\t'):
+                    start -= 1
+                quote_edits.append((start, remove_end, ''))
+                log.removed_model_dialogue.append({
+                    'shot': number, 'text': match.group(0),
+                    'reason': 'quoted duplicate of a protected speech event'})
+            else:
+                replacement = item.text
+                canonical_present = True
+                quote_edits.append((start, end, replacement))
+                log.removed_model_dialogue.append({
+                    'shot': number, 'text': match.group(0),
+                    'reason': 'quoted duplicate replaced by the canonical speech block'})
+                log.restored_slots.append({
+                    'slot': item.slot, 'shot': number,
+                    'reason': 'restored at the quoted duplicate position'})
+    for start, end, replacement in sorted(quote_edits, key=lambda edit: edit[0],
+                                          reverse=True):
+        rest = rest[:start] + replacement + rest[end:]
+
     # 4. Restore a known event whose slot the model dropped or misplaced.
     for item in segment_events:
         if item.text in rest:
@@ -445,24 +564,49 @@ def _process_segment(segment, number, plan, context, log):
         log.restored_slots.append({'slot': item.slot, 'shot': number,
                                    'reason': 'known slot missing from the draft'})
 
-    # 5. Continuation of a line that began in an earlier shot, right after the label.
-    # A duplicated continuation is reduced to one, like a duplicated block.
-    pending = []
-    for continuation in continuations:
-        while rest.count(continuation) > 1:
-            start = rest.rfind(continuation)
-            rest = _strip_span(rest, start, start + len(continuation))
-            log.removed_duplicate_blocks.append({'shot': number,
-                                                 'slot': 'continuation'})
-        if continuation not in rest:
-            pending.append(continuation)
-    if pending:
+    # 5. Continuation of a line that began in an earlier shot: place it after
+    # the finished initial montage construction (or the next suitable paragraph)
+    # instead of between the cut timecode and the first clause. Any existing
+    # misplaced copy is relocated, and duplicates are reduced to one.
+    if continuations:
+        for continuation in continuations:
+            count = rest.count(continuation)
+            if count > 1:
+                for _ in range(count - 1):
+                    log.removed_duplicate_blocks.append({'shot': number,
+                                                         'slot': 'continuation'})
+            start = 0
+            while True:
+                found = rest.find(continuation, start)
+                if found < 0:
+                    break
+                end = found + len(continuation)
+                if rest[end:end + 1] in (' ', '\t'):
+                    end += 1
+                elif found > 0 and rest[found - 1] in (' ', '\t'):
+                    found -= 1
+                rest = rest[:found] + rest[end:]
+                start = found
         head = re.match(r'\s*(?:At\s+)?\d{2}:\d{2}\.\d{3}(?!\d)[ \t]*,?[ \t]*', rest)
-        if head is not None:
-            cut = head.end()
-            rest = rest[:cut] + ' '.join(pending) + ' ' + rest[cut:].lstrip()
-        else:
-            rest = ' ' + ' '.join(pending) + ' ' + rest.lstrip()
+        start = head.end() if head is not None else len(rest) - len(rest.lstrip())
+        point = None
+        dialogue_spans = [(match.start(), match.end()) for match in DIALOGUE.finditer(rest)]
+        for match in re.finditer(r'[.!?](?=\s|$)', rest[start:]):
+            candidate = start + match.end()
+            if any(begin < candidate <= finish for begin, finish in dialogue_spans):
+                continue
+            point = candidate
+            break
+        if point is None:
+            newline = rest.find('\n', start)
+            if newline >= 0:
+                point = newline
+            else:
+                rest = rest.rstrip() + '\n\n' + ' '.join(continuations)
+                return (prefix + rest).strip()
+        before = rest[:point].rstrip()
+        after = rest[point:].lstrip()
+        rest = before + ' ' + ' '.join(continuations) + ((' ' + after) if after else '')
 
     return (prefix + rest).strip()
 
@@ -683,6 +827,9 @@ def _integrity(text, context, plan, *, is_body=False):
     expected = [_canonical_tag(item.event) for item in plan.events]
     if sorted(tags) != sorted(expected):
         checks['dialogue_integrity'] = 'FAIL'
+    if any(any(_outside_dialogue_occurrences(body, item.event.text))
+           for item in plan.events):
+        checks['dialogue_integrity'] = 'FAIL'
     if SLOT_PATTERN.search(text or ''):
         checks['dialogue_integrity'] = 'FAIL'
     voices = context.voice_numbers()
@@ -731,6 +878,11 @@ def _block_failures(text, context, plan, *, is_body=False):
         failures.append(
             f'the document contains {len(tags)} dialogue tag(s) but the contract declares '
             f'{len(expected)}')
+    for item in plan.events:
+        if any(_outside_dialogue_occurrences(body, item.event.text)):
+            failures.append(
+                f'{item.event_id}: the protected spoken line is repeated outside a '
+                'dialogue tag')
     if SLOT_PATTERN.search(text or ''):
         failures.append('a technical speech placeholder survived into the prompt')
     for value, events in plan.continuity_pairs():

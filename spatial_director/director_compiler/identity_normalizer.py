@@ -274,6 +274,14 @@ def _compile_patterns(registry: dict[str, IdentityBinding]):
             rf'(?P<subject><Subject[ \t]+(?P<s>\d+)>)[ \t]+'
             rf'(?P<name>{names})\s*\((?P<inner>[^)\n]*?)'
             rf'(?P<picture><Picture[ \t]+(?P<p>\d+)>)(?P<tail>[^)\n]*)\)', re.I)),
+        # Real retention form:
+        # <Subject 1> (Chara, appears in [Shot 5]): ... from <Picture 2>, ...
+        ('retention_named', re.compile(
+            rf'(?m)^[ \t]*(?P<subject><Subject[ \t]+(?P<s>\d+)>)[ \t]*'
+            rf'\([ \t]*(?P<name>{names})(?![\w-])[^)\n]*\)'
+            rf'[ \t]*:[^\n]*?'
+            rf'(?P<picture><Picture[ \t]+(?P<p>\d+)>)',
+            re.I)),
         # <Subject 4> (<Picture 4>): ...
         ('subject_picture', re.compile(
             rf'(?m)^[ \t]*(?P<subject><Subject[ \t]+(?P<s>\d+)>)[ \t]*\('
@@ -396,6 +404,9 @@ def _parse_mentions(text: str, registry: dict[str, IdentityBinding]):
         for match in pattern.finditer(text):
             if _overlaps(match.start(), match.end(), dialogue):
                 continue
+            if kind == 'retention_named' and \
+                    _section_at(match.start(), sections) != 'retention_analysis':
+                continue
             colour_items = []
             for group in ('inner', 'tail'):
                 found = _colour_in_group(match, group)
@@ -511,7 +522,8 @@ def parse_subject_declarations(prompt, registry) -> list[SubjectDeclaration]:
     for mention in mentions:
         if has_named_section and mention.section != 'subject_definitions':
             continue
-        if mention.kind in ('pair', 'pair_subject_only', 'subject_name', 'subject_is_name'):
+        if mention.kind in ('pair', 'pair_subject_only', 'subject_name', 'subject_is_name',
+                            'retention_named'):
             continue
         line_start, line_end = _line_span(text, mention.start)
         if not has_named_section and mention.kind in ('subject_name_picture', 'subject_picture'):
@@ -687,7 +699,7 @@ def _plan(text: str, registry: dict[str, IdentityBinding]):
     touched_numbers: set[int] = set()
     mismatch_details: list[dict] = []
 
-    def add_unresolved(detail, section=None, shot=None, entity_id=None):
+    def add_unresolved(detail, section=None, shot=None, entity_id=None, kind=None):
         entry = {
             'code': 'IDENTITY_AMBIGUOUS_BINDING',
             'detail': detail,
@@ -698,6 +710,8 @@ def _plan(text: str, registry: dict[str, IdentityBinding]):
         }
         if entity_id is not None:
             entry['entity_id'] = entity_id
+        if kind is not None:
+            entry['reference_kind'] = kind
         if entry not in unresolved:
             unresolved.append(entry)
 
@@ -780,7 +794,7 @@ def _plan(text: str, registry: dict[str, IdentityBinding]):
             shot = _shot_at(found.start(), shots) if section == 'detailed_description' else None
             add_unresolved(
                 f'bare <Subject {number}> cannot be resolved after a numbering change',
-                section, shot)
+                section, shot, kind='bare_subject')
 
     # Standalone proxy colour phrases (outside an already parsed identity construct).
     for found in PROXY_COLOR.finditer(text):
@@ -859,6 +873,12 @@ def normalize_identities(prompt, context):
     if not registry or not text.strip():
         return text, report
     _, edits, unresolved, _mismatches, _sections, _shots = _plan(text, registry)
+    if any(item.get('reference_kind') == 'bare_subject' for item in unresolved):
+        # A bare <Subject N> whose meaning changed must not be guessed. Withhold
+        # every Subject reassignment so the original mismatch evidence survives
+        # the next pass; non-Subject proved edits (for example a Picture or
+        # proxy colour) remain local and do not erase that evidence.
+        edits = [edit for edit in edits if edit.field != 'subject_number']
     if edits:
         for edit in sorted(edits, key=lambda item: item.start, reverse=True):
             text = text[:edit.start] + edit.replacement + text[edit.end:]

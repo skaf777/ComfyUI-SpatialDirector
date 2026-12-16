@@ -127,7 +127,34 @@ _PLACEHOLDER = re.compile(r'\{\{SD:')
 _IDENTITY_QUOTED = re.compile(r'^"(?P<label>[^"]+)" is ')
 _IDENTITY_CHUNK = re.compile(r'(?P<id>[A-Za-z0-9_\-]+)="(?P<label>[^"]*)"')
 _REFERENCE_ENVIRONMENT = re.compile(
-    r'^Environment: (?:"(?P<label>[^"]+)" is )?<Subject (?P<subject>\d+)>')
+    r'^Environment:[ \t]*(?:(?:"(?P<label>[^"]+)"|(?P<bare_label>[^<;,]+?))[ \t]+is[ \t]+)?'
+    r'<Subject[ \t]+(?P<subject>\d+)>')
+
+
+def _environment_binding(requirement: str):
+    """Read environment Subject/Pictures from the explicit Environment obligation.
+
+    The obligation is authoritative only for the values it actually names; a
+    missing Subject or Picture is never invented from the prompt or another
+    reference row.
+    """
+    head = (requirement or '').split(';', 1)[0]
+    subject = None
+    label = None
+    found = _REFERENCE_ENVIRONMENT.match(head)
+    if found is not None:
+        subject = int(found.group('subject'))
+        label = (found.group('label') or found.groupdict().get('bare_label') or '').strip() or None
+    else:
+        subject_match = re.search(r'<Subject[ \t]+(\d+)>', head)
+        if subject_match is not None:
+            subject = int(subject_match.group(1))
+        label_match = re.match(
+            r'^Environment:[ \t]*(?:"([^"]+)"|([^<;,]+?))[ \t]+is\b', head)
+        if label_match is not None:
+            label = (label_match.group(1) or label_match.group(2) or '').strip() or None
+    pictures = {int(item) for item in _PICTURE.findall(requirement or '')}
+    return subject, label, pictures
 _REFERENCE_VIDEO = re.compile(r'structural video <Video (?P<video>\d+)>')
 _REFERENCE_OBJECT = re.compile(
     r'^\w+ "(?P<label>[^"]+)" \((?P<id>[^)]+)\) is <Picture (?P<picture>\d+)>')
@@ -360,6 +387,13 @@ def context_from_contract(contract) -> PromptContext:
     for obligation in contract.obligations:
         requirement = obligation.requirement or ''
         category = obligation.category
+        if requirement.startswith('Environment:'):
+            env_subject, env_label, env_pictures = _environment_binding(requirement)
+            if env_subject is not None:
+                environment_subject = env_subject
+                if env_label:
+                    labels.setdefault(f'env_{env_subject}', env_label)
+            environment_pictures.update(env_pictures)
         if category == 'IDENTITY' and obligation.entity_ids and obligation.subject_number \
                 and obligation.shot_id is None:
             found = _IDENTITY_QUOTED.match(requirement)
@@ -380,16 +414,6 @@ def context_from_contract(contract) -> PromptContext:
             for match in _IDENTITY_CHUNK.finditer(requirement):
                 labels.setdefault(match.group('id'), match.group('label'))
         elif category == 'REFERENCE_BINDING':
-            environment = _REFERENCE_ENVIRONMENT.match(requirement)
-            if environment is not None:
-                environment_subject = int(environment.group('subject'))
-                if environment.group('label'):
-                    labels.setdefault(f'env_{environment_subject}',
-                                      environment.group('label'))
-            # The canonical Environment record may list several references joined
-            # by commas AND 'and', or have no separate environment Subject.
-            if requirement.startswith('Environment: '):
-                environment_pictures.update(map(int, _PICTURE.findall(requirement)))
             video = _REFERENCE_VIDEO.search(requirement)
             if video is not None:
                 video_number = int(video.group('video'))
