@@ -836,29 +836,46 @@ def _repair_audio_reference(parts, transport, notes):
 
 
 def _repair_identity_pairs(text, context):
-    """Repair one token only when an exact name and another binding agree."""
+    """Compatibility wrapper around the canonical identity normalizer.
+
+    Kept for callers of the old helper; there is only one identity algorithm.
+    """
+    from .identity_normalizer import normalize_identities
+    normalized, report = normalize_identities(text, context)
     notes = []
-    subjects = list(context.subjects)
-    for subject in subjects:
-        label = getattr(subject, 'label', '')
-        picture = subject.picture_number
-        if not label or picture is None or sum(getattr(s, 'label', '').casefold() == label.casefold() for s in subjects) != 1:
-            continue
-        pattern = re.compile(rf'(?<!\w){re.escape(label)}\s*\(\s*<Subject\s+(\d+)>\s*,\s*<Picture\s+(\d+)>\s*\)', re.I)
-        def replace_pair(match):
-            if text.rfind('<d>', 0, match.start()) > text.rfind('</d>', 0, match.start()):
-                return match.group(0)
-            number, pic = map(int, match.groups())
-            if number == subject.subject_number and pic != picture:
-                replacement = match.group(0)[:match.start(2)-match.start()] + str(picture) + match.group(0)[match.end(2)-match.start():]
-            elif pic == picture and number != subject.subject_number and sum(s.picture_number == picture for s in subjects) == 1:
-                replacement = match.group(0)[:match.start(1)-match.start()] + str(subject.subject_number) + match.group(0)[match.end(1)-match.start():]
-            else:
-                return match.group(0)
-            notes.append(('IDENTITY_PICTURE_MISMATCH', f'{match.group(0)} -> {replacement}; source: canonical subject registry', None, None))
-            return replacement
-        text = pattern.sub(replace_pair, text)
-    return text, notes
+    for item in report.get('repairs', []):
+        field = item.get('field')
+        if field == 'proxy_color':
+            code = 'REFERENCE_PROXY_BINDING'
+        elif field == 'picture_number':
+            code = 'IDENTITY_PICTURE_MISMATCH'
+        else:
+            code = 'IDENTITY_SUBJECT_MISMATCH'
+        notes.append((code,
+                      f"{item.get('label') or item.get('entity_id')}: {field} "
+                      f"{item.get('old')} -> {item.get('new')}; source: canonical identity registry",
+                      item.get('section'), item.get('shot')))
+    return normalized, notes
+
+
+def _proxy_definition_line(section_text, proxy, context):
+    """Find the definition line belonging to the proxy owner, never only by Subject."""
+    from .identity_normalizer import build_identity_registry, resolve_proxy_declaration
+    resolved = resolve_proxy_declaration(section_text, context, proxy['entity_id'])
+    if resolved is not None:
+        return resolved['line_start'], resolved['line_end']
+    registry = build_identity_registry(context)
+    if registry:
+        # The canonical owner has no unique declaration; do not substitute a
+        # different character's line by number.
+        return None
+    # Minimal legacy guard contexts with no entity_id/label registry keep the
+    # old line lookup for appending a missing descriptive sentence only.
+    subject = f"<Subject {proxy['subject']}>"
+    match = re.search(rf'(?m)^\s*{re.escape(subject)}[^\n]*', section_text)
+    if match is None:
+        return None
+    return match.start(), match.end()
 
 
 def _owner_mismatches(text, spec):
@@ -884,8 +901,26 @@ def repair_delivery(prompt, context, *, correction_mode=False):
     not conflated. Unknown/conflicting video references are not repaired by guess.
     """
     identity_notes = []
-    if correction_mode:
-        prompt, identity_notes = _repair_identity_pairs(prompt, context)
+    from .identity_normalizer import normalize_identities
+    prompt, identity_report = normalize_identities(prompt, context)
+    for item in identity_report.get('repairs', []):
+        field = item.get('field')
+        if field == 'proxy_color':
+            code = 'REFERENCE_PROXY_BINDING'
+            detail = (f"{item.get('label') or item.get('entity_id')} "
+                      f"proxy colour {item.get('old')} -> {item.get('new')}; "
+                      'source: proxy registry')
+        elif field == 'picture_number':
+            code = 'IDENTITY_PICTURE_MISMATCH'
+            detail = (f"{item.get('label') or item.get('entity_id')}: Picture "
+                      f"{item.get('old')} -> {item.get('new')}; "
+                      'source: canonical identity registry')
+        else:
+            code = 'IDENTITY_SUBJECT_MISMATCH'
+            detail = (f"{item.get('label') or item.get('entity_id')}: Subject "
+                      f"{item.get('old')} -> {item.get('new')}; "
+                      'source: canonical identity registry')
+        identity_notes.append((code, detail, item.get('section'), item.get('shot')))
     spec=_spec(context); parts=_parts(prompt)
     if not spec or parts is None:
         return prompt, []
@@ -951,31 +986,24 @@ def repair_delivery(prompt, context, *, correction_mode=False):
         for proxy in spec.get('proxies', []):
             if proxy['entity_id'] not in visible_ids:
                 continue
-            subject = f"<Subject {proxy['subject']}>"
             color = proxy['color']
-            definition = re.search(rf'(?m)^\s*{re.escape(subject)}[^\n]*', parts['subject_definitions'])
+            definition = _proxy_definition_line(parts['subject_definitions'], proxy, context)
             if definition is None:
                 continue
-            line = definition.group(0)
-            if correction_mode:
-                # Only a colour directly modifying the proxy is a proxy colour.
-                match = re.search(r'\b(?P<color>black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', line, re.I)
-                if match and match.group('color').casefold() != color.casefold():
-                    corrected = line[:match.start('color')] + color + line[match.end('color'):]
-                    parts['subject_definitions'] = (parts['subject_definitions'][:definition.start()] + corrected +
-                                                     parts['subject_definitions'][definition.end():])
-                    notes.append(('REFERENCE_PROXY_BINDING',
-                                  f'{subject}: {match.group("color")} -> {color}; source: proxy registry',
-                                  'subject_definitions', None))
-                    line = corrected
+            line_start, line_end = definition
+            line = parts['subject_definitions'][line_start:line_end]
+            # Colour belongs to the owner resolved by the canonical registry; the
+            # old Subject-number-only lookup is gone.  normalize_identities above
+            # already repaired every proved proxy colour.
             if color.casefold() in line.casefold() and token in line:
                 continue
-            if correction_mode and re.search(r'\b(?:black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', line, re.I):
+            if re.search(r'\b(?:black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', line, re.I):
                 continue
             sentence=f' The {color} proxy in {token} represents this subject; the assigned Picture defines the real appearance.'
-            parts['subject_definitions']=(parts['subject_definitions'][:definition.end()]+sentence+
-                                          parts['subject_definitions'][definition.end():])
-            notes.append(('REFERENCE_PROXY_BINDING',subject+sentence,'subject_definitions',None))
+            parts['subject_definitions']=(parts['subject_definitions'][:line_end]+sentence+
+                                          parts['subject_definitions'][line_end:])
+            label = proxy.get('label') or proxy['entity_id']
+            notes.append(('REFERENCE_PROXY_BINDING',f'{label}{sentence}','subject_definitions',None))
         # Required structural role is active throughout the detailed sequence.
         detailed=parts['detailed_description']; first=SHOT.search(detailed)
         if first and token not in detailed:
@@ -1112,17 +1140,10 @@ def check_delivery(prompt, context, findings):
     for a,b in re.findall(r'\(\s*<Subject\s+(\d+)>\s*,\s*<Picture\s+(\d+)>\s*\)',prompt):
         if int(a) in bindings and bindings[int(a)] is not None and bindings[int(a)]!=int(b):
             findings.critical('IDENTITY_PICTURE_MISMATCH',f'<Subject {a}> is not <Picture {b}>')
-    for proxy in spec.get('proxies', []):
-        token = f'<Subject {proxy["subject"]}>'
-        lines = [line for line in parts['subject_definitions'].splitlines()
-                 if _START_LABEL.match(line) and _START_LABEL.match(line).group(1) == token]
-        if len(lines) != 1:
-            continue
-        colors = re.findall(r'\b(black|white|grey|gray|red|orange|yellow|green|blue|purple|pink|brown)\s+proxy\b', lines[0], re.I)
-        if len(colors) == 1 and colors[0].casefold() != proxy['color'].casefold():
-            findings.repairable('REFERENCE_PROXY_BINDING',
-                                f'{token} proxy is {colors[0]}, expected {proxy["color"]}',
-                                'subject_definitions')
+    from .identity_normalizer import find_proxy_color_mismatches
+    for item in find_proxy_color_mismatches(prompt, context):
+        findings.repairable('REFERENCE_PROXY_BINDING', item['detail'],
+                            item.get('section'), item.get('shot'))
     proxy_colors = {p['color'].casefold() for p in spec.get('proxies', []) if p.get('color')}
     if len(proxy_colors) > 1:
         for field in ('subject_definitions', 'summary', 'detailed_description'):

@@ -37,6 +37,8 @@ import json
 import re
 
 from .contracts import DirectorError, DirectorPacket, format_seconds
+from .identity_normalizer import (IDENTITY_NORMALIZATION_SCHEMA, normalize_identities,
+                                  validate_identity_bindings)
 
 FINAL_VALIDATION_SCHEMA = 'spatialdirector.final_validation/1'
 
@@ -563,6 +565,7 @@ class FinalPromptReport:
     context_source: str = ''
     context_complete: bool = True
     words: int = 0
+    identity_normalization: dict | None = None
 
     @property
     def has_critical(self) -> bool:
@@ -580,6 +583,10 @@ class FinalPromptReport:
             'notes': list(self.notes),
             'unverified': list(self.unverified),
             'words': self.words,
+            'identity_normalization': (
+                self.identity_normalization if self.identity_normalization is not None
+                else {'schema': IDENTITY_NORMALIZATION_SCHEMA, 'status': 'PASS',
+                      'repairs': [], 'unresolved': []}),
             'scope': 'formal H3 syntax, declared bindings and speech contract; not a proof that '
                      'free artistic prose is spatially correct',
         }
@@ -970,36 +977,9 @@ def _check_subject_definitions(context: PromptContext, body: str, findings: _Fin
             findings.critical('REFERENCE_UNKNOWN_VIDEO',
                               f'<Video {number}> is not the assigned structural video',
                               section='subject_definitions')
-    # Subject / name / Picture binding inside the declaration section.
-    for line in body.splitlines():
-        subjects = _SUBJECT.findall(line)
-        pictures = [int(item) for item in _PICTURE.findall(line)]
-        names = []
-        pattern = _label_pattern(context)
-        if pattern is not None:
-            names = [match.group(0) for match in pattern.finditer(line)]
-        if len(set(subjects)) == 1 and names:
-            number = int(subjects[0])
-            canonical = subject.get(number)
-            if canonical is not None and canonical.label not in names:
-                findings.critical('IDENTITY_SUBJECT_MISMATCH',
-                                  f'<Subject {number}> is bound to {canonical.label!r} in the '
-                                  f'packet but declared with {names[0]!r}',
-                                  section='subject_definitions')
-        if len(set(subjects)) == 1 and len(set(pictures)) == 1 and subject:
-            number = int(subjects[0])
-            canonical = subject.get(number)
-            picture_subject = next((item for item in context.subjects
-                                    if item.picture_number == pictures[0]), None)
-            if (canonical is not None and picture_subject is not None and
-                    picture_subject.subject_number != number and names and
-                    canonical.label in names):
-                findings.critical('IDENTITY_PICTURE_MISMATCH',
-                                  f'<Picture {pictures[0]}> belongs to '
-                                  f'<Subject {picture_subject.subject_number}> '
-                                  f'{picture_subject.label!r}, not to <Subject {number}> '
-                                  f'{canonical.label!r}',
-                                  section='subject_definitions')
+    # Subject / name / Picture owner consistency is checked by the canonical
+    # identity normalizer. It parses only each declaration header, never an
+    # arbitrary name mentioned later in the same paragraph.
     return declared
 
 
@@ -1137,34 +1117,8 @@ def _check_references(context: PromptContext, document: _Document, findings: _Fi
             findings.critical('SPEECH_TAG_OUTSIDE_DESCRIPTION',
                               f'{name}: a <d> dialogue tag belongs only to the shot description',
                               section=name)
-        for line in body.splitlines():
-            pattern = _label_pattern(context)
-            if pattern is None:
-                continue
-            subjects = [int(item) for item in _SUBJECT.findall(line)]
-            pictures = [int(item) for item in _PICTURE.findall(line)]
-            names = {match.group(0) for match in pattern.finditer(line)}
-            if len(set(subjects)) == 1 and len(names) == 1:
-                number = subjects[0]
-                label = names.pop()
-                canonical = subject.get(number)
-                if canonical is not None and label != canonical.label and label in \
-                        context.character_labels():
-                    findings.critical('IDENTITY_NAME_MISMATCH',
-                                      f'{name}: <Subject {number}> is bound to '
-                                      f'{canonical.label!r}, but the sentence names {label!r}',
-                                      section=name)
-                if (canonical is not None and label == canonical.label and
-                        len(set(pictures)) == 1):
-                    picture_subject = next((item for item in context.subjects
-                                            if item.picture_number == pictures[0]), None)
-                    if (picture_subject is not None and
-                            picture_subject.subject_number != number):
-                        findings.critical('IDENTITY_PICTURE_MISMATCH',
-                                          f'{name}: <Picture {pictures[0]}> belongs to '
-                                          f'{picture_subject.label!r}, not to '
-                                          f'{canonical.label!r}',
-                                          section=name)
+        # Local identity constructs (name/Subject/Picture pairs inside
+        # multi-character paragraphs) are resolved by validate_identity_bindings.
 
 
 def _check_montage(context: PromptContext, body: str, findings: _Findings):
@@ -1677,6 +1631,9 @@ def _check_all(prompt: str, context: PromptContext, findings: _Findings) -> dict
     _check_task_type(context, _section_text(document, 'summary'), findings)
     _check_retention(context, _section_text(document, 'retention_analysis'), declared, findings)
     _check_references(context, document, findings)
+    for item in validate_identity_bindings(prompt, context):
+        findings.items.append(Finding(item.code, item.severity, item.detail,
+                                      item.section, item.shot))
     detailed = _section_text(document, 'detailed_description')
     spans = _check_montage(context, detailed, findings)
     _check_speech(context, detailed, spans, findings)
@@ -1742,18 +1699,58 @@ def _status_after_repair(findings: _Findings, repairs) -> str:
 # --- public API ---------------------------------------------------------------------------------------------------
 
 
+def _identity_unresolved_findings(identity_report):
+    result = []
+    for item in (identity_report or {}).get('unresolved', ()) or ():
+        code = item.get('code') or 'IDENTITY_AMBIGUOUS_BINDING'
+        result.append(Finding(code, 'critical', item.get('detail', 'unresolved identity'),
+                              item.get('section'), item.get('shot')))
+    return result
+
+
+def _identity_repair_findings(identity_report):
+    result = []
+    for item in (identity_report or {}).get('repairs', ()) or ():
+        field = item.get('field')
+        if field == 'picture_number':
+            code = 'IDENTITY_PICTURE_MISMATCH'
+        elif field == 'proxy_color':
+            code = 'IDENTITY_PROXY_MISMATCH'
+        else:
+            code = 'IDENTITY_SUBJECT_MISMATCH'
+        detail = (f"{item.get('label') or item.get('entity_id')}: {field} "
+                  f"{item.get('old')} -> {item.get('new')}; "
+                  f"source={item.get('source', 'canonical identity registry')}")
+        result.append(Finding(code, 'repair', detail,
+                              item.get('section'), item.get('shot')))
+    return result
+
+
 def validate_final_prompt(prompt: str, packet) -> FinalPromptReport:
     """Check a finished six-field H3 prompt without changing it."""
     context = prompt_context(packet)
     text = prompt if isinstance(prompt, str) else ''
     findings = _Findings()
     checks = _check_all(text, context, findings)
+    identity_unresolved = [
+        {'code': item.code, 'detail': item.detail,
+         'section': item.section, 'shot': item.shot}
+        for item in findings.items
+        if item.code in ('IDENTITY_AMBIGUOUS_BINDING', 'SPEECH_SPEAKER_BINDING',
+                         'SPEECH_ADDRESSEE_BINDING')
+    ]
+    identity_report = {
+        'schema': IDENTITY_NORMALIZATION_SCHEMA,
+        'status': 'UNRESOLVED' if identity_unresolved else 'PASS',
+        'repairs': [],
+        'unresolved': identity_unresolved,
+    }
     return FinalPromptReport(
         status=_status(findings), findings=tuple(findings.items), repairs=(),
         checks=tuple(sorted(checks.items())), notes=tuple(findings.notes),
         unverified=tuple(findings.unverified),
         context_source=context.source, context_complete=context.complete,
-        words=len(text.split()))
+        words=len(text.split()), identity_normalization=identity_report)
 
 
 def diagnose_speech(prompt: str, packet) -> str:
@@ -2431,19 +2428,30 @@ def _retention_information_preserved(before, after):
 
 
 def _finalize_correction(prompt, context):
-    """Accept independent textual edits only when validation proves progress."""
+    """Normalize identities, restore speech, validate, repair, revalidate.
+
+    The identity transaction is applied atomically as a whole before the
+    correction loop, so a Subject permutation is never split into independent
+    digit edits by SequenceMatcher.
+    """
     if not prompt.strip() or not context.complete:
         raise FinalPromptError('empty prompt or incomplete protected source')
     text = prompt
     repairs = []
+    identity_report = None
+    if getattr(context, 'subjects', ()):
+        text, identity_report = normalize_identities(text, context)
+        repairs.extend(_identity_repair_findings(identity_report))
     if context.deterministic_speech:
         from .speech_assembly import expand_speech_slots
+        before_speech = text
         text, _ = expand_speech_slots(text, context)
-        if text != prompt:
-            for kind, a, b, c, d in SequenceMatcher(None, prompt, text, autojunk=False).get_opcodes():
+        if text != before_speech:
+            for kind, a, b, c, d in SequenceMatcher(
+                    None, before_speech, text, autojunk=False).get_opcodes():
                 if kind != 'equal':
                     repairs.append(Finding('SPEECH_RESTORE_PROTECTED', 'repair',
-                                           f'old={prompt[a:b]!r}; new={text[c:d]!r}; source=protected speech events',
+                                           f'old={before_speech[a:b]!r}; new={text[c:d]!r}; source=protected speech events',
                                            'detailed_description'))
     seen = set()
     def accept(current, trial, *, retention=False):
@@ -2519,6 +2527,16 @@ def _finalize_correction(prompt, context):
         proposed, proposed_repairs = repair_final_prompt(text, context, before.findings, correction_mode=True)
         if proposed == text:
             break
+        # Accept a proven atomic proposal as a whole first. In particular a
+        # canonical Subject permutation is one operation, not a set of digit edits.
+        removed_whole = accept(text, proposed)
+        if removed_whole is not None:
+            for code, section, shot, _detail in sorted(removed_whole, key=str):
+                repairs.append(Finding(code, 'repair',
+                    f'source=protected packet', section, shot))
+            text = proposed
+            changed = True
+            continue
         old_lines = text.splitlines(keepends=True)
         new_lines = proposed.splitlines(keepends=True)
         edits = [op for op in SequenceMatcher(None, old_lines, new_lines, autojunk=False).get_opcodes()
@@ -2556,20 +2574,34 @@ def _finalize_correction(prompt, context):
     document = _document(text)
     if [name for _, name in document.headings] != list(HEADINGS):
         raise FinalPromptError('the six-field prompt structure cannot be restored')
+    unresolved_identity = _identity_unresolved_findings(identity_report)
+    if unresolved_identity:
+        extra = [item for item in unresolved_identity
+                 if not any(existing.code == item.code and existing.detail == item.detail
+                            for existing in final.findings)]
+        if extra:
+            final = replace(final, findings=tuple(final.findings) + tuple(extra))
     remaining = any(f.critical or f.severity == 'repair' for f in final.findings)
     status = ('PARTIALLY_REPAIRED' if remaining else
               'UNVERIFIED' if final.unverified else
               'REPAIRED' if repairs else 'PASS')
-    return text, replace(final, status=status, repairs=tuple(repairs), words=len(text.split()))
+    return text, replace(final, status=status, repairs=tuple(repairs),
+                         words=len(text.split()),
+                         identity_normalization=identity_report)
 
 
 def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False,
                        correction_mode: bool = False) -> tuple[str, FinalPromptReport]:
-    """Validate, repair, revalidate; raise when a critical violation remains."""
+    """Validate, normalize identities, restore speech, repair, revalidate."""
     context = prompt_context(packet)
     text = prompt if isinstance(prompt, str) else ''
     if correction_mode:
         return _finalize_correction(text, context)
+    identity_report = None
+    if getattr(context, 'subjects', ()) and text.strip():
+        # Canonical identity normalization runs before deterministic speech so
+        # restored speech can never disagree with the document dictionary.
+        text, identity_report = normalize_identities(text, context)
     if context.deterministic_speech and text.strip():
         # Deterministic assembly is part of the gate: the protected typed events
         # always reach their canonical form, and the operation is idempotent.
@@ -2577,6 +2609,9 @@ def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False,
         text, _ = expand_speech_slots(text, context)
     first = validate_final_prompt(text, context)
     repaired, repairs = repair_final_prompt(text, context, first.findings)
+    identity_repairs = tuple(_identity_repair_findings(identity_report))
+    if identity_repairs:
+        repairs = identity_repairs + tuple(repairs)
     if context.deterministic_speech and repaired.strip():
         # The gate may have inserted non-speech sentences around the protected block.
         # Normalise the machine speech constructs once more so the emitted prompt is
@@ -2584,13 +2619,21 @@ def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False,
         from .speech_assembly import expand_speech_slots
         repaired, _ = expand_speech_slots(repaired, context)
     final = validate_final_prompt(repaired, context)
+    unresolved_identity = _identity_unresolved_findings(identity_report)
+    if unresolved_identity:
+        extra = [item for item in unresolved_identity
+                 if not any(existing.code == item.code and existing.detail == item.detail
+                            for existing in final.findings)]
+        if extra:
+            final = replace(final, findings=tuple(final.findings) + tuple(extra))
     remaining = [item for item in final.findings if item.critical or
                  (context.delivery_spec_json and item.severity == 'repair')]
     if remaining:
         if allow_draft and text.strip() and context.complete:
             return repaired, replace(final, repairs=repairs,
                                      status='DRAFT_NEEDS_CORRECTION',
-                                     words=len(repaired.split()))
+                                     words=len(repaired.split()),
+                                     identity_normalization=identity_report)
         detail = '; '.join(f'{item.code}: {item.detail}' for item in remaining)
         raise FinalPromptError('the finished H3 prompt cannot be passed to MiniMax H3: ' + detail)
     findings = _Findings()
@@ -2599,7 +2642,8 @@ def finalize_h3_prompt(prompt: str, packet, *, allow_draft: bool = False,
     findings.unverified = list(final.unverified)
     status = _status_after_repair(findings, repairs)
     return repaired, replace(final, repairs=repairs, status=status,
-                             words=len(repaired.split()))
+                             words=len(repaired.split()),
+                             identity_normalization=identity_report)
 
 
 def looks_like_final_prompt(text: str) -> bool:

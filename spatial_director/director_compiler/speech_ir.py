@@ -166,6 +166,13 @@ def deserialize_typed_speech(events, subjects, *, duration_s=None):
             raise SpeechIRError(
                 f'{_INVALID}: {event_id} declares <Picture {declared_picture}> but '
                 f'{actor_id!r} is bound to <Picture {subject.picture_number}>')
+        declared_label = raw.get('actor_label')
+        if declared_label is not None and str(declared_label).strip():
+            if _normalise_text(declared_label).casefold() != \
+                    _normalise_text(subject.label).casefold():
+                raise SpeechIRError(
+                    f'{_INVALID}: {event_id} names actor_label {declared_label!r} but '
+                    f'{actor_id!r} is canonically {subject.label!r}')
         language = raw.get('language')
         if not isinstance(language, str) or not language.strip():
             raise SpeechIRError(f'{_INVALID}: {event_id} has no language')
@@ -196,7 +203,7 @@ def deserialize_typed_speech(events, subjects, *, duration_s=None):
         result.append(CanonicalSpeech(
             event_id=event_id,
             actor_id=actor_id,
-            actor_label=str(raw.get('actor_label') or subject.label),
+            actor_label=subject.label,
             subject_number=subject.subject_number,
             picture_number=subject.picture_number,
             language=_normalise_text(language),

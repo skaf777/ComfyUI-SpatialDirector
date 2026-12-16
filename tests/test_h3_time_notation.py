@@ -64,7 +64,8 @@ class FullGateCapturedContext(unittest.TestCase):
                 original=raw(stage)
                 report0=fv.validate_final_prompt(original,c)
                 self.assertIn('MONTAGE_MISSING_TIMECODE',{f.code for f in report0.findings})
-                if stage=='COMPILER':self.assertIn('IDENTITY_NAME_MISMATCH',{f.code for f in report0.findings})
+                # A name mentioned later in a spatial sentence is not an identity owner.
+                self.assertNotIn('IDENTITY_NAME_MISMATCH',{f.code for f in report0.findings})
                 text,report=fv.finalize_h3_prompt(original,c)
                 self.assertFalse(report.has_critical,report.findings)
                 self.assertFalse(any(f.severity=='repair' for f in report.findings),report.findings)

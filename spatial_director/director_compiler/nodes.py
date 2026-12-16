@@ -146,6 +146,8 @@ def _final_gate_diagnostics(packet, prompt, gate, response_text, *, mode, extra=
         'shots': len(getattr(packet, 'shots', ())),
         'speech_events': len(getattr(packet, 'speech', ())),
         'final_gate': gate.to_json(),
+        'identity_normalization': gate.identity_normalization or gate.to_json().get(
+            'identity_normalization'),
         'lengths': lengths,
         'headings': [{'field': heading, 'present': f'{heading}:' in prompt,
                       'position': prompt.find(f'{heading}:')}
@@ -330,7 +332,12 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
             # source of dialogue.  This runs identically for COMPILER and CORRECTOR and
             # is idempotent, so a second pass over an already compiled prompt is a no-op.
             from .speech_assembly import SpeechAssemblyError, build_speech_plan, expand_speech_slots
+            from .identity_normalizer import normalize_identities
             context = prompt_context(contract)
+            # Canonical identity normalization must precede speech restoration in
+            # both COMPILER and CORRECTOR; otherwise the assembler writes canonical
+            # identities next to a model-permuted character dictionary.
+            prompt, identity_report = normalize_identities(prompt, context)
             if context.deterministic_speech:
                 try:
                     plan = build_speech_plan(context)
@@ -370,6 +377,7 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
             'speech_slots': ([item.slot for item in plan.events] if plan is not None else []),
             'before_sha256': before_sha,
             'after_sha256': hashlib.sha256(prompt.encode('utf-8')).hexdigest(),
+            'identity_normalization': identity_report,
             'delivery_contract': json.loads(contract.delivery_spec_json) if contract.delivery_spec_json else None,
             'semantic_status': 'UNVERIFIED: protected exact guards are checked, free prose and generated video are not proven',
             'final_gate': gate.to_json(),

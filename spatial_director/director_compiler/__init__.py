@@ -26,6 +26,11 @@ from .final_validation import (FINAL_VALIDATION_SCHEMA, FinalPromptError, FinalP
                                Finding, context_from_contract, finalize_h3_prompt,
                                looks_like_final_prompt, prompt_context, repair_final_prompt,
                                validate_final_prompt)
+from .identity_normalizer import (IDENTITY_NORMALIZATION_SCHEMA, IdentityBinding,
+                                  IdentityFinding, IdentityMention, IdentityNormalizerError,
+                                  SubjectDeclaration, build_identity_registry,
+                                  collect_identity_mentions, normalize_identities,
+                                  parse_subject_declarations, validate_identity_bindings)
 from .performance import PerformanceError, validate_performance
 from .placeholders import (PLACEHOLDER_DIAGNOSTICS_SCHEMA, PLACEHOLDER_DRAFT_SCHEMA,
                            PLACEHOLDER_PACKET_SCHEMA, PLACEHOLDER_REQUEST_SCHEMA,
@@ -71,6 +76,10 @@ __all__ = [
     'parse_placeholder_draft', 'parse_rcs', 'placeholder_packet_id', 'protected_fragments',
     'semantic_diagnostics', 'validate_expanded_prompt', 'validate_performance',
     'validate_placeholder_usage', 'verify_protected',
+    'IDENTITY_NORMALIZATION_SCHEMA', 'IdentityBinding', 'IdentityFinding', 'IdentityMention',
+    'IdentityNormalizerError', 'SubjectDeclaration', 'build_identity_registry',
+    'collect_identity_mentions', 'normalize_identities', 'parse_subject_declarations',
+    'validate_identity_bindings',
     'SPEECH_IR_VERSION', 'SpeechAssemblyError', 'SpeechIRError', 'SpeechPlan',
     'build_speech_plan', 'deserialize_typed_speech', 'expand_speech_slots', 'format_h3_time',
     'is_typed_speech_spec', 'render_speech_continuation', 'render_speech_event',

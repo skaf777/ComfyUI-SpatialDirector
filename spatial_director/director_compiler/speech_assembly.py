@@ -176,18 +176,27 @@ def build_speech_plan(context) -> SpeechPlan:
 
 
 def _speaker_identity(event, context):
-    subject_number = event.subject_number
-    picture_number = event.picture_number
-    if subject_number is None:
-        subject = context.subject_for_entity(event.actor_id)
-        if subject is not None:
-            subject_number = subject.subject_number
-            picture_number = subject.picture_number
-    if subject_number is None:
+    subject = context.subject_for_entity(event.actor_id)
+
+    if subject is None:
         raise SpeechAssemblyError(
-            f'{event.event_id}: the speaker has no Subject binding; the H3 sentence cannot be '
-            'written without inventing an identity')
-    return subject_number, picture_number
+            f'{event.event_id}: unknown canonical speaker')
+
+    if (
+        event.subject_number is not None
+        and event.subject_number != subject.subject_number
+    ):
+        raise SpeechAssemblyError(
+            f'{event.event_id}: conflicting Subject binding')
+
+    if (
+        event.picture_number is not None
+        and event.picture_number != subject.picture_number
+    ):
+        raise SpeechAssemblyError(
+            f'{event.event_id}: conflicting Picture binding')
+
+    return subject.subject_number, subject.picture_number
 
 
 def render_speech_event(event, context) -> str:
@@ -591,6 +600,68 @@ def _map_shots(context, body):
     return {number: body[start:end] for number, start, end in _segments(body)}
 
 
+def _dictionary_speaker_conflict(text, context, plan, *, is_body=False):
+    """True only when the prompt dictionary provably contradicts canonical speech.
+
+    The presence of the canonical sentence alone is not enough: if the prompt
+    declares <Subject 3> as Tair while the canonical event belongs to Irma, the
+    speaker binding is inconsistent with the document's own character dictionary.
+    """
+    if is_body or not text or not plan.events:
+        return False
+    try:
+        from .identity_normalizer import build_identity_registry, parse_subject_declarations
+        registry = build_identity_registry(context)
+        if not registry:
+            return False
+        declarations = parse_subject_declarations(text, registry)
+    except Exception:
+        return False
+    if not declarations:
+        return False
+    by_subject = {}
+    for declaration in declarations:
+        by_subject.setdefault(declaration.subject_number, []).append(declaration)
+
+    def conflict(actor_id, subject_number, label, picture_number):
+        if subject_number is None:
+            return False
+        for declaration in by_subject.get(subject_number, ()):
+            if (declaration.status != 'resolved' or
+                    declaration.entity_id != actor_id):
+                return True
+            if (declaration.label and label and
+                    declaration.label.casefold() != label.casefold()):
+                return True
+            if (picture_number is not None and declaration.picture_number is not None and
+                    int(declaration.picture_number) != int(picture_number)):
+                return True
+        for declaration in declarations:
+            if (declaration.status == 'resolved' and
+                    declaration.entity_id == actor_id and
+                    declaration.subject_number != subject_number):
+                return True
+        return False
+
+    for item in plan.events:
+        speaker = context.subject_for_entity(item.actor_id) if hasattr(
+            context, 'subject_for_entity') else None
+        if speaker is None:
+            return True
+        if conflict(item.actor_id, speaker.subject_number, speaker.label,
+                    speaker.picture_number):
+            return True
+        addressee_id = getattr(item.event, 'addressee_id', None)
+        if addressee_id:
+            target = (context.subject_for_entity(addressee_id)
+                      if hasattr(context, 'subject_for_entity') else None)
+            if target is not None and conflict(
+                    addressee_id, target.subject_number, target.label,
+                    target.picture_number):
+                return True
+    return False
+
+
 def _integrity(text, context, plan, *, is_body=False):
     body = _body(text, is_body)
     by_number = _map_shots(context, body)
@@ -606,6 +677,8 @@ def _integrity(text, context, plan, *, is_body=False):
             continue
         if item.voice_number is not None and f'(S{item.voice_number})' not in item.text:
             checks['voice_integrity'] = 'FAIL'
+    if _dictionary_speaker_conflict(text, context, plan, is_body=is_body):
+        checks['speaker_binding'] = 'FAIL'
     tags = [match.group(0) for match in DIALOGUE.finditer(body)]
     expected = [_canonical_tag(item.event) for item in plan.events]
     if sorted(tags) != sorted(expected):

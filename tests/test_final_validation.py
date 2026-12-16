@@ -167,8 +167,14 @@ class SubjectDefinitionLayoutTests(unittest.TestCase):
 
     def test_wrong_picture_name_duplicate_and_missing_are_rejected(self):
         definition = '<Subject 1> Niza, <Picture 1>:'
+        # A wrong Picture with a matching name and canonical Subject is a proved
+        # identity repair, not a contradiction; the canonical identity normalizer fixes it.
+        wrong_picture = self.raw.replace(definition, '<Subject 1> Niza, <Picture 2>:', 1)
+        fixed, report = fv.finalize_h3_prompt(wrong_picture, self.context, allow_draft=False)
+        self.assertIn('<Subject 1> Niza, <Picture 1>:', fixed)
+        self.assertTrue(any(item.code == 'IDENTITY_PICTURE_MISMATCH'
+                            for item in report.repairs))
         variants = (
-            self.raw.replace(definition, '<Subject 1> Niza, <Picture 2>:', 1),
             self.raw.replace(definition, '<Subject 1> Chara, <Picture 1>:', 1),
             self.raw.replace(definition, definition + ' duplicate. ' + definition, 1),
             self.raw.replace(definition, 'Niza:', 1),
@@ -549,12 +555,14 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(fv.FinalPromptError):
             fv.finalize_h3_prompt(bad, self.packet)
 
-    def test_subject_picture_contradiction_is_blocked(self):
+    def test_subject_picture_contradiction_is_normalized(self):
         bad = GOOD.replace('<Subject 1> is Niza from <Picture 1>',
                            '<Subject 1> is Niza from <Picture 2>')
-        with self.assertRaises(fv.FinalPromptError) as caught:
-            fv.finalize_h3_prompt(bad, self.packet)
-        self.assertIn('belongs to', str(caught.exception))
+        prompt, report = fv.finalize_h3_prompt(bad, self.packet)
+        self.assertIn('<Subject 1> is Niza from <Picture 1>', prompt)
+        self.assertTrue(any(item.code == 'IDENTITY_PICTURE_MISMATCH'
+                            for item in report.repairs))
+        self.assertEqual(fv.finalize_h3_prompt(prompt, self.packet)[0], prompt)
 
     def test_subject_name_contradiction_is_blocked(self):
         bad = GOOD.replace('<Subject 1> is Niza', '<Subject 1> is Irma')
