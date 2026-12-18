@@ -602,6 +602,9 @@ def _changes(p):
                              f"{_m(move['distance'])} toward {move['toward'] or 'an unresolved direction'}")
         else:
             sentences.append(f"From {move['start']} to {move['end']}, the camera holds still")
+        detail = move.get('detail')
+        if detail and not str(detail).startswith('FOV '):
+            sentences.append(f"From {move['start']} to {move['end']}, {detail}")
     for change in p.get('scale') or ():
         sentences.append(f"By {change['time']}, {change['label']}'s visible height changes from "
                          f"{change['before']} to {change['after']} of the frame")
@@ -1677,7 +1680,8 @@ class Realizer:
             if value.at_s is None:
                 continue
             camera.append({'start': _time(value.at_s), 'end': _time(value.end_s or value.at_s),
-                           'distance': self._num(value.distance_m), 'toward': value.toward})
+                           'distance': self._num(value.distance_m), 'toward': value.toward,
+                           'detail': value.detail})
             ids.append(fact.fact_id)
         for fact in self.facts(Predicate.SCALE_CHANGE, shot=shot_id):
             value = fact.typed_value()

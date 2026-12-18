@@ -9,7 +9,7 @@ previous frames instead of rendering the take again. One entry only: a new input
 import hashlib
 import threading
 
-VERSION = 17
+VERSION = 19
 
 
 class ResultCache:
@@ -21,7 +21,7 @@ class ResultCache:
         self._result = None
 
     @staticmethod
-    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, perspective=0.0, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False):
+    def key(storyboard_result, scene_json, duration, report_object_occlusion=False, contrast_previs=False, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, perspective=0.0, peripheral_horizontal=20, peripheral_vertical=21, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, cinematic_motion=False, motion_strength=0):
         digest = hashlib.sha256(b"spatialdirector-previs-v%d\0" % VERSION)
         from .raster_backend import backend_key, active_backend
         from .ray_engine import ray_mode
@@ -51,6 +51,11 @@ class ResultCache:
         # to the key produced before the option existed.
         if ascii_spatial_map:
             digest.update(b"\0ascii_spatial_map=1")
+        if cinematic_motion and motion_strength > 0:
+            digest.update(
+                b"\0cinematic_motion_v1="
+                + str(int(motion_strength)).encode("ascii")
+            )
         return digest.hexdigest()
 
     def get(self, key):

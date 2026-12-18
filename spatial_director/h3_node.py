@@ -127,17 +127,21 @@ class SpatialDirectorH3Compiler(io.ComfyNode):
                         "runs the deterministic Semantic Compiler V2.0; Semantic Compiler Input V4 stays "
                         "available as the explicit legacy mode. No LLM is used and there is no fallback.",
             inputs=[
-                io.String.Input("prompt", display_name="PROMPT", multiline=True, default="",
-                                tooltip="PROMPT output of SpatialDirector Render (Semantic Compiler Input V4). "
-                                        "Do not connect COMPILER_INPUT."),
-                io.String.Input("performance_json", display_name="PERFORMANCE_JSON", multiline=True,
+                io.String.Input("prompt", display_name="SOURCE: SPATIAL_FACTS_JSON / PROMPT", multiline=True, default="",
+                                tooltip="Connect SpatialDirector Render SPATIAL_FACTS_JSON for the structured "
+                                        "Semantic Compiler / DIRECT TEMPLATE (required when DIRECT TEMPLATE is ON). "
+                                        "With DIRECT TEMPLATE OFF you may also connect Render PROMPT (V4 text). "
+                                        "Never connect COMPILER_INPUT or CAMERA_JSON."),
+                io.String.Input("performance_json", display_name="PERFORMANCE_JSON (optional)", multiline=True,
                                 optional=True, default="",
                                 tooltip="Optional schema spatialdirector.h3.performance/1 document with curated "
-                                        "appearance, labels, events and dialogue. If empty, a deterministic "
-                                        "performance document is derived from the V4 author section. "
-                                        "Provide it for exact D04 parity."),
+                                        "appearance, labels, events and dialogue. Leave empty to read appearance, "
+                                        "environment and speech from the connected SOURCE. Provide it only to "
+                                        "override the authored performance."),
                 io.Boolean.Input("direct_template", display_name="DIRECT TEMPLATE", optional=True,
-                                 default=False, tooltip="Use the direct spatial template and append the author source for the editor."),
+                                 default=False, tooltip="ON requires SPATIAL_FACTS_JSON and builds the direct spatial "
+                                                         "template plus the author source block for the editor. "
+                                                         "OFF uses the standard Semantic Compiler / V4 path."),
             ],
             outputs=[io.String.Output(display_name="H3_PROMPT")],
         )

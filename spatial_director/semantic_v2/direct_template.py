@@ -241,6 +241,8 @@ class DirectTemplate:
                     x, y = map(float, m.groups())
                     if x != y:
                         out.append(f"{a}, the vertical field of view {'narrows' if y<x else 'widens'} from {num(x)}° to {num(y)}°.")
+                elif v.get('detail'):
+                    out.append(f"{a}, {v['detail']}.")
                 self.used.add(f['fact_id'])
             elif p == 'scale_change':
                 out.append(f"By {tc(v['at_s'])}, the moving camera changes {self.label(i)}'s visible frame height from {v['before']} to {v['after']}.")

@@ -1210,7 +1210,7 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
                   shots, notes, placement)
 
 
-def analyze_scene(scene, camera, duration_s, perspective=None):
+def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=False, motion_strength=0):
     from .character_motion import CharacterMotion
     if perspective is None:
         profile = LEGACY_PROJECTION
@@ -1231,6 +1231,32 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
             camera = prepare_camera(camera, scene, duration_s, active_motion, profile, registry)
     else:
         camera = prepare_camera(camera, scene, duration_s, active_motion, profile, registry)
+    if cinematic_motion and motion_strength is not None and motion_strength > 0:
+        from .cinematic_motion import apply_cinematic_motion
+        if performance is not None:
+            with performance.measure('CINEMATIC_MOTION'):
+                camera = apply_cinematic_motion(
+                    camera=camera,
+                    entities=initial_entities,
+                    duration_s=duration_s,
+                    motion=active_motion,
+                    projection=profile,
+                    strength=motion_strength,
+                )
+        else:
+            camera = apply_cinematic_motion(
+                camera=camera,
+                entities=initial_entities,
+                duration_s=duration_s,
+                motion=active_motion,
+                projection=profile,
+                strength=motion_strength,
+            )
+    camera_document = camera.document
+    if any((camera.placement.get(shot.shot_id) or {}).get("cinematic_motion")
+           for shot in camera.shots):
+        from .cinematic_motion import export_camera_document
+        camera_document = export_camera_document(camera)
     notes = list(camera.notes)
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])
@@ -1289,7 +1315,7 @@ def analyze_scene(scene, camera, duration_s, perspective=None):
         "projection": projection,
         "camera_schema": camera.schema,
         "camera_duration_s": camera.duration_s,
-        "camera_document": camera.document,
+        "camera_document": camera_document,
         "placement": camera.placement,
         "frames": frames,
         "shots": shots,

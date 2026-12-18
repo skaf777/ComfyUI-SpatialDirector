@@ -141,6 +141,86 @@ class StageCacheTests(unittest.TestCase):
         actual = compiler.finish_compiler_input(prepared, analysis, True, 30, 20)
         self.assertEqual(expected, actual)
 
+    def test_h3_padded_previs_cached_and_peripheral_does_not_rerender(self):
+        import torch
+
+        with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
+            first = self.execute(peripheral_horizontal=10)
+            replay = self.execute(peripheral_horizontal=10)
+            different_peripheral = self.execute(peripheral_horizontal=45)
+            self.assertEqual(render.call_count, 1)
+
+        for result in (first, replay, different_peripheral):
+            self.assertEqual(len(result.args), 10)
+            frames = result.args[4]
+            self.assertEqual(frames.shape[0], 22)
+            self.assertTrue(torch.equal(
+                frames[6:], frames[5:6].expand(16, -1, -1, -1)))
+            packet = result.args[9]
+            self.assertEqual(packet.aligned_count, 22)
+            self.assertEqual(packet.authored_count, 6)
+            self.assertTrue(packet.codes.flags.writeable is False)
+
+        self.assertTrue(torch.equal(first.args[4], replay.args[4]))
+        self.assertTrue(torch.equal(first.args[4], different_peripheral.args[4]))
+        self.assertIs(first.args[9], replay.args[9])
+        self.assertIs(first.args[9], different_peripheral.args[9])
+        self.assertEqual(first.args[1], replay.args[1])
+        self.assertEqual(first.args[1], different_peripheral.args[1])
+
+    def test_cached_result_requires_ten_args_and_mask_packet(self):
+        import spatial_director.nodes as node_module
+        from spatial_director.spatial_masks import SpatialMaskPacket
+
+        first = self.execute()
+        self.assertEqual(len(first.args), 10)
+        self.assertIsInstance(first.args[9], SpatialMaskPacket)
+        # A stale nine-output result stored under the same key must not be served.
+        from types import SimpleNamespace
+        stale = SimpleNamespace(args=first.args[:9])
+        node_module.PREVIS_RESULT.put(node_module.PREVIS_RESULT._key, stale)
+        recovered = self.execute()
+        self.assertIsNot(recovered, stale)
+        self.assertEqual(len(recovered.args), 10)
+        self.assertIsInstance(recovered.args[9], SpatialMaskPacket)
+        # A ten-arg result without the mask packet is also rejected.
+        missing = SimpleNamespace(args=tuple(first.args[:9]) + (None,))
+        node_module.PREVIS_RESULT.put(node_module.PREVIS_RESULT._key, missing)
+        recovered2 = self.execute()
+        self.assertIsNot(recovered2, missing)
+        self.assertIsInstance(recovered2.args[9], SpatialMaskPacket)
+
+    def test_scene_camera_and_duration_invalidate_masks_and_previs(self):
+        with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
+            first = self.execute()
+            self.assertEqual(render.call_count, 1)
+            longer = nodes.SpatialDirectorRender.execute(
+                storyboard(camera_doc([shot('s', 0, .5, [
+                    keyframe(0, (0, 1.5, 0), (0, 1.5, 4), 50)])], .5)),
+                self.scene_json, .5)
+            self.assertEqual(render.call_count, 2)
+            self.assertEqual(longer.args[9].authored_count, 12)
+            self.assertEqual(longer.args[9].aligned_count, 22)
+            different_scene = scene(objects=[box('front', 'Front', (0, 0, 2), (2, 2, .5))])
+            changed = nodes.SpatialDirectorRender.execute(
+                self.story, json.dumps(different_scene), .25)
+            self.assertEqual(render.call_count, 3)
+            self.assertNotEqual(first.args[9].source_key, changed.args[9].source_key)
+            moved_camera = storyboard(camera_doc([shot('s', 0, .25, [
+                keyframe(0, (.4, 1.5, 0), (.4, 1.5, 4), 50),
+                keyframe(.25, (.4, 1.5, 0), (.4, 1.5, 4), 50)])], .25))
+            changed_camera = nodes.SpatialDirectorRender.execute(
+                moved_camera, self.scene_json, .25)
+            self.assertEqual(render.call_count, 4)
+            self.assertNotEqual(first.args[9].source_key, changed_camera.args[9].source_key)
+
+    def test_failed_render_leaves_no_partial_base_or_result(self):
+        with patch.object(nodes, 'render_frames', side_effect=RuntimeError('boom')):
+            with self.assertRaises(RuntimeError):
+                self.execute()
+        self.assertIsNone(nodes.PREVIS_BASE._result)
+        self.assertIsNone(nodes.PREVIS_RESULT._result)
+
     def test_bounded_buffers_evict_least_recently_used(self):
         cache = BoundedBufferCache(max_bytes=6)
         cache['a'] = (b'12', b'3')

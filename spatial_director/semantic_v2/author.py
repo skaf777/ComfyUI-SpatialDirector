@@ -29,7 +29,10 @@ def _appearance_block(source):
     text = (source or '').replace('\r\n', '\n').replace('\r', '\n')
     lock = re.search(r'(?ms)^\[SCENE LOCK\]\s*$\n?(.*?)(?=^\[[A-Z][^\]]*\]\s*$|\Z)', text)
     body = lock.group(1) if lock else text
-    body = body.split('WORLD SPATIAL RELATIONS', 1)[0]
+    # Only the standalone heading ends the authored block. A prose mention of
+    # "WORLD SPATIAL RELATIONS" (for example the SOURCE AUTHORITY sentence) is
+    # part of the appearance block, not its boundary.
+    body = re.split(r'(?m)^[ \t]*WORLD SPATIAL RELATIONS[ \t]*\r?$', body, 1)[0]
     body = re.split(r'(?m)^Initial staging:', body, 1)[0]
     return body
 
@@ -76,6 +79,8 @@ def environment(registry: FactRegistry) -> dict | None:
                     or stripped.startswith('Initial staging:')):
                 if paragraph:
                     break
+                continue
+            if stripped.startswith('SOURCE AUTHORITY:'):
                 continue
             paragraph.append(stripped)
         if paragraph:

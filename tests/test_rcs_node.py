@@ -29,7 +29,7 @@ class RCSNodeTests(unittest.TestCase):
                 first = nodes.SpatialDirectorRender.execute(story, json.dumps(sc), .125, original_take=original)
                 second = nodes.SpatialDirectorRender.execute(story, json.dumps(sc), .125, original_take=original,
                     reference_metadata=json.dumps({'video': {'number': 4}}))
-            self.assertEqual(len(first.args), 9)
+            self.assertEqual(len(first.args), 10)
             self.assertIn('[IDENTITY]', first.args[8])
             self.assertIn('Solo | <Picture 7> | <Subject 1>', first.args[8])
             self.assertIn('Solo smiles', first.args[8])

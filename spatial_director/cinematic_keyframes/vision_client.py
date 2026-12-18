@@ -281,6 +281,21 @@ def completion_text(response: dict) -> tuple[str, list]:
     return content, notes
 
 
+def completion_finish_reason(response: dict) -> str | None:
+    """The ``finish_reason`` of the same first choice ``completion_text`` reads, if present."""
+    try:
+        choice = (response.get("choices") or [])[0]
+    except (AttributeError, IndexError, TypeError):
+        return None
+    if not isinstance(choice, dict):
+        return None
+    value = choice.get("finish_reason")
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 # --- images ----------------------------------------------------------------------------------------------------------
 
 def size_edge(size_mode: str):

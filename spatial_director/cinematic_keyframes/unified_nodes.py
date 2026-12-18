@@ -11,12 +11,15 @@ H3 guide mechanism. The four legacy nodes stay registered and unchanged.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
+import logging
 
 from comfy_api.latest import io, ui
 
+from . import director_cache
 from . import library as store
 from . import vision_client, vision_director
 from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_data,
@@ -29,6 +32,7 @@ from .validator import validate  # noqa: F401 - re-exported for symmetry with no
 
 GALLERY_HEADER = "SPATIALDIRECTOR SHOT LIBRARY"
 KEYFRAME_DATA_HEADER = "SPATIALDIRECTOR KEYFRAME DATA"
+LOGGER = logging.getLogger("SpatialDirector.VisionDirectorV2")
 
 
 def _active_identity(manifest: dict) -> list:
@@ -125,7 +129,7 @@ def _snapshot_changes(name: str, frozen: dict, post: dict, active_cards: list) -
 
 
 def _gallery_diagnostics(name: str, frozen: dict, snapshot: dict, enabled: bool,
-                         effective_enabled: bool, usage: dict) -> str:
+                         effective_enabled: bool, usage: dict, *, cache_hit: bool = False) -> str:
     cards = snapshot.get("cards") or []
     active = store.enabled_cards(snapshot) if effective_enabled else []
     lines = [
@@ -138,10 +142,23 @@ def _gallery_diagnostics(name: str, frozen: dict, snapshot: dict, enabled: bool,
         f"(content {snapshot.get('content_revision', 0)}, "
         f"analysis {snapshot.get('analysis_revision', 0)})",
         f"Cards: {len(cards)} total, {len(active)} active",
-        f"References sent: {int(usage.get('references') or 0)}",
-        f"Gallery images sent: {int(usage.get('cinematic_keyframes') or 0)}",
-        f"Analysis entries persisted: {int(usage.get('persisted_analysis') or 0)}",
     ]
+    if cache_hit:
+        historical = usage.get("historical_usage") or {}
+        lines.extend([
+            f"References in original request: {int(historical.get('references') or 0)} "
+            "(historical; no API request in this run)",
+            f"Gallery images in original request: "
+            f"{int(historical.get('cinematic_keyframes') or 0)} "
+            "(historical; no API request in this run)",
+            "Analysis entries persisted: 0",
+        ])
+    else:
+        lines.extend([
+            f"References sent: {int(usage.get('references') or 0)}",
+            f"Gallery images sent: {int(usage.get('cinematic_keyframes') or 0)}",
+            f"Analysis entries persisted: {int(usage.get('persisted_analysis') or 0)}",
+        ])
     return "\n".join(lines)
 
 
@@ -308,79 +325,174 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
         send_manifest = copy.deepcopy(frozen)
         send_manifest["enabled"] = bool(effective_enabled)
 
-        try:
-            director_result = vision_director.direct(
-                system_prompt=system_prompt,
-                keyframe_skill=keyframe_skill,
-                storyboard_input=storyboard_input,
-                scene_json=scene_json,
-                shot_library_json=json.dumps(send_manifest, ensure_ascii=False),
-                reference_images=images,
-                provider=provider,
-                base_url=base_url,
-                model=model,
-                api_key=api_key,
-                temperature=temperature,
-                top_p=top_p,
-                top_k=top_k,
-                max_tokens=max_tokens,
-                seed=seed,
-                thinking=thinking,
-                timeout=timeout,
-                image_analysis_size=image_analysis_size,
-                image_quality=image_quality,
-                max_request_mb=max_request_mb,
-            )
-        except vision_director.VisionDirectorError as error:
-            raise ValueError(f"SpatialDirector Vision Director V2: {error}") from error
+        cache_lines = []
 
-        post = _runtime_manifest(name, bool(enabled))
-        change_reasons = (_snapshot_changes(name, frozen, post, active_cards)
-                          if effective_enabled else [])
-        content_changed = bool(change_reasons)
-        snapshot = _validated_snapshot(frozen, post, effective_enabled and not content_changed,
-                                       content_changed)
-        if content_changed:
-            snapshot["enabled"] = bool(effective_enabled)
+        def note_cache(line: str) -> None:
+            cache_lines.append(line)
+            LOGGER.info(line)
 
-        resolved = resolve(
-            director_result.storyboard_result,
-            json.dumps(snapshot, ensure_ascii=False),
-            enabled=bool(effective_enabled and not content_changed),
+        key_result = director_cache.make_request_key(
+            system_prompt=system_prompt,
+            keyframe_skill=keyframe_skill,
+            storyboard_input=storyboard_input,
+            scene_json=scene_json,
+            reference_images=images,
+            gallery_effective=bool(effective_enabled),
+            library_id=str(frozen.get("library_id") or name),
+            active_cards=active_cards,
+            provider=provider,
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            temperature=temperature,
+            top_p=top_p,
+            top_k=top_k,
+            max_tokens=max_tokens,
+            seed=seed,
+            thinking=thinking,
+            timeout=timeout,
+            image_analysis_size=image_analysis_size,
+            image_quality=image_quality,
+            max_request_mb=max_request_mb,
         )
-        if content_changed:
-            note = ("SNAPSHOT GUARD: the active gallery changed while the request was in "
-                    "flight; every keyframe binding from this run was excluded.")
-            reasons_text = "; ".join(change_reasons)
-            resolved.bindings = BindingDocument(
-                bindings=[],
-                library_id=str(snapshot.get("library_id") or ""),
-                library_revision=int(snapshot.get("revision") or 0),
-                library_content_revision=int(snapshot.get("content_revision") or 0),
-                storyboard_sha256=resolved.bindings.storyboard_sha256,
-                enabled=False,
-            )
-            resolved.accepted = []
-            resolved.status = "SNAPSHOT CHANGED"
-            resolved.report = {**resolved.report, "snapshot_changed": True,
-                               "snapshot_reasons": list(change_reasons)}
-            resolved.diagnostics = "\n".join([resolved.diagnostics, "", note + " " + reasons_text])
+        cache = director_cache.get_v2_director_cache()
+        cache_key = key_result.key
+        cache_ok = False
+        if cache_key is None:
+            note_cache(director_cache.status_line(
+                "BYPASS", reason=key_result.reason or "hash unavailable"))
+        else:
+            cache_ok, cache_reason = cache.availability()
+            if not cache_ok:
+                note_cache(director_cache.status_line("BYPASS", reason=cache_reason))
+                cache_key = None
+        flight = (cache.single_flight(cache_key)
+                  if cache_key and cache_ok else contextlib.nullcontext())
 
-        keyframe_data = build_keyframe_data(manifest=snapshot, bindings=resolved.bindings)
-        effective_data_enabled = bool(resolved.bindings.enabled and snapshot.get("enabled", True)
-                                      is not False)
+        with flight:
+            cached_payload = None
+            read_reason = ""
+            cache_hit = False
+            if cache_key and cache_ok:
+                try:
+                    cached_payload, read_reason = cache.read_result(cache_key)
+                except Exception as error:  # noqa: BLE001 - cache failure never blocks the node
+                    cached_payload, read_reason = None, f"read failed ({type(error).__name__})"
+            if cached_payload is not None:
+                try:
+                    director_result = director_cache.restore_cached_director_result(
+                        cached_payload, key=cache_key, options=key_result.options,
+                        api_key=api_key)
+                    cache_hit = True
+                    note_cache(director_cache.status_line("HIT", key=cache_key))
+                except Exception as error:  # noqa: BLE001
+                    cached_payload = None
+                    read_reason = f"reason: corrupt entry ({type(error).__name__})"
+
+            if cached_payload is None:
+                if cache_key and cache_ok:
+                    detail = "" if read_reason == "missing" else f"reason: {read_reason}"
+                    note_cache(director_cache.status_line("MISS", key=cache_key, detail=detail))
+                try:
+                    director_result = vision_director.direct(
+                        system_prompt=system_prompt,
+                        keyframe_skill=keyframe_skill,
+                        storyboard_input=storyboard_input,
+                        scene_json=scene_json,
+                        shot_library_json=json.dumps(send_manifest, ensure_ascii=False),
+                        reference_images=images,
+                        provider=provider,
+                        base_url=base_url,
+                        model=model,
+                        api_key=api_key,
+                        temperature=temperature,
+                        top_p=top_p,
+                        top_k=top_k,
+                        max_tokens=max_tokens,
+                        seed=seed,
+                        thinking=thinking,
+                        timeout=timeout,
+                        image_analysis_size=image_analysis_size,
+                        image_quality=image_quality,
+                        max_request_mb=max_request_mb,
+                    )
+                except vision_director.VisionDirectorError as error:
+                    raise ValueError(f"SpatialDirector Vision Director V2: {error}") from error
+
+            post = _runtime_manifest(name, bool(enabled))
+            change_reasons = (_snapshot_changes(name, frozen, post, active_cards)
+                              if effective_enabled else [])
+            content_changed = bool(change_reasons)
+            snapshot = _validated_snapshot(frozen, post, effective_enabled and not content_changed,
+                                           content_changed)
+            if content_changed:
+                snapshot["enabled"] = bool(effective_enabled)
+
+            resolved = resolve(
+                director_result.storyboard_result,
+                json.dumps(snapshot, ensure_ascii=False),
+                enabled=bool(effective_enabled and not content_changed),
+            )
+            if content_changed:
+                note = ("SNAPSHOT GUARD: the active gallery changed while the request was in "
+                        "flight; every keyframe binding from this run was excluded.")
+                reasons_text = "; ".join(change_reasons)
+                resolved.bindings = BindingDocument(
+                    bindings=[],
+                    library_id=str(snapshot.get("library_id") or ""),
+                    library_revision=int(snapshot.get("revision") or 0),
+                    library_content_revision=int(snapshot.get("content_revision") or 0),
+                    storyboard_sha256=resolved.bindings.storyboard_sha256,
+                    enabled=False,
+                )
+                resolved.accepted = []
+                resolved.status = "SNAPSHOT CHANGED"
+                resolved.report = {**resolved.report, "snapshot_changed": True,
+                                   "snapshot_reasons": list(change_reasons)}
+                resolved.diagnostics = "\n".join(
+                    [resolved.diagnostics, "", note + " " + reasons_text])
+
+            keyframe_data = build_keyframe_data(manifest=snapshot, bindings=resolved.bindings)
+            effective_data_enabled = bool(resolved.bindings.enabled
+                                          and snapshot.get("enabled", True) is not False)
+
+            if cache_key and cache_ok and not cache_hit:
+                eligible, eligible_reason = director_cache.storage_eligibility(
+                    director_result=director_result,
+                    resolved_status=resolved.status,
+                    content_changed=content_changed,
+                    api_key=api_key,
+                )
+                if eligible:
+                    try:
+                        payload = director_cache.payload_from_result(director_result)
+                        written, write_reason = cache.write(cache_key, payload)
+                    except Exception as error:  # noqa: BLE001
+                        written, write_reason = False, f"write failed ({type(error).__name__})"
+                    if written:
+                        note_cache(director_cache.status_line("STORED", key=cache_key))
+                    else:
+                        note_cache(director_cache.status_line(
+                            "NOT STORED", reason=write_reason))
+                else:
+                    note_cache(director_cache.status_line(
+                        "NOT STORED", reason=eligible_reason))
 
         gallery_text = _gallery_diagnostics(
             name, frozen, snapshot, bool(enabled),
-            bool(effective_enabled and not content_changed), director_result.usage)
+            bool(effective_enabled and not content_changed), director_result.usage,
+            cache_hit=cache_hit)
         data_text = _keyframe_data_diagnostics(
             snapshot, resolved.bindings, effective_data_enabled)
-        combined = "\n\n".join([
+        parts = [
             gallery_text,
             director_result.diagnostics,
             resolved.diagnostics,
             data_text,
-        ])
+        ]
+        if cache_lines:
+            parts.append("\n".join(cache_lines))
+        combined = "\n\n".join(parts)
         if content_changed:
             combined += "\n\nSNAPSHOT GUARD\n" + "; ".join(change_reasons)
         return io.NodeOutput(

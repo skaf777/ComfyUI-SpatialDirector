@@ -1599,6 +1599,30 @@ def _common_parent(people, all_entities):
 def _camera_movement_lines(analysis, keyframes, subject, cardinal, start, end, view=None):
     if len(keyframes) < 2:
         return [f'{_time(start)}–{_time(end)}: camera remains static.']
+    motion_meta = ((view or {}).get('placement') or {}).get('cinematic_motion')
+    if motion_meta:
+        first, last = keyframes[0], keyframes[-1]
+        delta = [last['position_m'][i] - first['position_m'][i] for i in range(3)]
+        horizontal = math.hypot(delta[0], delta[2])
+        vertical = delta[1]
+        fov_change = last['fov_y_deg'] - first['fov_y_deg']
+        parts = []
+        if horizontal > 1e-6:
+            parts.append(f'camera moves {_metres(horizontal)} toward {_axis_name(delta, cardinal)} '
+                         f'from X {_num(first["position_m"][0])}, Z {_num(first["position_m"][2])} '
+                         f'to X {_num(last["position_m"][0])}, Z {_num(last["position_m"][2])} m')
+        if abs(vertical) > 1e-6:
+            verb = 'rises' if vertical > 0 else 'descends'
+            parts.append(f'camera {verb} {_metres(abs(vertical))} vertically from '
+                         f'Y {_num(first["position_m"][1])} to Y {_num(last["position_m"][1])} m')
+        if abs(fov_change) >= .2:
+            parts.append(f'FOV {"narrows" if fov_change < 0 else "widens"} from '
+                         f'{_angle(first["fov_y_deg"])} to {_angle(last["fov_y_deg"])}')
+        if not parts:
+            return [f'{_time(first["time_s"])}–{_time(last["time_s"])}: camera remains static.']
+        label = motion_meta.get('label') or 'AUTOMATIC'
+        return [f'{_time(first["time_s"])}–{_time(last["time_s"])}: {label} automatic camera '
+                'movement: ' + '; '.join(parts) + '.']
     lines = []
     moved = False
     for first, last in zip(keyframes, keyframes[1:]):

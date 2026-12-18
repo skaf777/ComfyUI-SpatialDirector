@@ -4,7 +4,7 @@ import unittest
 import warnings
 from unittest.mock import patch
 
-from spatial_director.semantic_v2.author import likeness
+from spatial_director.semantic_v2.author import environment, likeness
 from spatial_director.semantic_v2.facts import EntityRecord, FactRegistry, ShotRecord, d
 
 try:
@@ -75,6 +75,23 @@ class LikenessDefinitionTests(unittest.TestCase):
         self.assertEqual(found['c1']['description'], 'First description.')
         self.assertEqual(found['c1']['conflicting_definitions'],
                          ['<Picture 1>: Niza. Second description.'])
+
+    def test_source_authority_mention_does_not_truncate_appearance(self):
+        source = (
+            '[SCENE LOCK]\n'
+            'SOURCE AUTHORITY: The supplied WORLD SPATIAL RELATIONS subsection records '
+            'the start-of-take geometry.\n\n'
+            'A pale grey laboratory.\n'
+            '<Picture 1>: Niza. Long dark hair, white armour.\n'
+            '<Picture 2>: Chara. Short chestnut hair, violet modules.\n\n'
+            'WORLD SPATIAL RELATIONS\n\n'
+            'Wall 1 (north) runs east–west.\n'
+            '[/SCENE LOCK]\n')
+        registry = _registry(source, (1, 2))
+        found = likeness(registry)
+        self.assertEqual(found['c1']['description'], 'Long dark hair, white armour.')
+        self.assertEqual(found['c2']['description'], 'Short chestnut hair, violet modules.')
+        self.assertEqual(environment(registry)['description'], 'A pale grey laboratory.')
 
 
 @unittest.skipUnless(HAVE_COMFY, 'ComfyUI runtime unavailable')

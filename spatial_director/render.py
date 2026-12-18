@@ -16,6 +16,7 @@ import torch
 
 from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts, _to_camera)
 from .parallel import ordered_map
+from .spatial_masks import build_wall_lut, finalize_packet
 
 WIDTH = 640
 HEIGHT = 360
@@ -652,14 +653,18 @@ def _fog(image, depth):
 
 
 def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=(),
-                 proxy_opacity=75, proxy_edge_width=4):
+                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None):
     if frame["position"] is None:
-        return background.copy()
+        rgb = background.copy()
+        if wall_lut is not None:
+            return rgb, np.zeros((height, width), dtype=np.uint8)
+        return rgb
     projection = frame.get("projection") or {}
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"],
                       tangent_scale=projection.get("fov_tangent_scale"),
                       distortion=projection.get("barrel_distortion"))
     image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
+    picture_codes = wall_lut[surface] if wall_lut is not None else None
     _fog(image, depth)
     _outline(image, depth, surface, normals)
     # Composite decorative proxies back-to-front, without changing physical depth or IDs.
@@ -677,13 +682,39 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
         faces = visible & ~edges
         image[faces] = image[faces] * (1.0 - opacity) + proxy_color[faces] * opacity
         image[edges] = (0.0, 0.0, 0.0)
-    return np.clip(image, 0.0, 1.0)
+        if picture_codes is not None and entity.kind != "wall":
+            # A decorative proxy drawn over a wall hides that wall from the mask:
+            # with opacity > 0 faces and edges are painted; at opacity 0 only the
+            # actually painted black edge pixels are excluded.
+            affected = visible if opacity > 0 else edges
+            picture_codes[affected] = 0
+    rgb = np.clip(image, 0.0, 1.0)
+    if picture_codes is not None:
+        return rgb, picture_codes
+    return rgb
+
+
+def h3_aligned_previs_count(frame_count: int) -> int:
+    """Smallest valid H3 reference length >= the authored frame count."""
+    if isinstance(frame_count, bool) or not isinstance(frame_count, int):
+        raise TypeError("frame_count must be an integer")
+    if frame_count < 1:
+        raise ValueError("Cannot align an empty previs.")
+    n = max(5, frame_count)
+    return n + ((5 - n) % 17)
 
 
 def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False,
-                  proxy_opacity=75, proxy_edge_width=4):
-    """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1."""
+                  proxy_opacity=75, proxy_edge_width=4, *, align_h3_grid=False,
+                  return_spatial_masks=False, source_key=""):
+    """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1.
+
+    With ``return_spatial_masks=True`` also returns the immutable ``SpatialMaskPacket``
+    filled from the same raster pass (no second 3D render).
+    """
     frames = analysis["frames"]
+    authored_count = len(frames)
+    output_count = h3_aligned_previs_count(authored_count) if align_h3_grid else authored_count
     if context is not None:
         mesh, ranges = context.mesh, context.ranges
     else:
@@ -695,7 +726,15 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
                            for entity, start, end in ranges if uses_visual_proxy(entity) and entity.present)
     character_ids = tuple(int(value) + 1 for entity, start, end in ranges if entity.is_character
                           for value in np.unique(mesh.parts[start:end])) if visual_proxies else ()
-    batch = np.empty((len(frames), height, width, 3), dtype=np.float32)
+    if return_spatial_masks:
+        registry = analysis.get("entity_registry")
+        scene_info = getattr(registry, "entries", None) if registry is not None else None
+        wall_lut, bindings, min_picture_count, wall_notes = build_wall_lut(
+            mesh, ranges, scene_info if scene_info else analysis["entities"])
+    else:
+        wall_lut = bindings = min_picture_count = wall_notes = None
+    batch = np.empty((output_count, height, width, 3), dtype=np.float32)
+    codes = np.empty((output_count, height, width), dtype=np.uint8) if return_spatial_masks else None
     previous = OrderedDict()
     unique = []
     copies = []
@@ -719,17 +758,40 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         index, frame = item
         frame_mesh = transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh
         if visual_proxies:
-            return index, render_frame(frame, frame_mesh, width, height, background,
-                                       contrast_previs=contrast_previs, visual_proxies=visual_proxies,
-                                       character_ids=character_ids, proxy_opacity=proxy_opacity,
-                                       proxy_edge_width=proxy_edge_width)
-        if contrast_previs:
-            return index, render_frame(frame, frame_mesh, width, height, background, contrast_previs=True)
-        return index, render_frame(frame, frame_mesh, width, height, background)
+            kwargs = dict(contrast_previs=contrast_previs, visual_proxies=visual_proxies,
+                          character_ids=character_ids, proxy_opacity=proxy_opacity,
+                          proxy_edge_width=proxy_edge_width)
+        elif contrast_previs:
+            kwargs = {"contrast_previs": True}
+        else:
+            kwargs = {}
+        if return_spatial_masks:
+            kwargs["wall_lut"] = wall_lut
+            rgb, labels = render_frame(frame, frame_mesh, width, height, background, **kwargs)
+            return index, rgb, labels
+        return index, render_frame(frame, frame_mesh, width, height, background, **kwargs), None
 
     workers = context.workers if context is not None else 2
-    for index, image in ordered_map(draw, unique, min(workers, len(unique))):
+    for index, image, labels in ordered_map(draw, unique, min(workers, len(unique))):
         batch[index] = image
+        if codes is not None:
+            codes[index] = labels
     for index, source in copies:
         batch[index] = batch[source]
-    return torch.from_numpy(batch)
+        if codes is not None:
+            codes[index] = codes[source]
+    if output_count > authored_count:
+        # Transport tail only: exact copies of the last authored frame, after all
+        # unique renders and deduplicated copies are complete.
+        batch[authored_count:output_count] = batch[authored_count - 1]
+        if codes is not None:
+            codes[authored_count:output_count] = codes[authored_count - 1]
+    result = torch.from_numpy(batch)
+    if codes is None:
+        return result
+    packet = finalize_packet(
+        codes, bindings, authored_count=authored_count, aligned_count=output_count,
+        width=width, height=height, min_picture_count=min_picture_count,
+        source_key=source_key, diagnostics=wall_notes,
+    )
+    return result, packet

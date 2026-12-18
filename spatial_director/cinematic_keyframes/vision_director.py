@@ -38,6 +38,7 @@ class DirectorResult:
     notes: list = field(default_factory=list)
     snapshot: dict = field(default_factory=dict)
     usage: dict = field(default_factory=dict)
+    finish_reason: str | None = None
 
 
 def _error(message: str):
@@ -242,6 +243,7 @@ def direct(*, system_prompt: str, keyframe_skill: str, storyboard_input: str, sc
     response, request_notes = chat(base_url, payload, api_key, timeout)
     notes.extend(request_notes)
     raw_response, completion_notes = vision_client.completion_text(response)
+    finish_reason = vision_client.completion_finish_reason(response)
     notes.extend(completion_notes)
 
     skill_hash = sha256_text(keyframe_skill or "")
@@ -309,4 +311,5 @@ def direct(*, system_prompt: str, keyframe_skill: str, storyboard_input: str, sc
             "image_analysis_size": actual_size,
             "persisted_analysis": len(persisted),
         },
+        finish_reason=finish_reason,
     )

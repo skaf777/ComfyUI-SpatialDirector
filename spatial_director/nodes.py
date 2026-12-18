@@ -7,6 +7,7 @@ IMAGE batch, and hands the actually computed staging and cameras to Debug Map. N
 
 import json
 import hashlib
+import logging
 import warnings
 
 from comfy_api.latest import ComfyExtension, io, ui
@@ -24,10 +25,13 @@ from .h3_node import SpatialDirectorH3Compiler
 from .previs_cache import ResultCache
 from .peripheral_context import DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
 from .projection import PERSPECTIVE_DEFAULT, analyze_scene, read_scene
-from .render import render_frames
+from .render import h3_aligned_previs_count, render_frames
 from .render_context import RenderContext
+from .spatial_binding import apply_wall_bindings, validate_native_inputs
+from .spatial_masks import SpatialMaskPacket
 
 CATEGORY = "SpatialDirector"
+SPATIAL_MASKS_TYPE = io.Custom("SPATIALDIRECTOR_SPATIAL_MASKS")
 PREVIS_RESULT = ResultCache()
 PREVIS_BASE = ResultCache()
 PREVIS_DESCRIPTION = ResultCache()
@@ -150,6 +154,24 @@ class SpatialDirectorRender(io.ComfyNode):
                                 tooltip="Original SceneForge take for authored appearance and performance."),
                 io.String.Input("reference_metadata", display_name="REFERENCE METADATA", optional=True, multiline=True, default="",
                                 tooltip='Optional JSON declaring references, e.g. {"video":{"number":1},"audio":{"number":1,"role":"voice timbre"}}.'),
+                io.Boolean.Input(
+                    "cinematic_motion",
+                    display_name="CINEMATIC MOTION",
+                    optional=True,
+                    default=False,
+                    label_on="ON",
+                    label_off="OFF",
+                    tooltip="ON adds slow, validated world-space camera motion to truly static placed shots "
+                            "before PREVIS. OFF keeps the existing behaviour."),
+                io.Int.Input(
+                    "motion_strength",
+                    display_name="MOTION STRENGTH (%)",
+                    optional=True,
+                    default=40,
+                    min=0,
+                    max=100,
+                    step=5,
+                    tooltip="Intensity of automatic camera motion; 0% keeps the existing behaviour."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -157,7 +179,9 @@ class SpatialDirectorRender(io.ComfyNode):
                 io.String.Output(display_name="SPATIAL_TEXT"),
                 io.String.Output(display_name="DIAGNOSTICS"),
                 io.Image.Output(display_name="PREVIS_FRAMES",
-                                tooltip="Graybox previs: 640x360, 24 fps, one frame per take frame, IMAGE batch."),
+                                tooltip="Graybox previs 24 fps, 640x360. RGB output pads the final authored frame "
+                                        "to the smallest valid H3 17n+5 frame count. Camera and spatial-data "
+                                        "timeline stays at the authored duration."),
                 io.String.Output(display_name="COMPILER_INPUT",
                                  tooltip="PROMPT, the rendered edit JSON and SPATIAL_TEXT in tagged blocks for the "
                                          "final prompt compiler."),
@@ -171,11 +195,16 @@ class SpatialDirectorRender(io.ComfyNode):
                                          "facts, visibility and timing; it contains no model instructions."),
                 io.String.Output(display_name="RESOLVED_CINEMATIC_SCENE",
                                  tooltip="Resolved scene for the downstream cinematic prompt compiler."),
+                SPATIAL_MASKS_TYPE.Output(
+                    "spatial_masks", display_name="SPATIAL_MASKS",
+                    tooltip="Immutable uint8 per-frame native Picture code map of explicitly bound "
+                            "wall surfaces, read from the same previs raster pass. 0 = no wall "
+                            "control, 1..9 = native MiniMax H3 Picture ordinal."),
             ],
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False, original_take='', reference_metadata='') -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40) -> io.NodeOutput:
         arguments = dict(locals())
         arguments.pop('cls')
         arguments.pop('gpu_acceleration')
@@ -203,11 +232,11 @@ class SpatialDirectorRender(io.ComfyNode):
                         rays.report()
 
     @classmethod
-    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, original_take='', reference_metadata='') -> io.NodeOutput:
+    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40) -> io.NodeOutput:
         from .raster_backend import active_performance, track_cache
         performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map, cinematic_motion=cinematic_motion, motion_strength=motion_strength)
         try:
             from .resolved_cinematic_scene import RCS_VERSION
         except Exception:
@@ -222,19 +251,22 @@ class SpatialDirectorRender(io.ComfyNode):
             # one whose RCS export failed: those would keep the scene text empty
             # until the process restarts.
             args = getattr(cached, 'args', ())
-            if len(args) >= 9 and args[8]:
+            if len(args) >= 10 and args[8] and isinstance(args[9], SpatialMaskPacket):
                 trace.cache_hit(cache_key, cached)
                 return cached
         trace.cache_miss(cache_key)
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
-                                   perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+                                   perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
+                                   cinematic_motion=cinematic_motion, motion_strength=motion_strength)
         track_cache(PREVIS_BASE, base_key)
         base = PREVIS_BASE.get(base_key)
         context = None
         if base is None:
             camera, prompt = read_camera(storyboard_result)
             with performance.measure('Scene analysis and smart camera'):
-                analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective)
+                analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective,
+                                         cinematic_motion=cinematic_motion,
+                                         motion_strength=motion_strength)
             if analysis["frame_count"] == 0:
                 raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
                                  "to render.")
@@ -244,16 +276,41 @@ class SpatialDirectorRender(io.ComfyNode):
             with performance.measure('Geometry preparation'):
                 context = RenderContext(analysis)
             with performance.measure('Previs render'):
-                frames = render_frames(analysis, context=context, contrast_previs=contrast_previs,
-                                       proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width)
+                frames, masks = render_frames(
+                    analysis, context=context, contrast_previs=contrast_previs,
+                    proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
+                    align_h3_grid=True, return_spatial_masks=True, source_key=base_key)
+            authored_count = len(analysis["frames"])
+            expected_count = h3_aligned_previs_count(authored_count)
+            if frames.shape[0] != expected_count:
+                raise RuntimeError(
+                    f"SpatialDirector Render: expected {expected_count} H3 previs frames "
+                    f"for {authored_count} authored frames, got {frames.shape[0]}"
+                )
+            if not isinstance(masks, SpatialMaskPacket):
+                raise RuntimeError("SpatialDirector Render: spatial mask packet was not produced")
+            if (masks.authored_count != authored_count or masks.aligned_count != expected_count
+                    or masks.width != frames.shape[2] or masks.height != frames.shape[1]
+                    or masks.fps != 24 or masks.source_key != base_key
+                    or masks.codes.shape != (expected_count, frames.shape[1], frames.shape[2])
+                    or str(masks.codes.dtype) != "uint8" or str(frames.dtype) != "torch.float32"
+                    or masks.codes.flags.writeable is not False):
+                raise RuntimeError("SpatialDirector Render: spatial mask packet does not match the previs batch")
+            logging.info(
+                "[SpatialDirector Render] H3 previs alignment: %d -> %d (+%d tail frames); "
+                "authored timeline unchanged; spatial masks %s",
+                authored_count, expected_count, expected_count - authored_count, masks.summary()
+            )
             base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
-                    "frames": frames, "debug_data": debug_json(analysis, scene_json)}
+                    "frames": frames, "masks": masks, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)
         analysis = base["analysis"]
         description_key = PREVIS_DESCRIPTION.key(storyboard_result, scene_json, duration,
                                                  report_object_occlusion, False,
                                                  full_spatial_context, peripheral_vision=False,
-                                                 perspective=perspective)
+                                                 perspective=perspective,
+                                                 cinematic_motion=cinematic_motion,
+                                                 motion_strength=motion_strength)
         track_cache(PREVIS_DESCRIPTION, description_key)
         prepared = PREVIS_DESCRIPTION.get(description_key)
         if prepared is None:
@@ -386,11 +443,55 @@ class SpatialDirectorRender(io.ComfyNode):
                                    "vertical_deg": peripheral_vertical} if peripheral_vision else {"enabled": False}}, ensure_ascii=False, separators=(",", ":")),
                                spatial_facts_json,
                                resolved_cinematic_scene,
+                               base["masks"],
                                ui=ui.PreviewText(base["report"]))
         if not rcs_failed and rcs_complete:
             PREVIS_RESULT.put(cache_key, output)
         trace.computed(output)
         return output
+
+
+class SpatialDirectorH3SpatialBinding(io.ComfyNode):
+    @classmethod
+    def define_schema(cls):
+        return io.Schema(
+            node_id="SpatialDirectorH3SpatialBinding",
+            display_name="SpatialDirector H3 Spatial Binding",
+            category=CATEGORY,
+            description="Thin adapter over the installed BFS H3 Reference Attention Binding "
+                        "(Experimental). Applies masked native-Picture gains only where the "
+                        "previs shows an explicitly bound wall surface. READ-ONLY branches of "
+                        "the same MiniMax H3 Reference to Video AutoCache positive and latent "
+                        "are validated before sampling; the original conditioning and latent "
+                        "are never changed.",
+            inputs=[
+                io.Model.Input("model", tooltip="MODEL after BFS MiniMax H3 TARA."),
+                SPATIAL_MASKS_TYPE.Input(
+                    "spatial_masks",
+                    tooltip="SPATIAL_MASKS from SpatialDirector Render."),
+                io.Conditioning.Input(
+                    "positive",
+                    tooltip="Read-only reference to the positive output of the same MiniMax H3 "
+                            "Reference to Video AutoCache; only native Picture/Video ordinals, "
+                            "duration and frame count are inspected."),
+                io.Latent.Input(
+                    "latent",
+                    tooltip="Read-only reference to the latent output of the same AutoCache; "
+                            "only H3 frame count and target size are inspected."),
+                io.Boolean.Input("enabled", default=True, label_on="ON", label_off="OFF"),
+                io.Float.Input("strength", default=1.25, min=1.0, max=4.0, step=0.05),
+            ],
+            outputs=[
+                io.Model.Output(display_name="MODEL"),
+                io.String.Output(display_name="DIAGNOSTICS"),
+            ],
+        )
+
+    @classmethod
+    def execute(cls, model, spatial_masks, positive, latent, enabled=True, strength=1.25):
+        result, report = apply_wall_bindings(
+            model, spatial_masks, positive, latent, enabled, strength)
+        return io.NodeOutput(result, report, ui=ui.PreviewText(report))
 
 
 class SpatialDirectorDebugMap(io.ComfyNode):
@@ -418,8 +519,8 @@ class SpatialDirectorDebugMap(io.ComfyNode):
 
 class SpatialDirectorExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
-        return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorDebugMap,
-                SpatialDirectorH3Compiler]
+        return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorH3SpatialBinding,
+                SpatialDirectorDebugMap, SpatialDirectorH3Compiler]
 
 
 async def comfy_entrypoint() -> SpatialDirectorExtension:

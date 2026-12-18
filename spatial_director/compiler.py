@@ -56,6 +56,9 @@ def rendered_edit(analysis):
             placement = view.get("placement", {})
             entry["camera_placement"] = {"status": placement.get("status", "not_checked"),
                                          "note": placement.get("note")}
+        motion_meta = (view.get("placement") or {}).get("cinematic_motion")
+        if motion_meta:
+            entry["cinematic_motion"] = dict(motion_meta)
         if entry["status"] == "rendered":
             entry["keyframes"] = [
                 {"time_s": key.time_s,

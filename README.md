@@ -6,7 +6,7 @@ a spatial report for a prompt compiler.
 | Node | Purpose |
 | --- | --- |
 | `SpatialDirector Packet` | Splits a `TAKE_PACKET` into the artistic prompt, the resolved scene JSON and a compact spatial brief. |
-| `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch and emits `DEBUG_DATA`. |
+| `SpatialDirector Render` | Projects the metric scene through the storyboarder's camera at 24 fps, writes the composition, renders a 640x360 graybox previs `IMAGE` batch (the last authored frame is repeated to the smallest valid H3 17n+5 length) and emits `DEBUG_DATA`. |
 | `SpatialDirector Debug Map` | Draws the staging, the character colours and every shot camera on an interactive top-down map. |
 | `SpatialDirector H3 Compiler` | Compiles `SPATIAL_FACTS_JSON` with Semantic Compiler V2.0, or `PROMPT` with the explicit legacy V4 path, into the six-field MiniMax H3 prompt. No LLM is used. |
 | `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
@@ -35,7 +35,9 @@ Restart ComfyUI.
 
 `SpatialDirector Render` reads the `[CAMERA JSON]` block of the storyboard result plus `SCENE_JSON` and
 `DURATION` from the packet node. It applies the optional `character_actions` timeline, projects the scene at
-24 fps and writes the computed composition of each shot. No video file is written.
+24 fps and writes the computed composition of each shot. `PREVIS_FRAMES` repeats the final authored frame to
+the smallest valid MiniMax H3 17n+5 frame count (for example 240 authored frames become 243 RGB frames);
+camera, geometry and spatial-data timelines stay at the authored duration. No video file is written.
 
 ## Render outputs
 
@@ -604,6 +606,26 @@ The images are stored under `ComfyUI/input/SpatialDirector/shot_libraries/<LIBRA
 (`manifest.json`, `images/`, `thumbnails/`), never inside this node pack, so updating the pack
 does not touch them. The manifest keeps a stable card UUID, a never-reused code, the content
 sha256 and the revision. A changed or missing image is rejected instead of silently used.
+
+The unified pair (`SpatialDirector Vision Director V2` → `SpatialDirector Keyframe Control V2`)
+also keeps a small persistent response cache of its own, independent of ComfyUI's graph cache:
+`<ComfyUI user directory>/spatialdirector/vision_director_v2_cache/v1/<sha256>.json`. Repeating
+Queue with the same effective inputs reuses the completed storyboard without another HTTP request,
+after a restart or a graph-cache eviction, and never re-runs the JPEG encoder or the analysis
+writer on a hit. The key covers the actual request (system prompt, scenario, scene text, ordered
+reference image bytes, request options, and only when the gallery is effective: library id,
+ordered active card identities and original file SHA256 hashes, and the keyframe skill). With
+`CINEMATIC KEYFRAMES` OFF the gallery id, cards, revisions, descriptions, analyses and keyframe
+skill are excluded, so editing them does not invalidate an OFF answer; `KEYFRAME_DATA` stays
+disabled. A response with `finish_reason=length` or `content_filter`, an empty or broken camera
+block, an unclosed service block, a changed active gallery or a damaged cache file is never
+served: it is reported as `CACHE NOT STORED` or `CACHE MISS` and the normal node path runs. The
+cache keeps at most 256 entries, 128 MiB and 8 MiB per entry with oldest-access eviction, no TTL,
+and stores only the storyboard result, raw response, safe request usage sizes and finish status —
+no request payload, images, manifests, diagnostics or API key. To get a new storyboard change
+the node's `SEED`; to clear this cache for the same seed, stop ComfyUI and delete only
+`<ComfyUI user directory>/spatialdirector/vision_director_v2_cache/v1/`. The legacy three nodes
+keep their previous behaviour and do not use this cache.
 
 Only `anchor: "shot_start"` is supported. Frame indices are never calculated from the model's
 timing: they come from the `frame_start` of the shot in `DEBUG_DATA`, so a cut at frame 80 stays

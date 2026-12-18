@@ -88,7 +88,10 @@ class UnifiedTestCase(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="sd_unified_keyframes_")
         self.previous = os.environ.get("SPATIALDIRECTOR_SHOT_LIBRARY_ROOT")
+        self.previous_cache = os.environ.get("SPATIALDIRECTOR_VISION_DIRECTOR_CACHE_ROOT")
         os.environ["SPATIALDIRECTOR_SHOT_LIBRARY_ROOT"] = self.root
+        os.environ["SPATIALDIRECTOR_VISION_DIRECTOR_CACHE_ROOT"] = os.path.join(
+            self.root, "vision_director_v2_cache_v1")
         self.manifest = store.add_images(LIBRARY, [
             {"filename": f"{code.lower()}.png", "data": PNG, "description": description}
             for code, description in (
@@ -103,6 +106,10 @@ class UnifiedTestCase(unittest.TestCase):
             os.environ.pop("SPATIALDIRECTOR_SHOT_LIBRARY_ROOT", None)
         else:
             os.environ["SPATIALDIRECTOR_SHOT_LIBRARY_ROOT"] = self.previous
+        if getattr(self, "previous_cache", None) is None:
+            os.environ.pop("SPATIALDIRECTOR_VISION_DIRECTOR_CACHE_ROOT", None)
+        else:
+            os.environ["SPATIALDIRECTOR_VISION_DIRECTOR_CACHE_ROOT"] = self.previous_cache
         shutil.rmtree(self.root, ignore_errors=True)
 
     def call_director(self, recorder=None, **overrides):

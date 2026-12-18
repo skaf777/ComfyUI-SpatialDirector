@@ -835,18 +835,34 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                             measurement='near-clipped projected top axis',
                             uncertainty='sampled polyline; screen orientation and depth are independent')
 
-        # Camera movement between keyframes.
+        # Camera movement between keyframes. Automatic cinematic trajectories are
+        # reported once as an aggregate displacement, including vertical travel.
         keyframes = edit.get('keyframes') or []
-        for first_key, second_key in zip(keyframes, keyframes[1:]):
+        motion_meta = edit.get('cinematic_motion')
+        if motion_meta and len(keyframes) >= 2:
+            first_key, last_key = keyframes[0], keyframes[-1]
             start = d(first_key['time_s'])
-            end = d(second_key['time_s'])
-            a, b = first_key['position_m'], second_key['position_m']
-            dx, dz = b[0] - a[0], b[2] - a[2]
-            distance = math.hypot(dx, dz)
-            toward = _axis_name((dx, 0.0, dz), cardinal) if distance > 1e-6 else None
-            detail = None
-            if abs(second_key['fov_y_deg'] - first_key['fov_y_deg']) > 1e-6:
-                detail = (f'FOV {first_key["fov_y_deg"]:.3f} to {second_key["fov_y_deg"]:.3f} degrees')
+            end = d(last_key['time_s'])
+            a, b = first_key['position_m'], last_key['position_m']
+            dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+            horizontal = math.hypot(dx, dz)
+            distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+            if horizontal > 1e-6:
+                toward = _axis_name((dx, 0.0, dz), cardinal)
+            elif abs(dy) > 1e-6:
+                toward = 'up' if dy > 0 else 'down'
+            else:
+                toward = None
+            details = []
+            label = motion_meta.get('label')
+            if label:
+                details.append(str(label))
+            if abs(dy) > 1e-6:
+                details.append(f'vertical displacement {dy:+.3f} m')
+            fov_change = last_key['fov_y_deg'] - first_key['fov_y_deg']
+            if abs(fov_change) > 1e-6:
+                details.append(f'FOV {first_key["fov_y_deg"]:.3f} to {last_key["fov_y_deg"]:.3f} degrees')
+            detail = '; '.join(details) or None
             if distance > 1e-6 or detail:
                 builder.add(Predicate.CAMERA_MOVE, 'camera',
                             EventValue('camera_move', start, end, None, None, 'camera',
@@ -854,7 +870,32 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                             frame=CoordinateFrame.CAMERA, scope=TemporalScope.INTERVAL,
                             source=Source.RENDERED, certainty=Certainty.RESOLVED,
                             shot_id=shot.shot_id, start_s=start, end_s=end,
-                            unit='m', measurement='interpolated camera keyframes')
+                            unit='m', measurement='aggregated automatic cinematic trajectory')
+        else:
+            for first_key, second_key in zip(keyframes, keyframes[1:]):
+                start = d(first_key['time_s'])
+                end = d(second_key['time_s'])
+                a, b = first_key['position_m'], second_key['position_m']
+                dx, dy, dz = b[0] - a[0], b[1] - a[1], b[2] - a[2]
+                horizontal = math.hypot(dx, dz)
+                distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+                if horizontal > 1e-6:
+                    toward = _axis_name((dx, 0.0, dz), cardinal)
+                elif abs(dy) > 1e-6:
+                    toward = 'up' if dy > 0 else 'down'
+                else:
+                    toward = None
+                detail = None
+                if abs(second_key['fov_y_deg'] - first_key['fov_y_deg']) > 1e-6:
+                    detail = (f'FOV {first_key["fov_y_deg"]:.3f} to {second_key["fov_y_deg"]:.3f} degrees')
+                if distance > 1e-6 or detail:
+                    builder.add(Predicate.CAMERA_MOVE, 'camera',
+                                EventValue('camera_move', start, end, None, None, 'camera',
+                                           d(distance), toward, detail),
+                                frame=CoordinateFrame.CAMERA, scope=TemporalScope.INTERVAL,
+                                source=Source.RENDERED, certainty=Certainty.RESOLVED,
+                                shot_id=shot.shot_id, start_s=start, end_s=end,
+                                unit='m', measurement='interpolated camera keyframes')
 
         # Per-frame visibility transitions and character motion.
         previous_records = None

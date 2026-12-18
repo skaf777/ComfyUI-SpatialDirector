@@ -181,11 +181,11 @@ def _author(registry, original):
     source = original or registry.author_text or ''
     scene = _section(source, 'SCENE LOCK')
     take = _section(source, 'TAKE PROMPT')
-    scene = scene.split('WORLD SPATIAL RELATIONS', 1)[0]
+    scene = re.split(r'(?m)^[ \t]*WORLD SPATIAL RELATIONS[ \t]*\r?$', scene, 1)[0]
     paragraphs = re.split(r'\n\s*\n', scene)
     environment = ' '.join(p.strip().replace('\n', ' ') for p in paragraphs
-                           if p.strip() and not p.lstrip().startswith(('<Picture ', 'Initial staging:', 'WORLD SPATIAL RELATIONS'))
-                           and 'WORLD SPATIAL RELATIONS' not in p)
+                           if p.strip() and not p.lstrip().startswith(
+                               ('<Picture ', 'Initial staging:', 'SOURCE AUTHORITY:')))
     events = []
     for match in re.finditer(r'(?im)^At\s+(\d+(?:\.\d+)?)\s*s\s*,\s*(.+?)(?=\n\s*\n|\n\[|\Z)', take, re.S):
         when = Decimal(match.group(1))

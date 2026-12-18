@@ -1601,8 +1601,10 @@ class _Builder:
                 value = fact.typed_value()
                 part = ''
                 if kind == 'camera_move':
+                    extra = (f' ({value.detail})' if value.detail
+                             and not value.detail.startswith('FOV ') else '')
                     part = (f'moves {metres(value.distance_m)}'
-                            f'{f" toward {value.toward}" if value.toward else ""} '
+                            f'{f" toward {value.toward}" if value.toward else ""}{extra} '
                             f'{_seconds(value.at_s)}–{_seconds(value.end_s)} s')
                 elif kind == 'character_move':
                     part = (f'{self._q(subject)} moves {metres(value.distance_m)}'
