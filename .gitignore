@@ -39,3 +39,6 @@ credentials.json
 
 # Generated comparison renders
 artifacts/
+
+# Persistent local render cache
+.render_cache/

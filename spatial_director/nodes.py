@@ -23,6 +23,7 @@ from .packet import (artistic_prompt, diagnostics as packet_diagnostics, packet_
                      resolved_scene_json, spatial_brief, storyboard_input)
 from .h3_node import SpatialDirectorH3Compiler
 from .previs_cache import ResultCache
+from . import disk_cache
 from .peripheral_context import DEFAULT_PERIPHERAL_HORIZONTAL, DEFAULT_PERIPHERAL_VERTICAL
 from .projection import PERSPECTIVE_DEFAULT, analyze_scene, read_scene
 from .render import h3_aligned_previs_count, render_frames
@@ -242,7 +243,7 @@ class SpatialDirectorRender(io.ComfyNode):
         except Exception:
             RCS_VERSION = 'unavailable'
         cache_key = hashlib.sha256(json.dumps(
-            [cache_key, original_take, reference_metadata, RCS_VERSION],
+            [cache_key, original_take, reference_metadata, RCS_VERSION, disk_cache.code_fingerprint()],
             ensure_ascii=False).encode('utf-8')).hexdigest()
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
@@ -252,12 +253,25 @@ class SpatialDirectorRender(io.ComfyNode):
             # until the process restarts.
             args = getattr(cached, 'args', ())
             if len(args) >= 10 and args[8] and isinstance(args[9], SpatialMaskPacket):
+                print('[SpatialDirector] RAM CACHE HIT: complete result')
                 trace.cache_hit(cache_key, cached)
                 return cached
+        saved = disk_cache.load('result', cache_key)
+        if saved is not None:
+            frames, masks, strings = saved
+            if isinstance(strings, list) and len(strings) == 8 and all(isinstance(item, str) for item in strings):
+                output = io.NodeOutput(*strings[:4], frames, *strings[4:], masks,
+                                       ui=ui.PreviewText(strings[3]))
+                PREVIS_RESULT.put(cache_key, output)
+                print('[SpatialDirector] DISK CACHE HIT: complete result')
+                trace.cache_hit(cache_key, output)
+                return output
+        print('[SpatialDirector] CACHE MISS: no valid complete result for these inputs')
         trace.cache_miss(cache_key)
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
                                    perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
                                    cinematic_motion=cinematic_motion, motion_strength=motion_strength)
+        disk_base_key = hashlib.sha256((base_key + disk_cache.code_fingerprint()).encode('ascii')).hexdigest()
         track_cache(PREVIS_BASE, base_key)
         base = PREVIS_BASE.get(base_key)
         context = None
@@ -275,11 +289,17 @@ class SpatialDirectorRender(io.ComfyNode):
             performance.count('Total frames', analysis['frame_count'])
             with performance.measure('Geometry preparation'):
                 context = RenderContext(analysis)
-            with performance.measure('Previs render'):
-                frames, masks = render_frames(
-                    analysis, context=context, contrast_previs=contrast_previs,
-                    proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
-                    align_h3_grid=True, return_spatial_masks=True, source_key=base_key)
+            saved_base = disk_cache.load('frames', disk_base_key)
+            if saved_base is not None:
+                frames, masks, _ = saved_base
+                print('[SpatialDirector] DISK CACHE HIT: rendered frames and spatial masks')
+            else:
+                print('[SpatialDirector] CACHE MISS: rendered frames and spatial masks unavailable')
+                with performance.measure('Previs render'):
+                    frames, masks = render_frames(
+                        analysis, context=context, contrast_previs=contrast_previs,
+                        proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
+                        align_h3_grid=True, return_spatial_masks=True, source_key=base_key)
             authored_count = len(analysis["frames"])
             expected_count = h3_aligned_previs_count(authored_count)
             if frames.shape[0] != expected_count:
@@ -296,6 +316,9 @@ class SpatialDirectorRender(io.ComfyNode):
                     or str(masks.codes.dtype) != "uint8" or str(frames.dtype) != "torch.float32"
                     or masks.codes.flags.writeable is not False):
                 raise RuntimeError("SpatialDirector Render: spatial mask packet does not match the previs batch")
+            if saved_base is None:
+                track_cache(disk_cache, ('frames', disk_base_key))
+                disk_cache.save('frames', disk_base_key, frames, masks)
             logging.info(
                 "[SpatialDirector Render] H3 previs alignment: %d -> %d (+%d tail frames); "
                 "authored timeline unchanged; spatial masks %s",
@@ -447,6 +470,9 @@ class SpatialDirectorRender(io.ComfyNode):
                                ui=ui.PreviewText(base["report"]))
         if not rcs_failed and rcs_complete:
             PREVIS_RESULT.put(cache_key, output)
+            track_cache(disk_cache, ('result', cache_key))
+            disk_cache.save('result', cache_key, output.args[4], output.args[9],
+                            list(output.args[:4] + output.args[5:9]))
         trace.computed(output)
         return output
 

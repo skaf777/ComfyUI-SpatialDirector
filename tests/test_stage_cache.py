@@ -1,5 +1,9 @@
 import json
 import unittest
+import tempfile
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -12,6 +16,9 @@ from spatial_director.render_context import BoundedBufferCache, RenderContext
 
 class StageCacheTests(unittest.TestCase):
     def setUp(self):
+        self.temp_cache = tempfile.TemporaryDirectory()
+        self.cache_patch = patch.object(nodes.disk_cache, 'CACHE_DIR', Path(self.temp_cache.name))
+        self.cache_patch.start()
         self.old = nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION
         nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = (ResultCache() for _ in range(3))
         self.scene = scene(objects=[box('front', 'Front', (0, 0, 2), (3, 3, .5)),
@@ -22,6 +29,8 @@ class StageCacheTests(unittest.TestCase):
         self.scene_json = json.dumps(self.scene)
 
     def tearDown(self):
+        self.cache_patch.stop()
+        self.temp_cache.cleanup()
         nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = self.old
 
     def execute(self, **kw):
@@ -220,6 +229,69 @@ class StageCacheTests(unittest.TestCase):
                 self.execute()
         self.assertIsNone(nodes.PREVIS_BASE._result)
         self.assertIsNone(nodes.PREVIS_RESULT._result)
+
+    def test_persistent_scenes_and_output_integrity(self):
+        import torch
+        with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
+            first = self.execute()
+            changed_scene = json.dumps(scene(objects=[box('other', 'Other', (0, 0, 2), (2, 2, .5))]))
+            nodes.SpatialDirectorRender.execute(self.story, changed_scene, .25)
+            nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = (ResultCache() for _ in range(3))
+            restored = self.execute()
+            self.assertEqual(render.call_count, 2)
+        for index in (0, 1, 2, 3, 5, 6, 7, 8):
+            self.assertEqual(first.args[index], restored.args[index])
+        self.assertTrue(torch.equal(first.args[4], restored.args[4]))
+        self.assertEqual(first.args[4].numpy().tobytes(), restored.args[4].numpy().tobytes())
+        self.assertEqual(first.args[9].digest, restored.args[9].digest)
+        self.assertEqual(first.args[9].codes.tobytes(), restored.args[9].codes.tobytes())
+
+    def test_new_python_process_restores_without_render(self):
+        first = self.execute()
+        inputs = Path(self.temp_cache.name) / 'inputs.json'
+        inputs.write_text(json.dumps([self.story, self.scene_json]), encoding='utf-8')
+        script = """
+import json, sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path[:0] = [sys.argv[3], sys.argv[4]]
+import spatial_director.nodes as nodes
+nodes.disk_cache.CACHE_DIR = Path(sys.argv[1])
+story, scene = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
+with patch.object(nodes, 'render_frames', side_effect=AssertionError('rendered again')):
+    out = nodes.SpatialDirectorRender.execute(story, scene, .25)
+print('MASK_DIGEST=' + out.args[9].digest)
+"""
+        result = subprocess.run([sys.executable, '-c', script, self.temp_cache.name, str(inputs), str(Path(__file__).resolve().parents[1]),
+                                 str(Path(__file__).resolve().parents[3])],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('DISK CACHE HIT: complete result', result.stdout)
+        self.assertIn('MASK_DIGEST=' + first.args[9].digest, result.stdout)
+
+    def test_incomplete_rcs_retries_without_render_after_restart(self):
+        import spatial_director.resolved_cinematic_scene as rcs
+        with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
+            with patch.object(rcs, 'serialize', side_effect=RuntimeError('export failed')):
+                self.execute()
+            nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = (ResultCache() for _ in range(3))
+            result = self.execute()
+            self.assertTrue(result.args[8])
+            self.assertEqual(render.call_count, 1)
+
+    def test_disk_corruption_is_miss_and_size_limit_evicts(self):
+        from spatial_director import disk_cache
+        first = self.execute()
+        for path in Path(self.temp_cache.name).glob('*.zip'):
+            path.write_bytes(b'corrupted')
+        nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = (ResultCache() for _ in range(3))
+        with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
+            second = self.execute()
+            self.assertEqual(render.call_count, 1)
+        self.assertEqual(first.args[9].digest, second.args[9].digest)
+        with patch.object(disk_cache, 'MAX_BYTES', 0):
+            disk_cache.save('frames', 'a', first.args[4], first.args[9])
+        self.assertEqual(list(Path(self.temp_cache.name).glob('*.zip')), [])
 
     def test_bounded_buffers_evict_least_recently_used(self):
         cache = BoundedBufferCache(max_bytes=6)

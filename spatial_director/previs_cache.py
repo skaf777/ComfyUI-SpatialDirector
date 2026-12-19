@@ -28,6 +28,13 @@ class ResultCache:
         digest.update(repr(backend_key()).encode('ascii'))
         digest.update(b"\0ray_engine=")
         digest.update(ray_mode(active_backend()).encode('ascii'))
+        # Preserve ordinary keys while disambiguating embedded NUL separators.
+        if "\0" in (storyboard_result or "") or "\0" in (scene_json or ""):
+            digest.update(b"length-prefixed-text\0")
+            for text in (storyboard_result, scene_json):
+                value = (text or "").encode("utf-8", "surrogatepass")
+                digest.update(len(value).to_bytes(8, "big"))
+                digest.update(value)
         for text in (storyboard_result, scene_json):
             digest.update((text or "").encode("utf-8", "surrogatepass"))
             digest.update(b"\0")
