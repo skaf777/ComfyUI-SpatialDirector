@@ -64,7 +64,7 @@ def compile_direct_contract(source, performance_json=''):
     blocks = compile_direct_geometry(json.loads(source.lstrip('\ufeff')), names=labels,
                                      opening_links=links, subject_ids=numbers)
     definitions = [fragment.text for fragment in subject_fragments(bindings, performance, registry)]
-    definitions.extend((blocks['world'], video_fragment().text))
+    definitions.extend((blocks['world'], video_fragment(registry.scene_type).text))
 
     shots = sorted(registry.shots, key=lambda shot: shot.index)
     voices = {}

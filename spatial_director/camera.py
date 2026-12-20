@@ -17,7 +17,7 @@ SUPPORTED_MODES = ("metric", "subject_relative", "ots")
 SUBJECT_VIEWS = ("frontal", "three_quarter", "profile", "back")
 SUBJECT_SIDES = ("left", "right")
 
-DOCUMENT_FIELDS = {"schema", "duration_s", "aspect_ratio", "shots", "character_actions"}
+DOCUMENT_FIELDS = {"schema", "duration_s", "aspect_ratio", "shots", "character_actions", "object_tracks"}
 SHOT_FIELDS = {"shot_id", "start_s", "end_s", "mode", "subject", "keyframes", "foreground_id", "target_id", "side", "framing", "movement"}
 KEYFRAME_FIELDS = {"time_s", "position_m", "look_at_m", "fov_y_deg"}
 SUBJECT_FIELDS = {"char_id", "view", "side"}

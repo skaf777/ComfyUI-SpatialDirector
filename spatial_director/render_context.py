@@ -122,7 +122,10 @@ class RenderContext:
             _, _, full, _ = self.geometry(frame)
             saved = self.saved_buffers.get(key) if self.saved_buffers is not None else None
             if saved is None:
-                self._buffers = _buffers(pose, full, self.background)
+                if self.analysis.get('scene', {}).get('scene_type') == 'SPACE':
+                    self._buffers = _buffers(pose, full, self.background, floor=False)
+                else:
+                    self._buffers = _buffers(pose, full, self.background)
             else:
                 ids, depth = saved
                 self._buffers = (np.frombuffer(zlib.decompress(ids), dtype=np.int32).reshape(HEIGHT, WIDTH),

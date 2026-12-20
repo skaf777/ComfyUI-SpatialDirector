@@ -172,7 +172,7 @@ def project_point(pose, point, aspect):
 
 class Entity:
     __slots__ = ("key", "name", "label", "kind", "primitive", "picture", "present", "center", "half", "right",
-                 "forward", "eye_height", "description", "occlusion_geometry")
+                 "forward", "up", "eye_height", "description", "occlusion_geometry", "subject_type", "orientation_deg", "pitch_deg", "roll_deg")
 
     def __init__(self, key, name, kind, primitive, picture, present, center, half, right, forward, eye_height, description="", occlusion_geometry=None):
         self.key = key
@@ -186,13 +186,25 @@ class Entity:
         self.half = half
         self.right = right
         self.forward = forward
+        self.up = (0.0, 1.0, 0.0)
+        self.orientation_deg = math.degrees(math.atan2(forward[0], forward[2]))
+        self.pitch_deg = self.roll_deg = 0.0
         self.eye_height = eye_height
         self.description = description
         self.occlusion_geometry = occlusion_geometry
+        self.subject_type = "HUMAN" if kind == "character" else None
 
     @property
     def is_character(self):
         return self.kind == "character"
+
+    @property
+    def is_human(self):
+        return self.is_character and self.subject_type == "HUMAN"
+
+    @property
+    def is_rigid(self):
+        return self.is_character and self.subject_type == "OBJECT"
 
 
 def _dict(value):
@@ -272,7 +284,7 @@ def _entity(item, kind, notes):
     picture = item.get("picture") if isinstance(item.get("picture"), str) else ""
     present = item.get("present_in_take") is not False
     eye_height = height
-    if kind == "character":
+    if kind == "character" and item.get("subject_type", "HUMAN") == "HUMAN":
         if not picture:
             notes.append(f"{label}: no picture binding.")
         eye_height = _number(item.get("eye_height_m"))
@@ -282,7 +294,7 @@ def _entity(item, kind, notes):
                 eye_height = height
             notes.append(f"{label}: eye_height_m is missing; the eye line is taken at {eye_height:g} m.")
     primitive = item.get("primitive_type") if isinstance(item.get("primitive_type"), str) else "box"
-    if kind == "character":
+    if kind == "character" and item.get("subject_type", "HUMAN") == "HUMAN":
         primitive = "mannequin"
     elif kind not in ("placeholder", "wall") and primitive not in ("box", "cylinder", "sphere"):
         notes.append(f"{label}: primitive_type '{primitive}' is measured as a bounding box; its solid shape is that box.")
@@ -298,8 +310,20 @@ def _entity(item, kind, notes):
                 notes.append(f"{label}: base_y/top_y disagree with position.y/size.y; vertical bounds are used.")
     description = item.get("description") if isinstance(item.get("description"), str) else ""
     geometry = _occlusion_geometry(item, kind, label, notes)
-    return Entity(str(key), name or str(key), kind, primitive, picture, present,
-                  (x, center_y, z), (width / 2, height / 2, depth / 2), right, forward, eye_height, description, geometry)
+    entity = Entity(str(key), name or str(key), kind, primitive, picture, present,
+                    (x, center_y, z), (width / 2, height / 2, depth / 2), right, forward, eye_height, description, geometry)
+    if kind == "character":
+        entity.subject_type = item.get("subject_type", "HUMAN")
+        if entity.is_rigid:
+            pitch, roll = float(item.get("pitch_deg", 0)), float(item.get("roll_deg", 0))
+            cy, sy = math.cos(yaw), math.sin(yaw)
+            cp, sp = math.cos(math.radians(pitch)), math.sin(math.radians(pitch))
+            cr, sr = math.cos(math.radians(roll)), math.sin(math.radians(roll))
+            entity.right = (cy*cr-sy*sp*sr, cp*sr, -sy*cr-cy*sp*sr)
+            entity.up = (-cy*sr-sy*sp*cr, cp*cr, sy*sr-cy*sp*cr)
+            entity.forward = (sy*cp, sp, cy*cp)
+            entity.orientation_deg, entity.pitch_deg, entity.roll_deg = orientation, pitch, roll
+    return entity
 
 
 def scene_entities(scene, notes, registry=None):
@@ -387,6 +411,9 @@ def face_landmarks(entity):
 # --- boxes -----------------------------------------------------------------------------------------------------------
 
 def _corners(entity):
+    if entity.is_rigid:
+        return [tuple(entity.center[i] + entity.right[i]*sx*entity.half[0] + entity.up[i]*sy*entity.half[1] + entity.forward[i]*sz*entity.half[2] for i in range(3))
+                for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
     center_x, center_y, center_z = entity.center
     half_x, half_y, half_z = entity.half
     right = entity.right
@@ -497,8 +524,8 @@ def character_samples(entity):
 def _ray_box(origin, direction, entity):
     """Distance along the segment (direction = target - origin) to a box, or None."""
     offset = _sub(origin, entity.center)
-    local_origin = (_dot(offset, entity.right), offset[1], _dot(offset, entity.forward))
-    local_direction = (_dot(direction, entity.right), direction[1], _dot(direction, entity.forward))
+    local_origin = (_dot(offset, entity.right), _dot(offset, entity.up), _dot(offset, entity.forward))
+    local_direction = (_dot(direction, entity.right), _dot(direction, entity.up), _dot(direction, entity.forward))
     enter, exit_ = -math.inf, math.inf
     for axis in range(3):
         start = local_origin[axis]
@@ -663,10 +690,16 @@ def subject_camera_keyframe(entity, subject, keyframe):
     the character's left, so it is used as the left side here. Distance is measured from the camera to the eye
     point, vertical_angle_deg positive above it.
     """
-    base_y = entity.center[1] - entity.half[1]
-    eye = (entity.center[0], base_y + entity.eye_height, entity.center[2])
-    forward = entity.forward
-    left = entity.right
+    if entity.is_rigid:
+        eye = entity.center
+        yaw = math.radians(entity.orientation_deg)
+        forward = (math.sin(yaw), 0.0, math.cos(yaw))
+        left = (math.cos(yaw), 0.0, -math.sin(yaw))
+    else:
+        base_y = entity.center[1] - entity.half[1]
+        eye = (entity.center[0], base_y + entity.eye_height, entity.center[2])
+        forward = entity.forward
+        left = entity.right
     view = subject["view"]
     if view == "frontal":
         horizontal = forward
@@ -769,7 +802,10 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
             return False
         if motion and not motion.camera_clear(position, time_s):
             return False
-        if session is not None and session.mode != 'legacy':
+        if actual.is_rigid:
+            angle = math.radians(actual.orientation_deg)
+            allowed = _view_allowed(subject, position, target, (math.sin(angle), 0, math.cos(angle)))
+        elif session is not None and session.mode != 'legacy':
             allowed = session.view_allowed(subject, position, target, actual.forward)
         else:
             allowed = _view_allowed(subject, position, target, actual.forward)
@@ -942,7 +978,7 @@ def _metric_targets(keyframes, times, characters, aspect, motion=None):
         position, target, fov = interpolate(track, time)
         pose = CameraPose(position, target, fov, calibrated=False)
         actual = motion.entities_at(time) if motion else characters
-        targets.append([entity for entity in actual if entity.is_character and entity.present and project_entity(pose, entity, aspect)["visible"]])
+        targets.append([entity for entity in actual if entity.is_human and entity.present and project_entity(pose, entity, aspect)["visible"]])
     return targets
 
 
@@ -977,7 +1013,7 @@ def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
     # Keyframes and both shot endpoints split the piecewise-linear continuous track.
     path_times = sorted(set(times + [shot.start_s, shot.end_s] +
                             [key.time_s for key in authored if shot.start_s < key.time_s < shot.end_s]))
-    characters = [entity for entity in entities if entity.is_character and entity.present]
+    characters = [entity for entity in entities if entity.is_human and entity.present]
     targets = _metric_targets(authored, times, characters, aspect, motion)
     collision_entities = motion.collision_entities() if motion else entities
     clear = _metric_positions_clear(authored, path_times, collision_entities, motion)
@@ -1068,10 +1104,15 @@ def _subject_follow_keyframes(shot, char_id, motion, duration_s):
     if not times:
         return None
     keyframes = []
+    initial = next((item for item in motion.entities_at(shot.start_s) if item.key == char_id), None)
     for time_s in times:
         entity = next((item for item in motion.entities_at(time_s) if item.key == char_id), None)
         if entity is None:
             return None
+        if entity.is_rigid and initial is not None:
+            from copy import copy
+            entity = copy(entity)
+            entity.orientation_deg = initial.orientation_deg
         distance, angle, fov = _subject_keyframe_at(shot, time_s)
         position, look_at = subject_camera_keyframe(
             entity, shot.subject, SubjectKeyframe(time_s, distance, angle, fov, {}))
@@ -1098,6 +1139,10 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
             from .ots_camera import solve_ots, follow_ots
             ots_entities = motion.entities_at(shot.start_s) if motion else entities
             ots_characters = {entity.key: entity for entity in ots_entities if entity.is_character}
+            for role in ("foreground_id", "target_id"):
+                key = shot.document.get(role)
+                if key in ots_characters and ots_characters[key].is_rigid:
+                    raise CameraError(f"{shot.shot_id}: OTS {role} {key!r} is an OBJECT; use metric or subject_relative")
             keyframes, record = solve_ots(shot, ots_characters, ots_entities, camera.aspect, duration_s)
             if motion:
                 fg_id = shot.document['foreground_id'].strip()
@@ -1166,7 +1211,7 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
         status = "not_checked"
         note = None
         if times:
-            check_face = shot.subject["view"] in FACE_CHECK_VIEWS
+            check_face = entity.is_human and shot.subject["view"] in FACE_CHECK_VIEWS
             if not _trajectory_valid(keyframes, entity, entities, shot.subject, times, check_face, motion):
                 found = _search_correction(shot, entity, entities, keyframes, times, check_face, motion, fov_limit) if motion else _search_correction(shot, entity, entities, keyframes, times, check_face, fov_limit=fov_limit)
                 if found is None:
@@ -1212,6 +1257,7 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
 
 def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=False, motion_strength=0):
     from .character_motion import CharacterMotion
+    from .rigid_motion import CombinedMotion
     if perspective is None:
         profile = LEGACY_PROJECTION
     else:
@@ -1220,7 +1266,10 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
     registry = EntityRegistry.from_scene(scene)
     initial_entities = scene_entities(scene, [], registry)
     try:
-        motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
+        if "object_tracks" in camera.document:
+            motion = CombinedMotion(initial_entities, camera.document.get("character_actions", []), camera.document["object_tracks"], duration_s)
+        else:
+            motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
     except (ValueError, TypeError) as error:
         raise CameraError(f"SpatialDirector Render: invalid character_actions: {error}") from error
     active_motion = motion if any(track.segments for track in motion.timelines.values()) else None
@@ -1258,6 +1307,11 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
         from .cinematic_motion import export_camera_document
         camera_document = export_camera_document(camera)
     notes = list(camera.notes)
+    tracked_objects = set(motion.rigid) if isinstance(motion, CombinedMotion) else set()
+    for item in scene.get("characters", []):
+        if (isinstance(item, dict) and item.get("subject_type") == "OBJECT"
+                and item.get("moves_during_take") is True and item.get("char_id") not in tracked_objects):
+            notes.append(f"OBJECT {item.get('char_id')!r} is marked as moving but has no object_tracks; its initial pose is held.")
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])
     entities = scene_entities(scene, notes, registry)
@@ -1322,6 +1376,7 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
         "entities": entities,
         "entity_registry": registry,
         "character_motion": motion.results,
+        "animated_object_ids": sorted(motion.rigid) if isinstance(motion, CombinedMotion) else [],
         "notes": notes,
     }
 
@@ -1424,6 +1479,9 @@ def read_scene(text):
                               f"(line {error.lineno}, column {error.colno}: {error.msg}).") from error
     if not isinstance(scene, dict):
         raise ProjectionError("SpatialDirector Render: SCENE_JSON does not hold a JSON object.")
+    if "scene_type" in scene or any(item.get("subject_type") == "OBJECT" for item in _items(scene.get("characters"))):
+        from .packet import _validate_scene_types
+        _validate_scene_types(scene, scene.get("scene_id", "SCENE_JSON"))
     return scene
 
 

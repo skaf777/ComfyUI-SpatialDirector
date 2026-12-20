@@ -373,6 +373,8 @@ class EntityRecord:
     yaw_deg: Decimal | None
     shape: str
     description: str = ''
+    pitch_deg: Decimal | None = None
+    roll_deg: Decimal | None = None
 
     @property
     def is_character(self) -> bool:
@@ -450,6 +452,8 @@ class FactRegistry:
     provenance: tuple[tuple[str, str], ...] = ()
     speech_complete: bool = True
     speech_unresolved: tuple[str, ...] = ()
+    scene_type: str = 'INTERIOR'
+    object_tracks: tuple[dict, ...] = ()
 
     def by_id(self) -> dict[str, Fact]:
         return {fact.fact_id: fact for fact in self.facts}
@@ -590,6 +594,10 @@ def _family_name(predicate: Predicate) -> str:
 
 def entity_to_json(entity: EntityRecord) -> dict:
     data = asdict(entity)
+    if entity.pitch_deg is None:
+        data.pop('pitch_deg')
+    if entity.roll_deg is None:
+        data.pop('roll_deg')
     for key, value in list(data.items()):
         if isinstance(value, Decimal):
             data[key] = float(value)
@@ -664,6 +672,8 @@ def registry_to_json(registry: FactRegistry) -> dict:
         'provenance': [[key, value] for key, value in registry.provenance],
         'speech_complete': registry.speech_complete,
         'speech_unresolved': list(registry.speech_unresolved),
+        **({'scene_type': registry.scene_type} if registry.scene_type != 'INTERIOR' else {}),
+        **({'object_tracks': list(registry.object_tracks)} if registry.object_tracks else {}),
     }
 
 
@@ -724,4 +734,6 @@ def registry_from_json(data: dict) -> FactRegistry:
         provenance=tuple((str(item[0]), str(item[1])) for item in data.get('provenance') or ()),
         speech_complete=bool(data.get('speech_complete', True)),
         speech_unresolved=tuple(str(item) for item in data.get('speech_unresolved') or ()),
+        scene_type=str(data.get('scene_type') or 'INTERIOR'),
+        object_tracks=tuple(item for item in data.get('object_tracks', ()) if isinstance(item, dict)),
     )

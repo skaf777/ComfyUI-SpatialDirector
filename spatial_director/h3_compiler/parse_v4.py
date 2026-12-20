@@ -4,6 +4,7 @@ This parser is intentionally incomplete; callers must not use it to create a
 final prompt until the remaining critical shot and staging grammars are added.
 """
 import hashlib
+import json
 import re
 from decimal import Decimal, InvalidOperation
 from .ir import CompileError, Entity, Fact, ShotFacts, SpeechEvent, TakeFacts, Visibility
@@ -143,6 +144,16 @@ def parse_v4(text: str) -> TakeFacts:
         code, source, name, kind, _, _, _, _, picture = parts
         match = _PICTURE.fullmatch(picture)
         entities.append(Entity(source, name, kind, int(match[1]) if match else None, code, number))
+    if not entities:
+        for number, line in sections['REFERENCE BINDINGS']:
+            if not line.startswith('ENTITY JSON | '):
+                continue
+            try:
+                row = json.loads(line[len('ENTITY JSON | '):])
+                entities.append(Entity(str(row['id']), str(row['name']), str(row['kind']),
+                                       row.get('picture'), None, number))
+            except (ValueError, TypeError, KeyError) as exc:
+                raise CompileError(f'invalid entity record at line {number}') from exc
     if not entities:
         for number, line in sections['REFERENCE BINDINGS']:
             match = re.fullmatch(r'(.+?): Picture (\d+); ([^.]+) mannequin\.', line)
@@ -350,9 +361,15 @@ def parse_v4(text: str) -> TakeFacts:
             raise CompileError('unclosed spatial symbolic map')
         source_sections.insert(3, ('SPATIAL SYMBOLIC MAP',
                                   tuple((i + 1, lines[i]) for i in range(ssm_start, ssm_end + 1))))
+    scene_type = 'INTERIOR'
+    for _, line in sections['WORLD LAYOUT']:
+        match = re.match(r'^SCENE TYPE: (SPACE|SURFACE)\.', line)
+        if match:
+            scene_type = match.group(1)
+            break
     speech_events, speech_complete, speech_unresolved = _parse_speech_block(text, entities, shots)
     return TakeFacts(tuple(entities), tuple(facts), tuple(shots),
                      '\n'.join(line for _, line in sections['APPEARANCE AND PERFORMANCE']),
                      hashlib.sha256(original.encode('utf-8')).hexdigest(), limitations,
                      tuple(source_sections), speech_events=speech_events,
-                     speech_complete=speech_complete, speech_unresolved=speech_unresolved)
+                     speech_complete=speech_complete, speech_unresolved=speech_unresolved, scene_type=scene_type)

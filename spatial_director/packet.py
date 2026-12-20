@@ -6,6 +6,7 @@ packet JSON. The metric staging inside it was already agreed in SceneForge, so t
 """
 
 import json
+import math
 import re
 
 PACKET_SCHEMA = "sceneforge.take_packet/1"
@@ -21,6 +22,69 @@ AXES = ("x", "y", "z")
 
 class PacketError(ValueError):
     """The pasted text is not a TAKE_PACKET that can be read."""
+
+
+def _validate_scene_types(scene, scene_id):
+    scene_type = scene.get("scene_type", "INTERIOR")
+    if scene_type not in ("INTERIOR", "SPACE", "SURFACE"):
+        raise PacketError(f"SpatialDirector Packet: scene {scene_id!r} has invalid scene_type {scene_type!r}.")
+    characters = scene.get("characters", [])
+    if not isinstance(characters, list):
+        raise PacketError(f"SpatialDirector Packet: scene {scene_id!r} characters must be a list.")
+    ids = set()
+    for item in characters:
+        if not isinstance(item, dict):
+            raise PacketError(f"SpatialDirector Packet: scene {scene_id!r} characters must contain objects.")
+        char_id = item.get("char_id")
+        if not isinstance(char_id, str) or not char_id.strip():
+            raise PacketError(f"SpatialDirector Packet: scene {scene_id!r} has an empty char_id.")
+        if char_id in ids:
+            raise PacketError(f"SpatialDirector Packet: scene {scene_id!r} has duplicate char_id {char_id!r}.")
+        ids.add(char_id)
+        subject_type = item.get("subject_type", "HUMAN")
+        if subject_type not in ("HUMAN", "OBJECT"):
+            raise PacketError(f"SpatialDirector Packet: scene {scene_id!r}, char_id {char_id!r}: invalid subject_type {subject_type!r}.")
+        if subject_type != "OBJECT":
+            continue
+        for field in ("position", "size"):
+            value = item.get(field)
+            for axis in AXES:
+                number = value.get(axis) if isinstance(value, dict) else None
+                if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number) or (field == "size" and number <= 0):
+                    raise PacketError(f"SpatialDirector Packet: scene {scene_id!r}, char_id {char_id!r}: invalid {field}.{axis} {number!r}.")
+        for field in ("orientation_deg", "pitch_deg", "roll_deg", "base_y"):
+            if field in item:
+                number = item[field]
+                if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(number):
+                    raise PacketError(f"SpatialDirector Packet: scene {scene_id!r}, char_id {char_id!r}: invalid {field} {number!r}.")
+        if "base_y" in item and abs(item["base_y"] - item["position"]["y"]) > 0.001:
+            raise PacketError(f"SpatialDirector Packet: scene {scene_id!r}, char_id {char_id!r}: base_y disagrees with position.y.")
+        if scene_type in ("SPACE", "SURFACE") and item.get("object_id"):
+            geometry = scene.get("geometry") if isinstance(scene.get("geometry"), dict) else {}
+            raw_objects = geometry.get("objects")
+            matches = [obj for obj in raw_objects if isinstance(obj, dict) and obj.get("id") == item["object_id"]] if isinstance(raw_objects, list) else []
+            if len(matches) > 1:
+                raise PacketError(f"SpatialDirector Packet: char_id {char_id!r} has repeated geometry id {item['object_id']!r}.")
+            if matches:
+                other = matches[0]
+                for field in ("position", "size"):
+                    values = other.get(field)
+                    if not isinstance(values, dict):
+                        raise PacketError(f"SpatialDirector Packet: char_id {char_id!r} and geometry {item['object_id']!r} disagree on {field}.")
+                    for axis in AXES:
+                        value = values.get(axis)
+                        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+                            raise PacketError(f"SpatialDirector Packet: char_id {char_id!r} and geometry {item['object_id']!r} have invalid {field}.{axis}.")
+                        expected = item[field][axis]
+                        candidates = [expected]
+                        if field == "position" and axis == "y":
+                            candidates.append(expected + item["size"]["y"] / 2)
+                        if not any(abs(value - candidate) <= .001 for candidate in candidates):
+                            raise PacketError(f"SpatialDirector Packet: char_id {char_id!r} and geometry {item['object_id']!r} disagree on {field}.{axis}.")
+                if "orientation_deg" in other:
+                    value = other["orientation_deg"]
+                    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs((value - item.get("orientation_deg", 0) + 180) % 360 - 180) > .01:
+                        raise PacketError(f"SpatialDirector Packet: char_id {char_id!r} and geometry {item['object_id']!r} disagree on orientation_deg.")
 
 
 # --- reading the pasted packet ---------------------------------------------------------------------------------------
@@ -78,6 +142,7 @@ def parse_packet(text):
     if not isinstance(scene, dict):
         raise PacketError("SpatialDirector Packet: the packet has no resolved_spatial_scene object; "
                           "copy the packet again with COPY TAKE PACKET in SceneForge.")
+    _validate_scene_types(scene, packet.get("scene_id", "?"))
     return packet, scene, {"lock": lock, "take": take}
 
 
@@ -158,6 +223,18 @@ def speech_contract(take):
 def storyboard_input(prompt, brief, take=""):
     """The artistic prompt, the spatial brief and the speech handoff."""
     base = f"{prompt}\n\n[SPATIAL BRIEF]\n\n{brief}\n[/SPATIAL BRIEF]"
+    if "\nscene_type: SPACE\n" in brief or "\nscene_type: SURFACE\n" in brief:
+        base += ("\n\n[OPEN SCENE GUIDANCE]\n"
+                 "Use each supplied char_id. OBJECT is a rigid body: frame its centre and do not assign "
+                 "speech, face, gait, human speed limits or a camera wearer. SPACE uses world coordinates; SURFACE uses Y=0. "
+                 "Use metric for a fixed world camera or subject_relative for a subject's centre. "
+                 "Keep static objects stationary. For scripted rigid motion write object_tracks at the root "
+                 "of CAMERA JSON, using the real char_id and starting pose. Example: "
+                 '[{"char_id":"ship01","keyframes":[{"time_s":0,"center_m":[0,10,-40],'
+                 '"yaw_deg":0,"pitch_deg":0,"roll_deg":0},{"time_s":2,"center_m":[0,10,-5],'
+                 '"yaw_deg":0,"pitch_deg":0,"roll_deg":0}]}]. '
+                 "Times are absolute seconds; use character_actions only for HUMAN. No extra subjects.\n"
+                 "[/OPEN SCENE GUIDANCE]")
     return base if not take else base + '\n\n' + speech_contract(take)
 
 
@@ -233,6 +310,13 @@ def _placement_line(item):
 
 
 def _character_line(item):
+    if item.get("subject_type", "HUMAN") == "OBJECT":
+        position, size = item["position"], item["size"]
+        center = {"x": position["x"], "y": position["y"] + size["y"] / 2, "z": position["z"]}
+        return " | ".join([_text(item.get("char_id")), _text(item.get("name")), "OBJECT",
+                           _text(item.get("picture")), "size " + _size(size), "center " + _point(center),
+                           "orientation_deg " + _number(item.get("orientation_deg", 0)),
+                           "present_in_take " + _flag(item.get("present_in_take"))])
     return " | ".join([
         _text(item.get("char_id")),
         _text(item.get("name")),
@@ -305,6 +389,21 @@ def spatial_brief(packet, scene):
         f"MOVEMENT IN TAKE ({len(movements)})",
         *_rows(movements, _movement_line),
     ]
+    if scene.get('scene_type') == 'SPACE':
+        if not walls:
+            wall_header = lines.index('WALLS (0)')
+            del lines[wall_header:wall_header + 2]
+            for i, line in enumerate(lines):
+                if line.startswith('counts:'):
+                    lines[i] = (f'counts: openings {len(openings)}, objects {len(objects)}, '
+                                f'subjects {len(characters)}, movement_in_take {len(movements)}')
+                    break
+        lines = [('y_origin: world Y=0' if line.startswith('y_origin:') else line) for line in lines]
+    if scene.get("scene_type") in ("SPACE", "SURFACE") or any(item.get("subject_type") == "OBJECT" for item in characters):
+        lines[lines.index(f'CHARACTERS ({len(characters)})')] = f'SUBJECTS ({len(characters)})' 
+        humans = sum(item.get("subject_type", "HUMAN") == "HUMAN" for item in characters)
+        lines[2:2] = ["scene_type: " + scene.get("scene_type", "INTERIOR"),
+                      f"subjects: HUMAN {humans}, OBJECT {len(characters) - humans}"]
     placeholders = _items(_dict(scene.get("geometry")).get("placeholders"))
     if placeholders:
         lines.extend(["", f"PLACEHOLDERS ({len(placeholders)})"])
@@ -352,9 +451,9 @@ def staging_notes(packet, scene):
     walls, openings, objects = _geometry(scene)
     characters = _items(scene.get("characters"))
     movements = _items(scene.get("movement_in_take"))
-    if not walls:
+    if not walls and scene.get("scene_type", "INTERIOR") == "INTERIOR":
         notes.append("walls: no wall primitives in the resolved scene.")
-    if not openings:
+    if not openings and scene.get('scene_type', 'INTERIOR') == 'INTERIOR':
         notes.append("openings: no opening primitives in the resolved scene.")
     if not objects:
         notes.append("objects: no object primitives in the resolved scene.")
@@ -365,10 +464,10 @@ def staging_notes(packet, scene):
     if unknown:
         notes.append("base height unknown: " + ", ".join(unknown) + ".")
 
-    no_eye = _char_ids(characters, lambda item: item.get("eye_height_m") is None)
+    no_eye = _char_ids(characters, lambda item: item.get("subject_type", "HUMAN") == "HUMAN" and item.get("eye_height_m") is None)
     if no_eye:
         notes.append("eye height not set: " + ", ".join(no_eye) + ".")
-    no_picture = _char_ids(characters, lambda item: not item.get("picture"))
+    no_picture = _char_ids(characters, lambda item: item.get("subject_type", "HUMAN") == "HUMAN" and not item.get("picture"))
     if no_picture:
         notes.append("picture binding missing: " + ", ".join(no_picture) + ".")
     absent = _char_ids(characters, lambda item: item.get("present_in_take") is False)

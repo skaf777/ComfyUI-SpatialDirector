@@ -94,7 +94,8 @@ def _entity_position(entity) -> PositionValue:
     half = entity.half
     yaw = None
     if entity.key:
-        yaw = d(math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360)
+        yaw = d(entity.orientation_deg % 360 if entity.is_rigid else
+                math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360)
     return PositionValue(d(entity.center[0]), d(entity.center[1]), d(entity.center[2]),
                          d(2 * half[0]), d(2 * half[2]), d(2 * half[1]), yaw,
                          entity.primitive or entity.kind)
@@ -142,8 +143,11 @@ def _moved_cause(previous, current, entities_before, entities_after) -> str:
     pose_after = (current.get('position'), current.get('target'), current.get('fov_y_deg'))
     camera = pose_before != pose_after
     motion = False
-    before = {entity.key: entity.center for entity in entities_before or ()}
-    after = {entity.key: entity.center for entity in entities_after or ()}
+    def pose(entity):
+        return (*entity.center, *((entity.orientation_deg, entity.pitch_deg, entity.roll_deg)
+                                  if entity.is_rigid else ()))
+    before = {entity.key: pose(entity) for entity in entities_before or ()}
+    after = {entity.key: pose(entity) for entity in entities_after or ()}
     for key in set(before) | set(after):
         a, b = before.get(key), after.get(key)
         if a is None or b is None or any(abs(x - y) > 1e-4 for x, y in zip(a, b)):
@@ -246,19 +250,22 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
         picture = _picture(entity.picture)
         records.append(EntityRecord(
             source_id=entity.key, label=names.get(entity.key, entity.label or entity.key),
-            name=entity.name or entity.key, kind=entity.kind or 'object', picture=picture,
+            name=entity.name or entity.key, kind='object' if entity.is_rigid else (entity.kind or 'object'), picture=picture,
             present=bool(entity.present), x_m=d(entity.center[0]), y_m=d(entity.center[1]),
             z_m=d(entity.center[2]), width_m=d(2 * entity.half[0]),
             depth_m=d(2 * entity.half[2]), height_m=d(2 * entity.half[1]),
-            yaw_deg=d(math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360),
-            shape=entity.primitive or entity.kind, description=getattr(entity, 'description', '')))
+            yaw_deg=d(entity.orientation_deg % 360 if entity.is_rigid else
+                      math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360),
+            shape=entity.primitive or entity.kind, description=getattr(entity, 'description', ''),
+            pitch_deg=d(entity.pitch_deg) if entity.is_rigid else None,
+            roll_deg=d(entity.roll_deg) if entity.is_rigid else None))
 
     # Identity, reference and physical position.
     for entity in ordered:
         label = names.get(entity.key, entity.label or entity.key)
         picture = _picture(entity.picture)
         builder.add(Predicate.IDENTITY, entity.key,
-                    IdentityValue(label, entity.name or entity.key, entity.kind or 'object',
+                    IdentityValue(label, entity.name or entity.key, 'object' if entity.is_rigid else (entity.kind or 'object'),
                                   picture, bool(entity.present)),
                     frame=CoordinateFrame.CATEGORICAL, scope=TemporalScope.WHOLE_TAKE,
                     source=Source.REFERENCE, certainty=Certainty.REPORTED,
@@ -274,18 +281,18 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                     frame=CoordinateFrame.WORLD, scope=TemporalScope.WHOLE_TAKE,
                     source=Source.GEOMETRY, certainty=Certainty.RESOLVED,
                     measurement='resolved bounding volume')
-        if not entity.is_character and entity.kind != 'wall':
+        if not entity.is_human and entity.kind != 'wall':
             axis = entity.right if entity.half[0] >= entity.half[2] else entity.forward
             builder.add(Predicate.ORIENTATION, entity.key,
                         OrientationValue(_axis_name(axis, cardinal),
-                                         d(math.degrees(math.atan2(entity.forward[0],
-                                                                   entity.forward[2])) % 360),
+                                         d(entity.orientation_deg % 360 if entity.is_rigid else
+                                           math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360),
                                          None, None, None, False),
                         frame=CoordinateFrame.WORLD, scope=TemporalScope.WHOLE_TAKE,
                         source=Source.GEOMETRY, certainty=Certainty.RESOLVED,
                         measurement='long footprint axis')
 
-    present_people = [entity for entity in ordered if entity.is_character and entity.present]
+    present_people = [entity for entity in ordered if entity.is_human and entity.present]
     relations = _relationships(analysis, set(by_key), names, by_key)
     staging = _staging_facts(present_people, by_key, cardinal)
 
@@ -605,7 +612,7 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                 subject = by_key[visible[0]]
         subject_side = subject_angle = subject_offset = None
         eye_distance = eye_offset = None
-        if subject is not None:
+        if subject is not None and subject.is_human:
             shape = _orientation_shape(subject, camera, cardinal, 'shot initial frame')
             subject_side = shape['side']
             subject_angle = shape['view']
@@ -776,7 +783,7 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                                 shot_id=shot.shot_id, start_s=d(shot.start_s),
                                 end_s=d(shot.start_s) if last is first else d(shot.end_s),
                                 measurement='visible mask touching a frame edge')
-            if entity.is_character:
+            if entity.is_human:
                 shape = _orientation_shape(entity, camera, cardinal, 'shot initial frame')
                 orientation = _orientation_facts(entity, by_key,
                                                  _character_parent(entity, by_key), cardinal,
@@ -1017,8 +1024,8 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
     # imported by the legacy prose scanner.
     speech_block = build_speech_block(prompt, names,
                                       {entity.key: _picture(entity.picture)
-                                       for entity in ordered if entity.is_character},
-                                      {entity.key for entity in ordered if entity.is_character},
+                                       for entity in ordered if entity.is_human},
+                                      {entity.key for entity in ordered if entity.is_human},
                                       take_start_s=Decimal('0'),
                                       take_end_s=d(analysis.get('duration_s')),
                                       require_structured=CONTRACT_OPEN in (prompt or ''))
@@ -1041,4 +1048,7 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
         diagnostics=tuple(diagnostics),
         provenance=(('generator', 'SpatialDirector Render analysis'),
                     ('render_schema', str(analysis.get('scene_schema') or ''))),
-        speech_complete=complete, speech_unresolved=unresolved)
+        speech_complete=complete, speech_unresolved=unresolved,
+        scene_type=str((analysis.get('scene') or {}).get('scene_type') or 'INTERIOR'),
+        object_tracks=tuple(item for item in (analysis.get('camera_document') or {}).get('object_tracks', ())
+                            if isinstance(item, dict) and item.get('char_id') in analysis.get('animated_object_ids', ())))

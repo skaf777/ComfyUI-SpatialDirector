@@ -48,7 +48,7 @@ def _take_facts(registry: FactRegistry):
     return TakeFacts(entities, (), shots, registry.author_text, '', (),
                      speech_events=speech if registry.speech else None,
                      speech_complete=registry.speech_complete,
-                     speech_unresolved=registry.speech_unresolved)
+                     speech_unresolved=registry.speech_unresolved, scene_type=registry.scene_type)
 
 
 def _performance(registry: FactRegistry, visible, performance_json: str) -> tuple[PerformanceView, tuple[str, ...], object]:
@@ -80,8 +80,9 @@ def _performance(registry: FactRegistry, visible, performance_json: str) -> tupl
     likeness = require_likeness(registry, visible)
     environment = author_environment(registry)
     if environment is None:
-        environment = {'description': 'The physical room and its materials as shown in the '
-                                      'reference Pictures.',
+        environment = {'description': ('The physical room and its materials as shown in the reference Pictures.'
+                                       if registry.scene_type == 'INTERIOR' else
+                                       'The scene and its materials as shown in the reference Pictures.'),
                        'source_quote': ''}
     dialogue = tuple((item.actor_id, item.language, item.text, item.start_s, item.end_s,
                       '', item.source_quote or '')
@@ -111,7 +112,7 @@ def compile_registry(registry: FactRegistry, performance_json: str = '', additio
         fragments = subject_fragments(realization, performance, registry) + realization.fragments
     except AssemblyError as exc:
         raise SemanticCompileError(str(exc)) from exc
-    fragments = fragments + (video_fragment(),)
+    fragments = fragments + (video_fragment(registry.scene_type),)
     realization = replace(realization, fragments=fragments)
     spatial_fragments = tuple(fragment for fragment in fragments
                               if fragment.template_id not in

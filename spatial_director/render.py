@@ -79,13 +79,11 @@ def _append_quad(out, a, b, c, d, color):
     colors.extend((color, color))
 
 
-def _append_box(out, center, right, forward, size, color):
+def _append_box(out, center, right, forward, size, color, up=(0, 1, 0)):
     half_x, half_y, half_z = size[0] / 2, size[1] / 2, size[2] / 2
     corners = []
     for sign_x, sign_y, sign_z in BOX_CORNERS:
-        corners.append((center[0] + right[0] * sign_x * half_x + forward[0] * sign_z * half_z,
-                        center[1] + sign_y * half_y,
-                        center[2] + right[2] * sign_x * half_x + forward[2] * sign_z * half_z))
+        corners.append(tuple(center[i] + right[i] * sign_x * half_x + up[i] * sign_y * half_y + forward[i] * sign_z * half_z for i in range(3)))
     for quad in BOX_QUADS:
         _append_quad(out, corners[quad[0]], corners[quad[1]], corners[quad[2]], corners[quad[3]], color)
 
@@ -337,8 +335,10 @@ def build_mesh(entities, with_ranges=False):
     for index, entity in enumerate(entities):
         if entity.kind in ("opening", "placeholder"):
             continue
+        if entity.is_rigid and not entity.present:
+            continue
         first = len(out[1])
-        if entity.is_character:
+        if entity.is_character and not entity.is_rigid:
             color = np.asarray(palette.get(entity.key, CHARACTER_PALETTE[-1][1]), dtype=np.float32)
             gray = float(np.dot(color, (0.2126, 0.7152, 0.0722)))
             color = tuple(np.clip(gray + (color - gray) * 1.3, 0.0, 1.0))
@@ -358,7 +358,7 @@ def build_mesh(entities, with_ranges=False):
             elif primitive == "sphere":
                 _append_sphere(out, center, half, color, right=right, forward=forward)
             else:
-                _append_box(out, center, right, forward, size, color)
+                _append_box(out, center, right, forward, size, color, up=entity.up if entity.is_rigid else (0, 1, 0))
         parts.extend([part_id] * (len(out[1]) - start))
         part_id += 1
         ranges.append((entity, first, len(out[1])))
@@ -379,6 +379,18 @@ def transform_character_mesh(mesh, ranges, entities):
         if not original.is_character or original.key not in actual:
             continue
         entity = actual[original.key]
+        if original.is_rigid:
+            old_basis = np.column_stack((original.right, original.up, original.forward))
+            new_basis = np.column_stack((entity.right, entity.up, entity.forward))
+            rotation = new_basis @ old_basis.T
+            vertices = np.unique(mesh.triangles[start:end])
+            result.vertices[vertices] = (mesh.vertices[vertices] - original.center) @ rotation.T + entity.center
+            result.normals[start:end] = mesh.normals[start:end] @ rotation.T
+            result.centers[start:end] = (mesh.centers[start:end] - original.center) @ rotation.T + entity.center
+            old_shade = AMBIENT + (1.0 - AMBIENT) * np.clip(mesh.normals[start:end] @ LIGHT, 0.0, None)
+            new_shade = AMBIENT + (1.0 - AMBIENT) * np.clip(result.normals[start:end] @ LIGHT, 0.0, None)
+            result.colors[start:end] *= (new_shade / old_shade)[:, None]
+            continue
         old = math.atan2(original.forward[0], original.forward[2])
         new = math.atan2(entity.forward[0], entity.forward[2])
         delta = new - old
@@ -654,7 +666,7 @@ def _fog(image, depth):
 
 
 def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=(),
-                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None, jit_collector=None):
+                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None, jit_collector=None, floor=True):
     if frame["position"] is None:
         rgb = background.copy()
         if wall_lut is not None:
@@ -664,7 +676,7 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"],
                       tangent_scale=projection.get("fov_tangent_scale"),
                       distortion=projection.get("barrel_distortion"))
-    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
+    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, floor=floor, contrast_previs=contrast_previs)
     picture_codes = wall_lut[surface] if wall_lut is not None else None
     jit_proxies = [] if jit_collector is not None else None
     _fog(image, depth)
@@ -784,6 +796,8 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
             kwargs = {"contrast_previs": True}
         else:
             kwargs = {}
+        if analysis.get("scene", {}).get("scene_type") == "SPACE":
+            kwargs["floor"] = False
         local = []
         if return_jit_data and jit_lut is not None:
             def collect(surface, proxies):

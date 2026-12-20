@@ -404,12 +404,13 @@ def _goal_point(value):
 class CharacterMotion:
     """Validated take timeline of turns and obstacle-aware moves."""
 
-    def __init__(self, entities, actions, duration_s):
+    def __init__(self, entities, actions, duration_s, rigid_tracks=None):
         if not isinstance(actions, list):
             raise ValueError('character_actions must be an array')
         self.entities = entities
+        self.rigid_tracks = rigid_tracks or {}
         self.duration_s = duration_s
-        self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_character and e.present} if actions else {}
+        self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions else {}
         self.timelines = {}
         self.results = []
         by_id = {entity.key: entity for entity in entities}
@@ -417,7 +418,7 @@ class CharacterMotion:
             raise ValueError('character_actions require unique entity IDs')
         self.by_id = by_id
         commands = self._read_commands(actions, duration_s)
-        self.positions = {key: _PositionPlan(entity) for key, entity in by_id.items() if entity.is_character}
+        self.positions = {key: _PositionPlan(entity) for key, entity in by_id.items() if entity.is_human}
         self.plans = self._plan_movements(commands)
         self._build(commands)
         self.results.sort(key=lambda item: item['index'])
@@ -434,7 +435,7 @@ class CharacterMotion:
                 raise ValueError(f'{where} must be an object')
             char_id, kind = action.get('char_id'), action.get('action')
             entity = self.by_id.get(char_id)
-            if entity is None or not entity.is_character or not entity.present:
+            if entity is None or not entity.is_human or not entity.present:
                 raise ValueError(f'{where}: character is missing or absent')
             start, end = action.get('start_s'), action.get('end_s')
             if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
@@ -485,7 +486,7 @@ class CharacterMotion:
     def _dynamic_obstacles(self, entity, start_s, end_s, positions):
         obstacles = []
         for other in self.entities:
-            if other is entity or not other.is_character or not other.present:
+            if other is entity or not other.is_human or not other.present:
                 continue
             radius = self.radii[other.key]
             plan = positions[other.key]
@@ -540,7 +541,21 @@ class CharacterMotion:
         return points
 
     def _movement_obstacles(self, entity, start_s, end_s, positions):
-        static = [other for other in obstacles_for(entity, self.entities) if not other.is_character]
+        static = [other for other in obstacles_for(entity, self.entities)
+                  if not other.is_human and other.key not in self.rigid_tracks]
+        for track in self.rigid_tracks.values():
+            times = [start_s, end_s] + [key[0] for key in track.keys if start_s < key[0] < end_s]
+            times = sorted(set(times))
+            radius = math.sqrt(sum(value * value for value in track.entity.half))
+            for first, last in zip(times, times[1:]):
+                a, b = track.entity_at(first).center, track.entity_at(last).center
+                if max(a[1], b[1]) + radius <= entity.center[1] - entity.half[1] or min(a[1], b[1]) - radius >= entity.center[1] + entity.half[1]:
+                    continue
+                obstacle = copy.copy(track.entity)
+                obstacle.center = tuple((a[i] + b[i]) / 2 for i in range(3))
+                obstacle.half = tuple(abs(a[i] - b[i]) / 2 + radius for i in range(3))
+                obstacle.right, obstacle.up, obstacle.forward = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+                static.append(obstacle)
         return static + self._dynamic_obstacles(entity, start_s, end_s, positions)
 
     def _plan_movements(self, commands):
@@ -560,8 +575,11 @@ class CharacterMotion:
                     'gap': SAFETY_GAP}
             if command['kind'] == 'approach':
                 target = self.by_id[command['target_id']]
-                if target.is_character:
+                if target.is_human:
                     target_position = self.positions[target.key].position_at(end)
+                elif target.key in self.rigid_tracks:
+                    target_center = self.rigid_tracks[target.key].entity_at(end).center
+                    target_position = (target_center[0], target_center[2])
                 else:
                     target_position = (target.center[0], target.center[2])
                 dx, dz = entry[0] - target_position[0], entry[1] - target_position[1]
@@ -642,8 +660,11 @@ class CharacterMotion:
 
     def _target_angle(self, command, position):
         target = self.by_id[command['target_id']]
-        if target.is_character:
+        if target.is_human:
             target_position = self.positions[target.key].position_at(command['end'])
+        elif target.key in self.rigid_tracks:
+            target_center = self.rigid_tracks[target.key].entity_at(command['end']).center
+            target_position = (target_center[0], target_center[2])
         else:
             target_position = (target.center[0], target.center[2])
         dx, dz = target_position[0] - position[0], target_position[1] - position[2]
@@ -652,7 +673,7 @@ class CharacterMotion:
         return math.degrees(math.atan2(dx, dz)) % 360.0
 
     def _build(self, commands):
-        tracks = {entity.key: CharacterTrack(entity) for entity in self.entities if entity.is_character}
+        tracks = {entity.key: CharacterTrack(entity) for entity in self.entities if entity.is_human}
         results = []
         ordered = sorted(commands, key=lambda item: (item['start'], item['index']))
         for command in ordered:
@@ -810,7 +831,7 @@ class CharacterMotion:
     def camera_clear(self, position, time_s, margin=0.02):
         """True when the camera point is outside every character's actual mannequin box."""
         for entity in self.entities_at(time_s):
-            if entity.is_character and entity.present and self._inside_box(position, entity, margin):
+            if entity.is_human and entity.present and self._inside_box(position, entity, margin):
                 return False
         return True
 

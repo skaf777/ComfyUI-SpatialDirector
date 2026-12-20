@@ -73,9 +73,13 @@ class SpatialDirectorPacket(io.ComfyNode):
         report = packet_diagnostics(packet, scene, sections)
         prompt = artistic_prompt(**sections)
         brief = spatial_brief(packet, scene)
+        output_scene = scene
+        if scene.get("scene_type") in ("SPACE", "SURFACE"):
+            output_scene = dict(scene)
+            output_scene["scene_scope"] = [packet.get("project_id"), packet.get("scene_id")]
         return io.NodeOutput(
             prompt,
-            resolved_scene_json(scene),
+            resolved_scene_json(output_scene),
             brief,
             packet_duration(packet),
             report,
@@ -306,6 +310,9 @@ class SpatialDirectorRender(io.ComfyNode):
                                  "to render.")
             camera_json = json.dumps(analysis["camera_document"], ensure_ascii=False, indent=2)
             report = diagnostics(analysis, len(storyboard_result), len(prompt), len(camera_json))
+            if analysis.get("scene", {}).get("scene_type") in ("SPACE", "SURFACE") and any(entity.is_rigid for entity in analysis["entities"]):
+                report += ("\nWARNING: open-scene semantic compiler outputs can still describe OBJECT subjects "
+                           "as people and refer to a floor; do not use those descriptions as authoritative.")
             performance.count('Total frames', analysis['frame_count'])
             with performance.measure('Geometry preparation'):
                 context = RenderContext(analysis)

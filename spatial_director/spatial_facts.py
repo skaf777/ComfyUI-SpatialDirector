@@ -104,7 +104,7 @@ def collect_frame_extras(frame, entities, physical, buffers, composition, shot_s
                 'frame_edges': frame_edges(bounds, scope, (entity.key,)),
             }
     for entity in physical:
-        if not entity.is_character:
+        if not entity.is_human:
             continue
         state = composition.get(entity.key, {})
         bounds = state.get('bounds')
@@ -451,7 +451,7 @@ def _registry(analysis, full, peripheral):
 
 
 def _size_text(entity):
-    if entity.is_character:
+    if entity.is_human:
         return (f'{_num(2 * entity.half[0])} m wide × {_num(2 * entity.half[2])} m deep, '
                 f'{_num(2 * entity.half[1])} m tall')
     long_axis = max(entity.half[0], entity.half[2])
@@ -494,7 +494,7 @@ def _relationships(analysis, ids, names, entities):
     walls = [entity for entity in items if entity.kind == 'wall']
     wall_of, wall_gap = {}, {}
     for entity in items:
-        if entity.kind not in ('object', 'opening') and not entity.is_character:
+        if entity.kind not in ('object', 'opening') and not entity.is_human:
             continue
         nearby = nearby_wall_candidates(entity, walls, 'start of take').value
         if len(nearby) == 1:
@@ -660,6 +660,11 @@ def _opening_architecture(entities, ids, walls, descriptors, names):
 def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion, relations=None):
     cardinal, axes = _world_axes(analysis)
     lines = ['[WORLD LAYOUT]', axes]
+    scene_type = (analysis.get('scene') or {}).get('scene_type', 'INTERIOR')
+    if scene_type == 'SPACE':
+        lines.append('SCENE TYPE: SPACE. Coordinates use the world origin.')
+    elif scene_type == 'SURFACE':
+        lines.append('SCENE TYPE: SURFACE. The surface plane is Y=0 m.')
     raw_by_id = {key: raw for _, raw, key in raws if key}
     relations = relations if relations is not None else _relationships(analysis, ids, names, entities)
     walls = sorted(relations['walls'], key=lambda item: (names.get(item.key, item.key)))
@@ -670,8 +675,11 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
         value = extent.value
         lines.append(f'Mapped wall extent: X {_num(value["x_min"])} to {_num(value["x_max"])} m; '
                      f'Z {_num(value["z_min"])} to {_num(value["z_max"])} m. The extent is not a room-area claim.')
-    lines.append('Placement notes: "above" and "inside" describe bounding volumes, not proven contact or containment; '
-                 'wall proximity is geometric, not an authored attachment.')
+    if scene_type == 'INTERIOR':
+        lines.append('Placement notes: "above" and "inside" describe bounding volumes, not proven contact or containment; '
+                     'wall proximity is geometric, not an authored attachment.')
+    else:
+        lines.append('Placement notes: "above" and "inside" describe bounding volumes, not proven contact or containment.')
     if _has_duplicate_ids(analysis):
         lines.append('WARNING: duplicate source IDs prevent unambiguous identity and visibility.')
     topology = _architecture_topology(walls, descriptors, names, cardinal)
@@ -704,10 +712,20 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
         if entity.kind == 'wall' or (long_half >= .5 and long_half > short_half * 1.15):
             positive, negative = _long_axis_text(entity, cardinal)
             parts.append(f'long axis along {positive}–{negative}')
-        if entity.kind == 'object':
-            top = entity.center[1] + entity.half[1]
-            parts.append(f'top at {_num(top)} m above the floor')
-        parts.append(_body_text(entity, cardinal) if entity.is_character else '')
+        if entity.kind == 'object' or entity.is_rigid:
+            top = entity.center[1] + (sum(abs(axis[1]) * half for axis, half in
+                                         zip((entity.right, entity.up, entity.forward), entity.half))
+                                      if entity.is_rigid else entity.half[1])
+            if scene_type == 'SPACE':
+                parts.append(f'top Y {_num(top)} m in world coordinates')
+            elif scene_type == 'SURFACE':
+                parts.append(f'top Y {_num(top)} m relative to surface Y=0')
+            else:
+                parts.append(f'top at {_num(top)} m above the floor')
+            if entity.is_rigid:
+                parts.append(f'centre Y {_num(entity.center[1])} m')
+                parts.append(f'orientation yaw {_num(entity.orientation_deg)}°, pitch {_num(entity.pitch_deg)}°, roll {_num(entity.roll_deg)}°')
+        parts.append(_body_text(entity, cardinal) if entity.is_human else '')
         text = '; '.join(part for part in parts if part)
         return text + ref
 
@@ -723,7 +741,7 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
                               and (relations['primary'].get(item.key, (None,))[0] not in ids
                                    or relations['primary'].get(item.key, (None,))[0] == wall.key)),
                              key=lambda item: names.get(item.key, item.key)):
-            if entity.key in covered or entity.is_character:
+            if entity.key in covered or entity.is_human:
                 continue
             lines.append('  ' + item_line(entity))
             lines.append('    Near the wall: ' + _wall_position(entity, wall, cardinal) + '.')
@@ -808,8 +826,8 @@ def _world_layout(analysis, ids, raws, entities, names, report_object_occlusion,
 
     # Remaining objects, including objects with no parent relation.
     for entity in sorted((item for item in entities.values()
-                          if item.key in ids and item.kind in ('object', 'opening', 'placeholder')
-                          and item.key not in covered and not item.is_character),
+                          if item.key in ids and (item.kind in ('object', 'opening', 'placeholder') or item.is_rigid)
+                          and item.key not in covered and not item.is_human),
                          key=lambda item: names.get(item.key, item.key)):
         lines.append(item_line(entity))
         covered.add(entity.key)
@@ -1045,7 +1063,7 @@ def _staging_facts(people, entities, cardinal):
 def _character_staging(analysis, ids, raws, entities, names, cardinal,
                        relations=None, staging=None):
     lines = ['[CHARACTER STAGING]']
-    people = [entity for entity in analysis['entities'] if entity.is_character and entity.key in ids]
+    people = [entity for entity in analysis['entities'] if entity.is_human and entity.key in ids]
     if not people:
         lines.append('No present character is registered in this scene.')
         lines.append('[/CHARACTER STAGING]')
@@ -1117,7 +1135,7 @@ def _character_staging(analysis, ids, raws, entities, names, cardinal,
 def _nearest_objects(person, entities, ids, names):
     result = []
     for entity in entities.values():
-        if entity.key not in ids or entity is person or entity.kind == 'wall' or entity.is_character:
+        if entity.key not in ids or entity is person or entity.kind == 'wall' or entity.is_human:
             continue
         distance = anatomical_offset(person, entity, 'start of take').value['distance_m']
         result.append((distance, entity))
@@ -1501,7 +1519,7 @@ def _camera_lines(analysis, view, edit, states, names, entities, cardinal):
     pose_last = pose_from_frame(last)
     placement = view.get('placement') or edit.get('camera_placement') or {}
     visible = [key for key, state in states.items() if state['category'] == 'V']
-    people = [entities[key] for key in visible if key in entities and entities[key].is_character]
+    people = [entities[key] for key in visible if key in entities and entities[key].is_human]
     composition = placement.get('actual_composition')
     if composition is None:
         if len(people) == 1:
@@ -1511,13 +1529,20 @@ def _camera_lines(analysis, view, edit, states, names, entities, cardinal):
         else:
             composition = 'no visible character'
     else:
-        composition = 'over-the-shoulder' if composition == 'ots' else str(composition).replace('_', ' ')
+        foreground = entities.get(placement.get('foreground_id'))
+        if composition == 'ots' and foreground is not None and foreground.is_rigid:
+            composition = 'object view'
+        else:
+            composition = 'over-the-shoulder' if composition == 'ots' else str(composition).replace('_', ' ')
     subject = (view.get('shot').subject or {}) if view.get('shot') else {}
     subject_entity = entities.get(subject.get('char_id')) if subject else None
+    scene_type = (analysis.get('scene') or {}).get('scene_type', 'INTERIOR')
+    height_reference = ('in world coordinates (Y)' if scene_type == 'SPACE' else
+                        'relative to surface Y=0' if scene_type == 'SURFACE' else 'above the floor')
     lines = ['CAMERA']
     lines.append(f'Composition: {composition}.')
     lines.append(_view_text(pose_first, cardinal) + '; ' + _camera_axis_phrase(pose_first, cardinal) + '.')
-    if subject_entity is not None:
+    if subject_entity is not None and subject_entity.is_human:
         shape = _orientation_shape(subject_entity, pose_first, cardinal)
         if shape['angle'] is None:
             lines.append(f'Camera side relative to {parent_name(subject_entity)} is unresolved: '
@@ -1527,7 +1552,7 @@ def _camera_lines(analysis, view, edit, states, names, entities, cardinal):
                      f'{shape["view"]} ({_angle(abs(shape["angle"]))} from their facing); '
                      f'camera {_metres(shape["distance"])} from their eye, '
                      f'{_metres(abs(shape["rise"]))} {"above" if shape["rise"] >= 0 else "below"} eye level; '
-                     f'camera height {_metres(pose_first.position[1])} above the floor.')
+                     f'camera height {_metres(pose_first.position[1])} {height_reference}.')
     elif len(people) == 1:
         person = people[0]
         shape = _orientation_shape(person, pose_first, cardinal)
@@ -1539,11 +1564,11 @@ def _camera_lines(analysis, view, edit, states, names, entities, cardinal):
                      f'{shape["view"]} ({_angle(abs(shape["angle"]))} from their facing); '
                      f'camera {_metres(shape["distance"])} from their eye, '
                      f'{_metres(abs(shape["rise"]))} {"above" if shape["rise"] >= 0 else "below"} eye level; '
-                     f'camera height {_metres(pose_first.position[1])} above the floor.')
+                     f'camera height {_metres(pose_first.position[1])} {height_reference}.')
     elif people:
-        lines.append(_group_camera_text(pose_first, people, entities.values(), cardinal))
+        lines.append(_group_camera_text(pose_first, people, entities.values(), cardinal, scene_type))
     else:
-        lines.append(f'Camera height {_metres(pose_first.position[1])} above the floor.')
+        lines.append(f'Camera height {_metres(pose_first.position[1])} {height_reference}.')
     footprint = _camera_footprint(pose_first, entities.values())
     if footprint:
         entity, rise = footprint
@@ -1570,7 +1595,10 @@ def _camera_footprint(pose, all_entities):
     return None
 
 
-def _group_camera_text(pose, people, all_entities, cardinal):
+def _group_camera_text(pose, people, all_entities, cardinal, scene_type='INTERIOR'):
+    height_reference = ('in world coordinates (Y)' if scene_type == 'SPACE' else
+                        'relative to surface Y=0' if scene_type == 'SURFACE' else 'above the floor')
+    projection = 'ground projection' if scene_type == 'INTERIOR' else 'horizontal projection'
     parent = _common_parent(people, all_entities)
     if parent:
         fact = footprint_position(pose.position, parent, 'camera', 'shot initial frame')
@@ -1580,13 +1608,13 @@ def _group_camera_text(pose, people, all_entities, cardinal):
         position = (f'inside the {parent_name(parent)} footprint' if fact.value['side'] == 'inside_footprint'
                     else f'at the {parent_name(parent)}\'s {side}, '
                          f'{_metres(fact.value["distance_m"])} from its footprint')
-        return (f'Camera ground projection is {position}, '
+        return (f'Camera {projection} is {position}, '
                 f'{_metres(fact.value["centre_distance_m"])} from its centre in plan; '
-                f'{_metres(pose.position[1])} above the floor. '
+                f'{_metres(pose.position[1])} {height_reference}. '
                 f'Horizontal camera-to-character centre distances: {_range_text(min(distances), max(distances))}.')
     distances = [horizontal_distance(pose.position, person.center, ('camera', person.key),
                                      ('camera', 'character centre'), 'shot initial frame').value for person in people]
-    return (f'Camera is {_metres(pose.position[1])} above the floor; character distances '
+    return (f'Camera is {_metres(pose.position[1])} {height_reference}; character distances '
             f'{_range_text(min(distances), max(distances))}.')
 
 
@@ -1684,6 +1712,8 @@ def _correction_text(placement, subject, people, cardinal, final_keyframes, name
         return f'The requested over-the-shoulder composition was unavailable; the rendered shot is a {actual} of {name}.'
     if actual == 'ots':
         foreground = placement.get('foreground_id')
+        if foreground in entities and entities[foreground].is_rigid:
+            return ''
         target = placement.get('target_id')
         side = placement.get('side')
         if foreground and target:
@@ -1711,7 +1741,7 @@ def _correction_text(placement, subject, people, cardinal, final_keyframes, name
 
 def _character_lines(states, names, entities, pose, cardinal):
     visible = [(key, state) for key, state in states.items()
-               if state['category'] == 'V' and key in entities and entities[key].is_character]
+               if state['category'] == 'V' and key in entities and entities[key].is_human]
     if not visible:
         return ['CHARACTERS', 'Visible characters: none.']
     visible.sort(key=lambda pair: _screen_centre_x(pair[1]['bounds']) or 0)
@@ -1867,7 +1897,7 @@ def _layer_lines(states, names, entities, report_object_occlusion):
             continue
         entity = entities[key]
         zones = depth_zones(state.get('depth_fact')) or ('unconfirmed',)
-        if entity.is_character:
+        if entity.is_human:
             if len(zones) > 1:
                 spanning_characters.append((key, zones))
             else:
@@ -1958,7 +1988,7 @@ def _offscreen_lines(states, names, entities, peripheral_enabled, report_object_
             continue
         entity = entities.get(key)
         category = state['category']
-        if category in ('B', 'O') and entity is not None and not entity.is_character:
+        if category in ('B', 'O') and entity is not None and not entity.is_human:
             distance = horizontal_distance(entity.center, pose.position, (entity.key, 'camera'),
                                            ('entity centre', 'camera'), 'shot initial frame').value
             if distance > 3.5 and entity.kind not in ('opening', 'placeholder') and key not in visible_keys:
@@ -2049,7 +2079,7 @@ def _event_lines(analysis, view, timeline, names, entities, cardinal, report_obj
         pose_now = pose_from_frame(frame)
         when = _time(frame['time_s']) + ' s'
         visible = sorted(key for key, state in states.items()
-                         if state['category'] == 'V' and key in entities and entities[key].is_character)
+                         if state['category'] == 'V' and key in entities and entities[key].is_human)
         if previous is not None:
             for key in sorted(states.keys() | previous.keys()):
                 before, after = previous.get(key), states.get(key)
@@ -2060,7 +2090,7 @@ def _event_lines(analysis, view, timeline, names, entities, cardinal, report_obj
                     if 'V' in (before['category'], after['category']) or 'H' in (before['category'], after['category']):
                         events.append(f'{when}: ' + _category_event(before, after, name) + '.')
                 elif after['category'] == 'V' and _hidden(before) != _hidden(after) and (
-                        report_object_occlusion or (key in entities and entities[key].is_character)):
+                        report_object_occlusion or (key in entities and entities[key].is_human)):
                     events.append(f'{when}: {name} '
                                   + ('begins to be partly hidden' if _hidden(after) else 'is no longer partly hidden')
                                   + '.')
@@ -2192,6 +2222,35 @@ def _movement_lines(analysis, view, edit, timeline, names, entities, cardinal, r
     lines = ['MOVEMENT AND CHANGES']
     lines.extend(_camera_movement_lines(analysis, edit.get('keyframes') or [], subject, cardinal, start, end, view))
     lines.extend(_motion_interval_lines(analysis, view, names, entities, cardinal))
+    if analysis.get('animated_object_ids') and view.get('frames'):
+        first_entities = {e.key: e for e in view['frames'][0].get('scene_entities', analysis['entities'])}
+        last_entities = {e.key: e for e in view['frames'][-1].get('scene_entities', analysis['entities'])}
+        for key in analysis['animated_object_ids']:
+            first, last = first_entities.get(key), last_entities.get(key)
+            if first is None or last is None:
+                continue
+            before = (*first.center, first.orientation_deg, first.pitch_deg, first.roll_deg)
+            after = (*last.center, last.orientation_deg, last.pitch_deg, last.roll_deg)
+            if any(abs(a - b) > 1e-4 for a, b in zip(before, after)):
+                lines.append(f'- {names.get(key, key)} rigid pose at {_time(start)} s: '
+                             f'centre X {_num(before[0])}, Y {_num(before[1])}, Z {_num(before[2])} m; '
+                             f'yaw {_num(before[3])}°, pitch {_num(before[4])}°, roll {_num(before[5])}°. '
+                             f'At {_time(end)} s: centre X {_num(after[0])}, Y {_num(after[1])}, '
+                             f'Z {_num(after[2])} m; yaw {_num(after[3])}°, '
+                             f'pitch {_num(after[4])}°, roll {_num(after[5])}°.')
+    for track in (analysis.get('camera_document') or {}).get('object_tracks', ()):
+        key = track.get('char_id')
+        if key not in analysis.get('animated_object_ids', ()):
+            continue
+        for pose in track.get('keyframes', ()):
+            when = pose.get('time_s')
+            centre = pose.get('center_m') or ()
+            if when is None or not start <= when <= end or len(centre) != 3:
+                continue
+            lines.append(f'- {names.get(key, key)} rigid pose at {_time(when)} s: '
+                         f'centre X {_num(centre[0])}, Y {_num(centre[1])}, Z {_num(centre[2])} m; '
+                         f'yaw {_num(pose["yaw_deg"])}°, pitch {_num(pose["pitch_deg"])}°, '
+                         f'roll {_num(pose["roll_deg"])}°.')
     events = _event_lines(analysis, view, timeline, names, entities, cardinal, report_object_occlusion)
     if events:
         lines.extend('- ' + event for event in events)
@@ -2199,7 +2258,7 @@ def _movement_lines(analysis, view, edit, timeline, names, entities, cardinal, r
         lines.append('- No resolved character entries, exits, occlusion changes or screen-order changes.')
     # Apparent size range for visible characters, aggregated rather than per frame.
     for key, state in initial.items():
-        if state['category'] != 'V' or key not in entities or not entities[key].is_character:
+        if state['category'] != 'V' or key not in entities or not entities[key].is_human:
             continue
         final_state = final.get(key)
         if not final_state or final_state['category'] != 'V':
@@ -2245,7 +2304,7 @@ def _shot_block(analysis, view, edit, storage, peripheral_shot, ids, names, enti
     pose = pose_from_frame(frames[0])
     cardinal = (analysis['scene'].get('coordinate_system') or {}).get('cardinal_directions') or {}
     visible_people = [initial_entities[key] for key, state in initial.items()
-                      if state['category'] == 'V' and key in initial_entities and initial_entities[key].is_character]
+                      if state['category'] == 'V' and key in initial_entities and initial_entities[key].is_human]
     visible_people.sort(key=lambda entity: _screen_centre_x(initial[entity.key]['bounds']) or 0)
     furniture = _shot_furniture(visible_people, initial_entities)
     walls = [entity for entity in initial_entities.values() if entity.kind == 'wall']
@@ -2366,6 +2425,19 @@ def _reference_bindings_lines(analysis, ids, raws, names):
                  'performance and dialogue only; it does not change the resolved geometry.')
     colors = {item['char_id']: item['color_name'] for item in rendered_edit(analysis)['proxy_map']}
     picture_rows = []
+    if (analysis.get('scene') or {}).get('scene_type', 'INTERIOR') != 'INTERIOR' or any(e.is_rigid for e in analysis['entities']):
+        import json
+        by_key = {entity.key: entity for entity in analysis['entities']}
+        for kind, raw, key in raws:
+            if key not in ids or key not in by_key:
+                continue
+            entity = by_key[key]
+            picture_text = _picture(raw) or ''
+            match = re.search(r'(\d+)', picture_text)
+            row = {'id': key, 'name': names.get(key, key),
+                   'kind': 'object' if entity.is_rigid else entity.kind,
+                   'picture': int(match.group(1)) if match else None}
+            lines.append('ENTITY JSON | ' + json.dumps(row, ensure_ascii=False))
     object_pictures = 0
     for kind, raw, key in raws:
         if not key or key not in ids:
@@ -2374,7 +2446,7 @@ def _reference_bindings_lines(analysis, ids, raws, names):
         if not picture:
             continue
         name = names.get(key, key)
-        if kind == 'character':
+        if kind == 'character' and raw.get('subject_type', 'HUMAN') == 'HUMAN':
             color = colors.get(key)
             suffix = f'; {color} mannequin' if color else ''
         else:
@@ -2387,7 +2459,7 @@ def _reference_bindings_lines(analysis, ids, raws, names):
         lines.append('No architecture or object picture binding is declared in SCENE_JSON; '
                      'only the character bindings above are assigned.')
     missing = [names.get(key, key) for kind, raw, key in raws
-               if key in ids and kind == 'character' and not _picture(raw)]
+               if key in ids and kind == 'character' and raw.get('subject_type', 'HUMAN') == 'HUMAN' and not _picture(raw)]
     if missing:
         lines.append('Characters without a declared picture binding: ' + ', '.join(missing) + '.')
     lines.append('Video 1: resolved camera, framing, blocking and shot continuity.')
@@ -2433,7 +2505,7 @@ def _context_blocks_named(analysis, storage, peripheral, report_object_occlusion
     cardinal, _axes = _world_axes(analysis)
     relations = _relationships(analysis, ids, names, entities)
     present_people = [entity for entity in analysis['entities']
-                      if entity.is_character and entity.present and entity.key in ids]
+                      if entity.is_human and entity.present and entity.key in ids]
     staging = _staging_facts(present_people, entities, cardinal)
     symbols = None
     if ascii_spatial_map:
@@ -2459,7 +2531,7 @@ def _context_blocks_named(analysis, storage, peripheral, report_object_occlusion
 def _prompt_lines(blocks, prompt, names, raws, ids, entities):
     """Join the shared sections with the speech and appearance material."""
     character_keys = {key for key, entity in entities.items()
-                      if key in ids and entity.is_character}
+                      if key in ids and entity.is_human}
     speech_pictures = {}
     for kind, raw, key in raws:
         if kind != 'character' or key not in character_keys:

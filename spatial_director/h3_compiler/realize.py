@@ -229,6 +229,12 @@ class Context:
     subjects: dict
     colors: dict
     pronouns: dict
+    scene_type: str = 'INTERIOR'
+
+
+def _height_reference(context):
+    return ('in world coordinates (Y)' if context.scene_type == 'SPACE' else
+            'relative to surface Y=0' if context.scene_type == 'SURFACE' else 'above the floor')
 
 
 @dataclass(frozen=True)
@@ -643,7 +649,7 @@ def _compose_world(composition, context):
             text = f'{_none(_the(anchor_label))} measures {item.width_m} m by {item.depth_m} m'
         top = item.top_m if item.top_m is not None else item.height_m
         if top is not None:
-            text += f', its top {top} m above the floor'
+            text += f', its top {top} m {_height_reference(context)}'
         if scene.axis in _AXIS_NAMES:
             text += f', its long axis running {_AXIS_NAMES[scene.axis]}'
         clauses.append(Clause(text + '.', scene.world_fact_ids, 'world'))
@@ -937,9 +943,9 @@ def _camera_clauses(shot, scene, context, index):
             if camera.eye_offset is not None:
                 detail += f' and {camera.eye_offset} m above eye level'
             if camera.height_m is not None:
-                detail += f' at {camera.height_m} m above the floor'
+                detail += f' at {camera.height_m} m {_height_reference(context)}'
         elif camera.height_m is not None:
-            detail += f' at {camera.height_m} m above the floor'
+            detail += f' at {camera.height_m} m {_height_reference(context)}'
         if camera.anchor_parent is not None:
             parent = _the(context.labels.get(camera.anchor_parent, 'worktop'))
             if camera.anchor_where == 'above' and camera.above_top_m is not None:
@@ -983,10 +989,10 @@ def _camera_clauses(shot, scene, context, index):
             parts.append(f'{camera.centre_m} m from its centre in plan')
         standing = ''
         if camera.height_m is not None:
-            standing = f'{camera.height_m} m above the floor'
+            standing = f'{camera.height_m} m {_height_reference(context)}'
         if camera.above_top_m is not None:
             standing = (f'{camera.above_top_m} m above its top surface' +
-                        (f' and {camera.height_m} m above the floor' if camera.height_m else ''))
+                        (f' and {camera.height_m} m {_height_reference(context)}' if camera.height_m else ''))
         sentence = 'The camera stands'
         if standing:
             sentence += f' {standing}'
@@ -1598,6 +1604,23 @@ def _fov_clause(camera):
 
 def _camera_v2(shot, context, index):
     camera = shot.camera
+    if context.scene_type != 'INTERIOR' and not shot.characters:
+        opening = Clause(f'[Shot {index + 1}] {_time_text(shot.start_s)}–{_time_text(shot.end_s)}.', (), 'camera')
+        details = []
+        if camera.height_m is not None:
+            details.append(f'Y {camera.height_m} m {_height_reference(context)}')
+        if camera.direction:
+            details.append(f'looking {camera.direction}')
+        clauses = [opening]
+        if details:
+            clauses.append(Clause('The camera is ' + ', '.join(details) + '.', (), 'camera'))
+        movement = _motion_clause(camera)
+        if movement:
+            clauses.append(Clause(movement, (), 'camera'))
+        fov = _fov_clause(camera)
+        if fov:
+            clauses.append(Clause(fov, (), 'camera'))
+        return tuple(clauses)
     kind = _shot_kind(shot)
     size = _size_word(shot)
     direction = camera.direction or ''
@@ -1648,7 +1671,7 @@ def _camera_v2(shot, context, index):
             anchor = f'close to the {camera.anchor_end} end of {parent}'
         elif camera.anchor_where == 'above':
             anchor = f'over {parent} footprint'
-    height = f'{camera.height_m} m above the floor' if camera.height_m is not None else ''
+    height = f'{camera.height_m} m {_height_reference(context)}' if camera.height_m is not None else ''
     if kind == 'single' and subject is not None:
         pronoun = context.pronouns.get(subject.entity_id, 'they')
         eye = (f', about {camera.eye_distance} m from {_poss(pronoun)} eye'
@@ -2414,6 +2437,10 @@ def _background_v2(shot, composition, context):
     clauses.extend(_opening_v2(shot, scene, context))
     clauses.extend(_backdrop_clauses(shot, scene, context, shot.opening))
     clauses.extend(_offscreen_v2(shot, scene, context))
+    if context.scene_type != 'INTERIOR':
+        clauses.extend(_free_object_clauses(shot, scene, context, set()))
+        clauses.extend(Clause(text[2:], (), 'motion') for _, text in shot.lines
+                       if text.startswith('- ') and ' rigid pose at ' in text)
     return tuple(clauses)
 
 
@@ -2445,6 +2472,24 @@ def _instrument_phrase(identity, lateral, context, scene):
 def _world_v2(composition, context):
     scene = composition.scene
     clauses = []
+    if context.scene_type != 'INTERIOR':
+        if context.scene_type == 'SURFACE':
+            clauses.append(Clause('The surface is the world plane Y=0 m.', (), 'world'))
+        else:
+            clauses.append(Clause('Positions use world coordinates.', (), 'world'))
+        for item in scene.geometry:
+            label = context.labels.get(item.entity_id)
+            if label is None:
+                continue
+            text = f'{_none(_the(label))} measures {item.width_m} m by {item.depth_m} m'
+            if item.height_m is not None:
+                text += f' by {item.height_m} m'
+            if item.centre is not None:
+                text += f', centred at X {item.centre[0]}, Z {item.centre[1]} m'
+            if item.top_m is not None:
+                text += f', top Y {item.top_m} m {_height_reference(context)}'
+            clauses.append(Clause(text + '.', scene.world_fact_ids, 'world'))
+        return tuple(clauses)
     geometry = {item.entity_id: item for item in scene.geometry}
     sides = _wall_sides(scene)
     anchor = scene.anchor_id
@@ -2461,7 +2506,7 @@ def _world_v2(composition, context):
             text = f'{_none(_the(label))} measures {item.width_m} m by {item.depth_m} m'
         top = item.top_m if item.top_m is not None else item.height_m
         if top is not None:
-            text += f', its top {top} m above the floor'
+            text += f', its top {top} m {_height_reference(context)}'
         if scene.axis in _AXIS_NAMES:
             text += f', its long axis running {_AXIS_NAMES[scene.axis]}'
         clauses.append(Clause(text + '.', scene.world_fact_ids, 'world'))

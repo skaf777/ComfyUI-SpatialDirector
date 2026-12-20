@@ -112,7 +112,10 @@ def _environment_line(facts, data, number, pictures):
     return f'<Subject {number}> Environment, {refs}: {description}'
 
 
-def _video_line():
+def _video_line(scene_type='INTERIOR'):
+    if scene_type != 'INTERIOR':
+        return ('<Video 1> is the reference for camera, edit, framing, projected subject positions, '
+                'orientations and relative scale. Use the assigned Pictures for appearance.')
     return ('<Video 1> is the reference for the camera, edit, framing, projected placement, '
             'represented body orientations and relative scale. Reproduce its successive '
             'compositions with the real character and room appearance from the corresponding '
@@ -127,8 +130,13 @@ def _summary(facts, composition, context, dialogue, composition_events):
     duration_text = (str(int(duration)) if duration == int(duration) else str(duration))
     names = ', '.join(context.labels.get(entity.source_id, entity.name)
                       for entity in _visible_entities(facts))
+    if not names and facts.scene_type != 'INTERIOR':
+        object_ids = {f.subjects[0] for f in facts.facts if f.relation == 'OBJECT_SCREEN_BOUNDS'}
+        names = ', '.join(context.labels.get(e.source_id, e.name) for e in facts.entities
+                          if e.source_id in object_ids and e.kind == 'object')
     shots = len(facts.shots)
-    text = f'[reference generation] A {duration_text}-second, {shots}-shot take with {names}.'
+    text = (f'[reference generation] A {duration_text}-second, {shots}-shot take with {names}.'
+            if names else f'[reference generation] A {duration_text}-second, {shots}-shot take.')
     cuts = ', '.join(_time(shot.start_s) for shot in facts.shots[1:])
     if cuts:
         text += f' Hard cuts fall at {cuts}.'
@@ -413,11 +421,11 @@ def candidate(semantic_text, performance_json):
                                   environment_head):
         environment_pictures.update(range(int(first), int(last) + 1))
     environment_pictures = sorted(environment_pictures)
-    if not environment_pictures:
+    if not environment_pictures and facts.scene_type == 'INTERIOR':
         raise CompileError('environment picture is not declared')
     pronouns = {item['entity_id']: item['pronoun'] for item in data.appearances}
     appearances = {item['entity_id']: item for item in data.appearances}
-    context = Context(labels, pictures, subjects, colors, pronouns)
+    context = Context(labels, pictures, subjects, colors, pronouns, facts.scene_type)
 
     for entity in visible:
         if entity.source_id not in appearances:
@@ -437,7 +445,7 @@ def candidate(semantic_text, performance_json):
     definitions += '\n\n' + _environment_line(facts, data, environment_subject, environment_pictures)
     definitions += '\n\n' + _paragraph(compose_world(composition, context))
     definitions += '\n\n' + _paragraph(compose_staging(composition, context))
-    definitions += '\n\n' + _video_line()
+    definitions += '\n\n' + _video_line(facts.scene_type)
 
     summary = _summary(facts, composition, context, data.dialogue, data.events)
     retention = _retention(facts, context, subjects, environment_subject, environment_pictures)

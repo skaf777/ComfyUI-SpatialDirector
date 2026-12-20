@@ -490,7 +490,7 @@ _VIEWS = re.compile(
     r'(?P<side>anatomical left|anatomical right|left|right|front|rear) side, '
     r'(?P<angle>[a-z -]+?)(?: \((?P<offset><\d+|\d+)° from their facing\))?; '
     r'camera (?P<eye>[\d.]+) m from their eye, (?P<delta>[\d.]+) m (?:above|below) eye level; '
-    r'camera height (?P<height>[\d.]+) m above the floor\.')
+    r'camera height (?P<height>-?[\d.]+) m (?:above the floor|in world coordinates \(Y\)|relative to surface Y=0)\.')
 _DIRECTION = re.compile(r'^Camera looks toward (?P<direction>[a-z-]+);')
 _BASIS = re.compile(
     r'world \+X \(east\) has a screen-(?:left|right) camera-basis component '
@@ -671,6 +671,9 @@ def _parse_camera(shot, entities):
             eye_offset = _decimal(match['delta'])
             height = _decimal(match['height'])
             continue
+        height_match = re.search(r'(?:Camera height |camera height |Camera is )(-?[\d.]+) m (?:in world coordinates \(Y\)|relative to surface Y=0|above the floor)', text)
+        if height_match:
+            height = _decimal(height_match.group(1))
         match = _FOV.match(text)
         if match:
             fov_from = _decimal(match['first'])
@@ -1005,11 +1008,11 @@ def _parse_scene(facts):
             continue
         rest = match['rest'] or ''
         axis = re.search(r'long axis along ([a-z–]+)', rest)
-        top = re.search(r'top at ([\d.]+) m above the floor', rest)
+        top = re.search(r'(?:top at ([\d.]+) m above the floor|top Y (-?[\d.]+) m (?:in world coordinates|relative to surface Y=0))', rest)
         geometry[entity.source_id] = ObjectGeometry(
             entity.source_id, _decimal(match['width']), _decimal(match['depth']),
             _decimal(match['height']), (_decimal(match['x']), _decimal(match['z'])),
-            _decimal(top[1]) if top else None, axis[1] if axis else None, None)
+            _decimal(top[1] or top[2]) if top else None, axis[1] if axis else None, None)
     for number, text in layout:
         if not text.startswith('  '):
             continue
@@ -1021,11 +1024,11 @@ def _parse_scene(facts):
             continue
         rest = match['rest'] or ''
         axis = re.search(r'long axis along ([a-z–]+)', rest)
-        top = re.search(r'top at ([\d.]+) m above the floor', rest)
+        top = re.search(r'(?:top at ([\d.]+) m above the floor|top Y (-?[\d.]+) m (?:in world coordinates|relative to surface Y=0))', rest)
         geometry[entity.source_id] = ObjectGeometry(
             entity.source_id, _decimal(match['width']), _decimal(match['depth']),
             _decimal(match['height']), (_decimal(match['x']), _decimal(match['z'])),
-            _decimal(top[1]) if top else None, axis[1] if axis else None, None)
+            _decimal(top[1] or top[2]) if top else None, axis[1] if axis else None, None)
         following = dict(layout).get(number + 1, '')
         found = _PLACEMENT.match(following.strip())
         if found:

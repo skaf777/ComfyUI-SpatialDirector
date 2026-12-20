@@ -80,3 +80,4 @@ class TakeFacts:
     speech_events: tuple[SpeechEvent, ...] | None = None
     speech_complete: bool = True
     speech_unresolved: tuple[str, ...] = ()
+    scene_type: str = 'INTERIOR'

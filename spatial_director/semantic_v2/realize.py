@@ -180,6 +180,9 @@ def _environment_definition(p):
 
 
 def _video_reference(_p):
+    if _p.get('scene_type', 'INTERIOR') != 'INTERIOR':
+        return ('<Video 1> is the reference for camera, edit, framing, projected subject positions, '
+                'orientations and relative scale. Use the assigned Pictures for appearance.')
     return ('<Video 1> is the reference for the camera, edit, framing, projected placement, '
             'represented body orientations and relative scale. Reproduce its successive '
             'compositions with the real character and room appearance from the corresponding '
@@ -258,8 +261,10 @@ def _support_group(p):
             children.append(text)
         if children:
             order.append(f"its {slot['name']} carries {_join(children)}")
+    height_ref = ('in world coordinates (Y)' if p.get('scene_type') == 'SPACE' else
+                  'relative to surface Y=0' if p.get('scene_type') == 'SURFACE' else 'above the floor')
     text = (f"{_the(p['label'])} measures {_m(p['width'])} east–west by "
-            f"{_m(p['depth'])} north–south, with its top {_m(p['height'])} above the floor")
+            f"{_m(p['depth'])} north–south, with its top {_m(p['height'])} {height_ref}")
     if p.get('long_axis'):
         text += f" and its long axis running {p['long_axis']}–{p['opposite']}"
     if order:
@@ -369,7 +374,9 @@ def _camera(p):
             pieces.append(f"near its {p['anchor_end']} end")
         if p.get('anchor_distance') is not None:
             pieces.append(f"{_m(p['anchor_distance'])} from it")
-        text = f"The camera stands {_m(p['height'])} above the floor " + ', '.join(pieces)
+        height_ref = ('in world coordinates (Y)' if p.get('scene_type') == 'SPACE' else
+                      'relative to surface Y=0' if p.get('scene_type') == 'SURFACE' else 'above the floor')
+        text = f"The camera stands {_m(p['height'])} {height_ref} " + ', '.join(pieces)
     else:
         text = (f"The camera stands at X {number(p['x'], 2)}, Y {number(p['height'], 2)}, "
                 f"Z {number(p['z'], 2)} m")
@@ -811,6 +818,8 @@ class Realizer:
 
     def emit(self, section, template_id, fact_ids, parameters, protected=True,
              direct_fact_ids=()):
+        if self.registry.scene_type != 'INTERIOR' and template_id in ('camera_v1', 'support_group_v1'):
+            parameters = dict(parameters, scene_type=self.registry.scene_type)
         text = render_template(template_id, parameters)
         number = len(self.fragments) + 1
         direct = tuple(dict.fromkeys(direct_fact_ids))

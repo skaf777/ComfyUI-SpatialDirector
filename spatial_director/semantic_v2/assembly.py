@@ -101,11 +101,12 @@ def subject_fragments(realization, performance, registry):
     return tuple(fragments)
 
 
-def video_fragment():
+def video_fragment(scene_type='INTERIOR'):
     from .manifest import Fragment
-    text = render_template('video_reference_v1', {})
+    parameters = {} if scene_type == 'INTERIOR' else {'scene_type': scene_type}
+    text = render_template('video_reference_v1', parameters)
     return Fragment('video_reference_00', SECTION_DEFINITIONS, text, (),
-                    'video_reference_v1', False, {})
+                    'video_reference_v1', False, parameters)
 
 
 def _summary(realization, performance, registry):
@@ -257,6 +258,15 @@ def assemble(realization: SpatialRealization, registry: FactRegistry, manifest: 
     shots = registry.shot_map()
 
     definitions_text = '\n'.join(part for part in realization.section(SECTION_DEFINITIONS) if part)
+    if registry.scene_type != 'INTERIOR':
+        scene_lines = (['The surface is the world plane Y=0 m.'] if registry.scene_type == 'SURFACE'
+                       else ['Positions use world coordinates.'])
+        for entity in registry.entities:
+            if entity.kind == 'object' and entity.pitch_deg is not None and entity.present:
+                scene_lines.append(f'{labels.get(entity.source_id, entity.label)}: centre '
+                                   f'X {entity.x_m}, Y {entity.y_m}, Z {entity.z_m} m; '
+                                   f'yaw {entity.yaw_deg}°, pitch {entity.pitch_deg}°, roll {entity.roll_deg}°.')
+        definitions_text += '\n' + '\n'.join(scene_lines)
 
     voices = {}
     for actor, _language, _text, _start, _end, _delivery, _quote in sorted(
@@ -301,6 +311,19 @@ def assemble(realization: SpatialRealization, registry: FactRegistry, manifest: 
         for key in ('camera', 'cast', 'composition', 'events'):
             if grouped[key]:
                 paragraphs.append(' '.join(grouped[key]))
+        for track in registry.object_tracks:
+            identity = str(track.get('char_id') or '')
+            entity = registry.entity_map().get(identity)
+            if entity is None or entity.kind != 'object':
+                continue
+            for key in track.get('keyframes', ()):
+                when = key.get('time_s')
+                centre = key.get('center_m') or ()
+                if when is None or not start <= Decimal(str(when)) <= end or len(centre) != 3:
+                    continue
+                paragraphs.append(f"At {_time(str(when))}, {labels.get(identity, entity.label)} has centre "
+                                  f"X {centre[0]}, Y {centre[1]}, Z {centre[2]} m; "
+                                  f"yaw {key['yaw_deg']}°, pitch {key['pitch_deg']}°, roll {key['roll_deg']}°.")
         authored = _authored_directions(shot_id, index, performance)
         if authored:
             paragraphs.append(authored)

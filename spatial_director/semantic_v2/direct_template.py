@@ -87,6 +87,10 @@ class DirectTemplate:
 
     def world(self):
         out = []
+        if self.r.get('scene_type') == 'SURFACE':
+            out.append('The surface is the world plane Y=0 m.')
+        elif self.r.get('scene_type') == 'SPACE':
+            out.append('Positions use world coordinates.')
         for i in self.characters:
             s = self.one(None, i, 'relative_position', relation='station')
             o = self.one(None, i, 'body_orientation')
@@ -166,7 +170,10 @@ class DirectTemplate:
         v = self.one(sid, 'camera', 'camera_relation', at=at)
         if not v:
             raise ValueError(f'Missing camera_relation {sid}')
-        p = f"The camera is {num(v['y_m'])} m above the floor"
+        scene_type = self.r.get('scene_type', 'INTERIOR')
+        reference = ('in world coordinates (Y)' if scene_type == 'SPACE' else
+                     'relative to surface Y=0' if scene_type == 'SURFACE' else 'above the floor')
+        p = f"The camera is {num(v['y_m'])} m {reference}"
         if v.get('anchor_id') in self.entities:
             p += f", beside {self.label(v['anchor_id'])}"
             if v.get('anchor_side'):
@@ -311,6 +318,19 @@ class DirectTemplate:
                     p += ', at approximately constant depth'
                 out.append(p + '.')
         out.extend(self.events(sid))
+        for track in self.r.get('object_tracks', ()):
+            identity = track.get('char_id')
+            if identity not in self.entities or self.entities[identity]['kind'] != 'object':
+                continue
+            for key in track.get('keyframes', ()):
+                time = key.get('time_s')
+                centre = key.get('center_m') or ()
+                if time is None or not s['start_s'] <= time <= s['end_s'] or len(centre) != 3:
+                    continue
+                out.append(f"At {tc(time)}, {self.label(identity)} has centre "
+                           f"X {num(centre[0])}, Y {num(centre[1])}, Z {num(centre[2])} m; "
+                           f"yaw {num(key['yaw_deg'])}°, pitch {num(key['pitch_deg'])}°, "
+                           f"roll {num(key['roll_deg'])}°.")
         return '\n'.join(out)
 
     def speech(self):

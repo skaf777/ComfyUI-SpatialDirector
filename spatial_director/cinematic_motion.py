@@ -451,7 +451,7 @@ def _motion_signature(motion):
     if motion is None:
         return None
     return [repr(motion.results),
-            [(str(key), len(track.segments))
+            [(str(key), len(track.segments), getattr(track, 'keys', None))
              for key, track in sorted(motion.timelines.items())]]
 
 

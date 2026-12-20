@@ -38,9 +38,13 @@ def scene_records(scene):
     if not isinstance(scene, dict):
         return
     geometry = scene.get('geometry') if isinstance(scene.get('geometry'), dict) else {}
+    subject_object_ids = {item.get('object_id') for item in _items(scene.get('characters'))
+                          if item.get('subject_type') == 'OBJECT' and item.get('object_id')}
     for kind, field in (('wall', 'walls'), ('opening', 'openings'),
                         ('placeholder', 'placeholders'), ('object', 'objects')):
         for item in _items(geometry.get(field)):
+            if kind == 'object' and scene.get('scene_type') in ('SPACE', 'SURFACE') and item.get('id') in subject_object_ids:
+                continue
             yield kind, item
     for item in _items(scene.get('characters')):
         yield 'character', item

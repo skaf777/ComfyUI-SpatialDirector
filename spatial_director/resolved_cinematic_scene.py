@@ -731,13 +731,16 @@ def _camera_inclination(camera_value):
 def _camera_text(camera_value, support_id, support_label, support_box, support_axis,
                  entities, realizer):
     parts = []
+    scene_type = realizer.registry.scene_type
+    height_reference = ('in world coordinates (Y)' if scene_type == 'SPACE' else
+                        'relative to surface Y=0' if scene_type == 'SURFACE' else 'above the floor')
     coordinates = (camera_value.x_m, camera_value.y_m, camera_value.z_m)
     point = (None if any(value is None for value in coordinates)
              else (float(coordinates[0]), float(coordinates[1]), float(coordinates[2])))
     used_fallback = None
     if support_box is not None and point is not None:
         placement = _camera_anchor_placement(point, support_box, support_label)
-        parts.append(f'The camera stands {_m(camera_value.y_m)} above the floor'
+        parts.append(f'The camera stands {_m(camera_value.y_m)} {height_reference}'
                      + (f', {placement}' if placement else '') + '.')
     elif point is not None and camera_value.anchor_id in entities:
         fallback_box = _box_record(entities[camera_value.anchor_id])
@@ -745,14 +748,14 @@ def _camera_text(camera_value, support_id, support_label, support_box, support_a
                                               realizer.name(camera_value.anchor_id))
                      if fallback_box is not None else '')
         used_fallback = camera_value.anchor_id if placement else None
-        parts.append(f'The camera stands {_m(camera_value.y_m)} above the floor'
+        parts.append(f'The camera stands {_m(camera_value.y_m)} {height_reference}'
                      + (f', {placement}' if placement else '') + '.')
     else:
-        parts.append(f'The camera stands {_m(camera_value.y_m)} above the floor.')
+        parts.append(f'The camera stands {_m(camera_value.y_m)} {height_reference}.')
     inclination = _camera_inclination(camera_value)
     parts.append(f"Its optical axis points {_direction_text(camera_value.direction_world)}"
                  + (f' and is inclined about {inclination}.' if inclination and inclination != 'level'
-                    else ', level with the floor.' if inclination == 'level' else '.'))
+                    else (', level with the floor.' if scene_type == 'INTERIOR' else ', level with the horizontal plane.') if inclination == 'level' else '.'))
     parts.append('Vertical field of view '
                  + (f'{float(camera_value.fov_y_deg):g}°'
                     if camera_value.fov_y_deg is not None else 'not recorded') + '.')
@@ -1284,6 +1287,10 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
             'appearance with the assigned Pictures. Mannequin colours and box shapes are not real '
             'materials, costumes or character features. The character identities remain distinct '
             'throughout.')
+        if registry.scene_type != 'INTERIOR' and not video.get('role'):
+            role = ('Structure reference only: retain the camera, cuts, subject positions, orientations, '
+                    'relative scale, framing and represented occlusions. Replace proxy appearance '
+                    'with the assigned reference appearance.')
         lines.append(f'<Video {video["number"]}> | {role.strip().rstrip(".")}.')
         appearing = {fact.subject_id for fact in registry.facts
                      if fact.predicate == Predicate.VISIBILITY
@@ -1311,6 +1318,15 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
         environment_line += (' The appearance references are not additional camera viewpoints to insert '
                              'into the edit.')
     lines.append('ENVIRONMENT: ' + environment_line)
+    if registry.scene_type == 'SURFACE':
+        lines.append('SURFACE: world Y=0 m.')
+    elif registry.scene_type == 'SPACE':
+        lines.append('SPACE: positions use world coordinates.')
+    for entity in registry.entities:
+        if entity.kind != 'object' or entity.pitch_deg is None or not entity.present:
+            continue
+        lines.append(f'OBJECT: {entity.label}; centre X {entity.x_m}, Y {entity.y_m}, Z {entity.z_m} m; '
+                     f'yaw {entity.yaw_deg}°, pitch {entity.pitch_deg}°, roll {entity.roll_deg}°.')
     trace.append(('ENVIRONMENT', ('original_take:SCENE LOCK',)))
     realizer._world()
     world_fragments = list(realizer.fragments)
@@ -1369,10 +1385,12 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
         staging_text.append(equipment)
     if not moving_ids and characters:
         staging_text.append('No character walks or changes station during the take.')
-    staging_text.append('Body directions are independent of head turns and gaze.')
+    if characters:
+        staging_text.append('Body directions are independent of head turns and gaze.')
     lines.append('ARCHITECTURE: ' + (' '.join(fragment.text for fragment in architecture)
                                      if architecture else 'Not established.'))
-    room_extent = _room_extent_text(registry, realizer, support_id, support_box, support_label)
+    room_extent = (_room_extent_text(registry, realizer, support_id, support_box, support_label)
+                   if registry.scene_type == 'INTERIOR' else '')
     if room_extent:
         lines[-1] += ' ' + room_extent
     lines.append(anchor_title + ': ' + (' '.join(fragment.text for fragment in anchors)
@@ -1414,6 +1432,20 @@ def _serialize_v20(prep, *, analysis=None, compact=None, spatial_context=None):
         if not camera_moves and camera_text:
             camera_text.insert(0, 'Static camera throughout this shot.')
         lines.append('CAMERA: ' + (' '.join(camera_text) if camera_text else 'Not established.'))
+        for track in registry.object_tracks:
+            entity = entities.get(str(track.get('char_id')))
+            if entity is None or entity.kind != 'object':
+                continue
+            keys = [key for key in track.get('keyframes', ())
+                    if isinstance(key, dict) and start <= float(key.get('time_s', -1)) <= end]
+            for key in keys:
+                centre = key.get('center_m') or ()
+                if len(centre) != 3:
+                    continue
+                lines.append(f"OBJECT POSE: {entity.label} at {_time(key['time_s'])} s: "
+                             f"centre X {centre[0]}, Y {centre[1]}, Z {centre[2]} m; "
+                             f"yaw {key.get('yaw_deg', 0)}°, pitch {key.get('pitch_deg', 0)}°, "
+                             f"roll {key.get('roll_deg', 0)}°.")
         trace.extend(('CAMERA:' + shot.shot_id, fragment.fact_ids) for fragment in camera_fragments)
         realizer.fragments = []
         realizer._cast(shot.shot_id)

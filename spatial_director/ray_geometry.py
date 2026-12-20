@@ -59,6 +59,7 @@ def geometry_state_key(entity):
         tuple(entity.half),
         tuple(entity.right),
         tuple(entity.forward),
+        tuple(entity.up),
         entity.eye_height,
         _stable(entity.occlusion_geometry),
     )
@@ -93,7 +94,7 @@ class GeometryCache:
 
     def state_key(self, entity):
         identity = id(entity)
-        fingerprint = (entity.center, entity.half, entity.right, entity.forward,
+        fingerprint = (entity.center, entity.half, entity.right, entity.up, entity.forward,
                        entity.eye_height, entity.primitive, entity.kind, entity.present,
                        id(entity.occlusion_geometry))
         record = self._identity.get(identity)

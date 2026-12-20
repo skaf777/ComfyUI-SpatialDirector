@@ -38,7 +38,7 @@ def _keyframes(keys):
              "fov_y_deg": round(key.fov_y_deg, 2)} for key in keys]
 
 
-def _entity_entry(entity, color):
+def _entity_entry(entity, color, open_scene=False):
     """One box of the staging exactly as the projection and the renderer read it."""
     entry = {
         "key": entity.key,
@@ -54,7 +54,12 @@ def _entity_entry(entity, color):
         "forward": _point(entity.forward),
         "eye_height": round(entity.eye_height, 4),
     }
-    if color is not None:
+    if entity.is_character and (open_scene or entity.is_rigid):
+        entry["subject_type"] = entity.subject_type
+    if entity.is_rigid:
+        entry.pop("eye_height", None)
+        entry.update(orientation_deg=entity.orientation_deg, pitch_deg=entity.pitch_deg, roll_deg=entity.roll_deg)
+    if color is not None and not entity.is_rigid:
         name, rgb = color
         base_y = entity.center[1] - entity.half[1]
         entry["color_name"] = name
@@ -115,7 +120,7 @@ def _character_states(analysis):
     for frame in analysis["frames"]:
         entries = {}
         for entity in frame.get("scene_entities", ()):
-            if not entity.is_character or not entity.present:
+            if not entity.is_human or not entity.present:
                 continue
             angle = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360.0
             entries[entity.key] = {"position_m": _point(entity.center),
@@ -133,7 +138,7 @@ def debug_payload(analysis, scene_json):
     shots = [_shot_entry(index, view, analysis["placement"])
              for index, view in enumerate(analysis["shots"], 1)]
     states, trajectories = _character_states(analysis)
-    return {
+    payload = {
         "schema": DEBUG_SCHEMA,
         "scene_schema": analysis["scene_schema"],
         "camera_schema": analysis["camera_schema"],
@@ -143,7 +148,7 @@ def debug_payload(analysis, scene_json):
         "aspect_ratio": analysis["aspect"],
         "aspect_text": analysis["aspect_text"],
         "scene_json": scene_json or "",
-        "entities": [_entity_entry(entity, colors.get(entity.key)) for entity in entities],
+        "entities": [_entity_entry(entity, colors.get(entity.key), analysis.get("scene", {}).get("scene_type") == "SPACE") for entity in entities],
         "shots": shots,
         "frames": _frame_slots(analysis, {entry["shot_id"]: entry["index"] for entry in shots}),
         "character_orientations": [{key: value["orientation_deg"] for key, value in frame.items()}
@@ -152,6 +157,16 @@ def debug_payload(analysis, scene_json):
         "character_trajectories": trajectories if analysis.get("character_motion") else {},
         "character_motion": analysis.get("character_motion", []),
     }
+    if analysis.get("scene", {}).get("scene_type") in ("SPACE", "SURFACE"):
+        payload["scene_type"] = analysis["scene"]["scene_type"]
+        payload["projection"] = analysis["projection"]
+        payload["animated_object_ids"] = analysis.get("animated_object_ids", [])
+        payload["object_states"] = [{entity.key: {"center_m": _point(entity.center),
+                                    "yaw_deg": entity.orientation_deg,
+                                    "pitch_deg": entity.pitch_deg, "roll_deg": entity.roll_deg}
+                                   for entity in frame.get("scene_entities", analysis["entities"]) if entity.is_rigid and entity.present}
+                                  for frame in analysis["frames"]]
+    return payload
 
 
 def debug_json(analysis, scene_json):

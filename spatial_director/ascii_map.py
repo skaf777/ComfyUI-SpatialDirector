@@ -85,7 +85,7 @@ def _category(kind, raw):
     if kind == 'placeholder':
         return 'L'
     if kind == 'character':
-        return 'P'
+        return 'O' if raw.get('subject_type', 'HUMAN') == 'OBJECT' else 'P'
     explicit = _source_type(raw)
     if explicit == 'door':
         return 'D'
@@ -226,7 +226,7 @@ def build_symbol_registry(analysis):
         counters[category] = counters.get(category, 0) + 1
         entries.append(SymbolEntry(
             category + base36(counters[category]),
-            entry.id, counters[category], category, entry.kind, entry.label,
+            entry.id, counters[category], category, ('object' if category == 'O' and entry.kind == 'character' else entry.kind), entry.label,
             source_type=_source_type(raw),
             entity=resolved.get((entry.id, occurrence)) or resolved.get((entry.id, 0)),
             picture=entry.picture))
@@ -240,7 +240,7 @@ def build_symbol_registry(analysis):
         counters[category] = counters.get(category, 0) + 1
         entries.append(SymbolEntry(
             category + base36(counters[category]),
-            key, counters[category], category, entity.kind, entity.label or entity.name or key,
+            key, counters[category], category, ('object' if entity.is_rigid else entity.kind), entity.label or entity.name or key,
             source_type=_source_type(raw), entity=entity,
             picture=entity.picture or None))
 
