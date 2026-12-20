@@ -43,7 +43,7 @@ app.registerExtension({
             const result = onDrawForeground?.apply(this, arguments);
             if (this.flags?.collapsed) return result;
             const widget = this.widgets?.find(entry => entry.name === WIDGET_NAME);
-            if (!widget || widget.last_y == null || !this.size) return result;
+            if (!widget || widget.hidden || widget.last_y == null || !this.size) return result;
             const width = this.size[0];
             const height = widget.height ?? 20;
             if (width < 140 || height < 10) return result;
