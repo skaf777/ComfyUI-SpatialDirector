@@ -107,8 +107,8 @@ class OffAndDeterminism(unittest.TestCase):
         parsed = parse(basic_camera(2.0))
         shot_obj = parsed.shots[0]
         position, target, fov = shot_obj.keyframes[0].position_m, shot_obj.keyframes[0].look_at_m, shot_obj.keyframes[0].fov_y_deg
-        for kind, direction, absolute_limit in (("orbit", 1, 10.0), ("push", 1, 0.12 * 3.0),
-                                                ("slide", -1, 0.25), ("crane", 1, 0.20)):
+        for kind, direction, absolute_limit in (("orbit", 1, 12.0), ("push", 1, 0.07 * 3.0),
+                                                ("slide", -1, 0.24), ("crane", 1, 0.12)):
             with self.subTest(kind=kind):
                 keys = build_motion_keys(shot_obj, 0.0, 2.0, kind, direction, 1.0)
                 self.assertEqual(len(keys), 17)
@@ -127,11 +127,82 @@ class OffAndDeterminism(unittest.TestCase):
                     dot = a[0] * b[0] + a[1] * b[1]
                     cross = a[0] * b[1] - a[1] * b[0]
                     angle = abs(math.degrees(math.atan2(cross, dot)))
-                    self.assertAlmostEqual(angle, 10.0, delta=0.1)
+                    self.assertAlmostEqual(angle, 12.0, delta=0.1)
                 else:
                     self.assertLessEqual(change, absolute_limit + 1e-6)
                     self.assertGreater(change, absolute_limit * 0.5)
 
+
+    def test_duration_and_strength_scale_orbit_and_slide(self):
+        shot_obj = parse(basic_camera(10.0)).shots[0]
+        for strength in (0, 0.25, 0.5, 0.75, 1.0):
+            orbit = build_motion_keys(shot_obj, 0, 10, 'orbit', 1, strength)
+            slide = build_motion_keys(shot_obj, 0, 10, 'slide', 1, strength)
+            position, target = orbit[0].position_m, orbit[0].look_at_m
+            a = (position[0] - target[0], position[2] - target[2])
+            b = (orbit[-1].position_m[0] - target[0], orbit[-1].position_m[2] - target[2])
+            angle = abs(math.degrees(math.atan2(a[0]*b[1]-a[1]*b[0], a[0]*b[0]+a[1]*b[1])))
+            self.assertAlmostEqual(angle, 60 * strength)
+            self.assertAlmostEqual(math.dist(slide[0].position_m, slide[-1].position_m), 1.2 * strength)
+        short = parse(basic_camera(1.0)).shots[0]
+        keys = build_motion_keys(short, 0, 1, 'slide', 1, 1)
+        self.assertAlmostEqual(math.dist(keys[0].position_m, keys[-1].position_m), 0.12)
+
+    def test_free_space_ten_second_orbit_and_one_percent(self):
+        from unittest.mock import patch
+        import spatial_director.cinematic_motion as cm
+        with patch.object(cm, '_shot_category', return_value='medium'):
+            for strength in (1, 25, 50, 75, 100):
+                analysis = run(scene(), basic_camera(10.0), 10.0,
+                               cinematic_motion=True, motion_strength=strength)
+                meta = analysis['placement']['s1']['cinematic_motion']
+                self.assertEqual(meta['kind'], 'orbit')
+                self.assertEqual(meta['reduction'], 1.0)
+                self.assertAlmostEqual(meta['actual_angle'], 60 * strength / 100)
+                self.assertAlmostEqual(meta['effective_strength'], strength / 100)
+
+    def test_rejected_trajectory_is_reported_without_moving_camera(self):
+        from unittest.mock import patch
+        import spatial_director.cinematic_motion as cm
+        from spatial_director.composition import diagnostics
+        baseline = run(basic_scene(), basic_camera(), 2.0)
+        with patch.object(cm, 'validate_candidate', return_value=False):
+            clear_motion_cache()
+            analysis = run(basic_scene(), basic_camera(), 2.0,
+                           cinematic_motion=True, motion_strength=100)
+        self.assertEqual(frame_poses(analysis), frame_poses(baseline))
+        self.assertIn('CINEMATIC MOTION: NOT APPLIED', diagnostics(analysis, 0, 0, 0))
+
+    def test_alternate_direction_precedes_reduction(self):
+        from unittest.mock import patch
+        import spatial_director.cinematic_motion as cm
+        attempts = []
+        def validate(keys, shot, entities, aspect, motion, projection, state, times, path_times=None, failure_reason=None):
+            displacement = math.dist(keys[0].position_m, keys[-1].position_m)
+            direction = keys[-1].position_m[0] > keys[0].position_m[0]
+            attempts.append((displacement, direction))
+            if len(attempts) == 1:
+                if failure_reason is not None:
+                    failure_reason.append('camera collision')
+                return False
+            return True
+        with patch.object(cm, 'validate_candidate', side_effect=validate):
+            clear_motion_cache()
+            analysis = run(basic_scene(), basic_camera(), 2.0, cinematic_motion=True, motion_strength=100)
+        self.assertGreaterEqual(len(attempts), 3)
+        self.assertAlmostEqual(attempts[0][0], attempts[1][0])
+        self.assertNotEqual(attempts[0][1], attempts[1][1])
+        self.assertEqual(analysis['placement']['s1']['cinematic_motion']['reduction'], 1.0)
+
+    def test_diagnostics_reports_actual_motion(self):
+        from spatial_director.composition import diagnostics
+        analysis = run(basic_scene(), basic_camera(), 2.0, cinematic_motion=True, motion_strength=100)
+        text = diagnostics(analysis, 0, 0, 0)
+        meta = analysis['placement']['s1']['cinematic_motion']
+        self.assertIn('CINEMATIC MOTION: ' + meta['label'], text)
+        self.assertIn('REQUESTED STRENGTH: 100%', text)
+        self.assertIn('ACTUAL STRENGTH:', text)
+        self.assertIn('REDUCTION REASON:', text)
 
 class ProtectionOfExistingDirection(unittest.TestCase):
     def test_existing_moving_metric_camera_is_unchanged(self):
@@ -221,7 +292,7 @@ class SafetyAndComposition(unittest.TestCase):
         self.assertEqual(on['frames'][0]['position'], off['frames'][0]['position'])
         # OTS amplitude is limited by the 0.3 coefficient of the normal movement.
         distance = math.dist(off['frames'][0]['position'], off['frames'][0]['target'])
-        normal_limit = max(0.12 * distance, 0.25)
+        normal_limit = max(0.07 * distance, 0.24)
         self.assertLessEqual(max_displacement(on), normal_limit * 0.3 + 1e-6)
         entities = {e.key: e for e in on['entities']}
         for frame in on['frames']:
@@ -351,7 +422,9 @@ class CacheKeys(unittest.TestCase):
             camera = basic_camera(1.0)
             story = storyboard(camera)
             scene_json = json.dumps(sc)
-            with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render, \
+            with patch.object(nodes.disk_cache, 'load', return_value=None), \
+                 patch.object(nodes.disk_cache, 'save'), \
+                 patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render, \
                  patch.object(nodes, 'prepare_compiler_input', wraps=nodes.prepare_compiler_input) as prepare:
                 off = nodes.SpatialDirectorRender.execute(story, scene_json, 1.0,
                                                            cinematic_motion=False, motion_strength=40)

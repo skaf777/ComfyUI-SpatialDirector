@@ -60,7 +60,7 @@ class ResultCache:
             digest.update(b"\0ascii_spatial_map=1")
         if cinematic_motion and motion_strength > 0:
             digest.update(
-                b"\0cinematic_motion_v1="
+                b"\0cinematic_motion_v2="
                 + str(int(motion_strength)).encode("ascii")
             )
         return digest.hexdigest()

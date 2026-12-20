@@ -286,6 +286,22 @@ def diagnostics(analysis, storyboard_chars, prompt_chars, camera_chars):
             if info.subject["side"]:
                 line += f" from the {info.subject['side']}"
         lines.append(line)
+        placement = analysis.get("placement", {}).get(info.shot_id) or {}
+        motion = placement.get("cinematic_motion")
+        if motion and motion.get("applied"):
+            lines.append(f"  CINEMATIC MOTION: {motion['label']}")
+            lines.append(f"  REQUESTED STRENGTH: {motion['strength']:g}%")
+            if motion.get("requested_angle") is not None:
+                lines.append(f"  REQUESTED ANGLE: {motion['requested_angle']:g}°")
+                lines.append(f"  ACTUAL ANGLE: {motion['actual_angle']:g}°")
+            lines.append(f"  ACTUAL STRENGTH: {motion['effective_strength'] * 100:g}%")
+            lines.append(f"  REDUCTION REASON: {motion['reduction_reason']}")
+        elif placement.get("cinematic_motion_diagnostics"):
+            detail = placement["cinematic_motion_diagnostics"]
+            lines.append("  CINEMATIC MOTION: NOT APPLIED")
+            lines.append(f"  REQUESTED STRENGTH: {detail['strength']:g}%")
+            lines.append("  ACTUAL STRENGTH: 0%")
+            lines.append(f"  REDUCTION REASON: {detail['reason']}")
     lines.append("")
     notes = analysis["notes"]
     lines.append(f"NOTES ({len(notes)})")

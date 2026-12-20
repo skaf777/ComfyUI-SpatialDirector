@@ -36,17 +36,17 @@ from .projection import (
 from .ots_camera import _OTSContext, _valid, foreground_visibility_samples
 
 MOTION_KEY_COUNT = 17
-MAX_CANDIDATES = 6
-REDUCTIONS = (1.0, 0.5, 0.25)
+MAX_CANDIDATES = 8
+REDUCTIONS = (1.0, 0.75, 0.5, 0.25)
 CONTROL_SAMPLES = 9
 OTS_AMPLITUDE_FACTOR = 0.3
 MIN_SHOT_DURATION_S = 1.0
 STATIC_EPSILON = 1e-6
 
-MAX_ORBIT_DEG = 10.0
-MAX_PUSH_FRACTION = 0.12
-MAX_SLIDE_M = 0.25
-MAX_CRANE_M = 0.20
+MAX_ORBIT_DEG = 60.0
+MAX_PUSH_FRACTION = 0.35
+MAX_SLIDE_M = 1.20
+MAX_CRANE_M = 0.60
 
 PREFERENCES = {
     "closeup": ("orbit", "push"),
@@ -114,7 +114,7 @@ def _control_times(first_time, last_time, count=CONTROL_SAMPLES):
             for index in range(count)]
 
 
-def build_motion_keys(shot, first_time, last_time, kind, direction, strength):
+def build_motion_keys(shot, first_time, last_time, kind, direction, strength, shot_duration=None):
     """Seventeen slowly eased world-space keyframes with the first frame unchanged."""
     if kind not in ALL_KINDS:
         raise ValueError(kind)
@@ -132,6 +132,7 @@ def build_motion_keys(shot, first_time, last_time, kind, direction, strength):
     right = pose.right
 
     duration = last_time - first_time
+    amplitude_duration = max(0.0, shot.end_s - shot.start_s if shot_duration is None else shot_duration)
     keys = []
     for index in range(MOTION_KEY_COUNT):
         u = index / (MOTION_KEY_COUNT - 1)
@@ -141,7 +142,7 @@ def build_motion_keys(shot, first_time, last_time, kind, direction, strength):
         elif kind == "orbit":
             # A positive rotation about world +Y moves the camera along its right
             # vector here, so ORBIT LEFT (direction +1) uses the negative angle.
-            angle = -math.radians(MAX_ORBIT_DEG) * strength * direction * progress
+            angle = -math.radians(min(MAX_ORBIT_DEG, amplitude_duration * 6.0)) * strength * direction * progress
             offset = _sub(position, target)
             cosine, sine = math.cos(angle), math.sin(angle)
             new_position = (
@@ -150,14 +151,14 @@ def build_motion_keys(shot, first_time, last_time, kind, direction, strength):
                 target[2] - offset[0] * sine + offset[2] * cosine,
             )
         elif kind == "push":
-            travel = distance * MAX_PUSH_FRACTION * strength * direction
+            travel = distance * min(MAX_PUSH_FRACTION, amplitude_duration * 0.035) * strength * direction
             new_position = _add(position, _scale(forward, travel * progress))
         elif kind == "slide":
             # direction +1 is SLIDE LEFT, i.e. opposite the camera's right vector.
-            amplitude = MAX_SLIDE_M * strength
+            amplitude = min(MAX_SLIDE_M, amplitude_duration * 0.12) * strength
             new_position = _add(position, _scale(right, -direction * amplitude * progress))
         elif kind == "crane":
-            amplitude = min(distance * 0.06, MAX_CRANE_M) * strength
+            amplitude = min(MAX_CRANE_M, amplitude_duration * 0.06) * strength
             new_position = _add(position, (0.0, direction * amplitude * progress, 0.0))
         else:
             raise ValueError(kind)
@@ -318,13 +319,14 @@ def _shot_category(shot, state):
 
 
 def _candidate_movements(category, rng):
-    preferred = PREFERENCES[category]
-    preferred_pairs = [(kind, direction) for kind in preferred for direction in (1, -1)]
-    rng.shuffle(preferred_pairs)
-    others = [kind for kind in ALL_KINDS if kind not in preferred]
-    other_pairs = [(kind, direction) for kind in others for direction in (1, -1)]
-    rng.shuffle(other_pairs)
-    return (preferred_pairs + other_pairs)[:MAX_CANDIDATES]
+    kinds = list(PREFERENCES[category]) + [kind for kind in ALL_KINDS
+                                           if kind not in PREFERENCES[category]]
+    pairs = []
+    for kind in kinds:
+        directions = [1, -1]
+        rng.shuffle(directions)
+        pairs.extend((kind, direction) for direction in directions)
+    return pairs[:MAX_CANDIDATES]
 
 
 def _shoulder_visible(position, target_point, pose, foreground, target, prepared, aspect, side):
@@ -353,21 +355,26 @@ def _shoulder_visible(position, target_point, pose, foreground, target, prepared
 
 
 def validate_candidate(keys, shot, entities, aspect, motion, projection, state, times,
-                       path_times=None):
+                       path_times=None, failure_reason=None):
     """Adapter over the existing collision, visibility, face and OTS checks."""
-    if not keys:
+    def reject(reason):
+        if failure_reason is not None:
+            failure_reason.append(reason)
         return False
+
+    if not keys:
+        return reject("composition or visibility")
     times = list(times)
     if not times:
-        return False
+        return reject("composition or visibility")
     path_times = list(path_times) if path_times is not None else times
     collision_entities = state["collision_entities"]
     if not _metric_positions_clear(keys, path_times, collision_entities, motion):
-        return False
+        return reject("camera collision")
     if state["visible_chars"]:
         targets = [state["visible_chars"]] * len(times)
         if not _metric_visibility_ok(keys, times, targets, entities, aspect, motion):
-            return False
+            return reject("composition or visibility")
     candidate = CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keys,
                            shot.subject, shot.document)
     tangent_scale, distortion = _profile_values(projection)
@@ -377,50 +384,50 @@ def validate_candidate(keys, shot, entities, aspect, motion, projection, state, 
             pose = CameraPose(position, target_point, fov,
                               tangent_scale=tangent_scale, distortion=distortion)
         except Exception:
-            return False
+            return reject("composition or visibility")
         actual_entities = list(motion.entities_at(time_s)) if motion else list(entities)
         actual_by_key = {entity.key: entity for entity in actual_entities}
         for key, names in state["faces"].items():
             entity = actual_by_key.get(key)
             if entity is None:
-                return False
+                return reject("composition or visibility")
             landmarks = face_landmarks(entity)
             tracked = {name: landmarks[name] for name in names}
             for point in tracked.values():
                 projected = project_point(pose, point, aspect)
                 if projected is None:
-                    return False
+                    return reject("composition or visibility")
                 if not (0.0 <= projected[0] <= 1.0 and 0.0 <= projected[1] <= 1.0):
-                    return False
+                    return reject("composition or visibility")
             if not _face_visible(position, tracked, actual_entities, key):
-                return False
+                return reject("composition or visibility")
         axis_pair = state.get("axis_pair")
         if axis_pair:
             first_key, second_key, initial_sign = axis_pair
             first, second = actual_by_key.get(first_key), actual_by_key.get(second_key)
             if first is None or second is None:
-                return False
+                return reject("composition or visibility")
             if initial_sign != 0 and _axis_side(first, second, position) * initial_sign <= 0:
-                return False
+                return reject("180-degree rule")
         ots = state.get("ots")
         if ots:
             foreground = actual_by_key.get(ots["foreground_id"])
             target_entity = actual_by_key.get(ots["target_id"])
             if foreground is None or target_entity is None:
-                return False
+                return reject("composition or visibility")
             if ots["axis_sign"] != 0:
                 if _axis_side(foreground, target_entity, position) * ots["axis_sign"] <= 0:
-                    return False
+                    return reject("180-degree rule")
             prepared = _OTSContext(foreground, target_entity, actual_entities, aspect)
             side = state.get("ots_side") or ots.get("side")
             if side not in ("left", "right"):
-                return False
+                return reject("composition or visibility")
             if _valid(position, target_point, fov, foreground, target_entity,
                       actual_entities, aspect, prepared=prepared) is None:
-                return False
+                return reject("composition or visibility")
             if not _shoulder_visible(position, target_point, pose, foreground, target_entity,
                                      prepared, aspect, side):
-                return False
+                return reject("composition or visibility")
     return True
 
 
@@ -452,7 +459,7 @@ def _trajectory_cache_key(shot, take_identity, entities, motion, projection, str
                           first_time, last_time):
     tangent_scale, distortion = _profile_values(projection)
     return json.dumps([
-        take_identity, shot.shot_id, shot.mode, repr(float(strength)),
+        "cinematic_motion_v2", take_identity, shot.shot_id, shot.mode, repr(float(strength)),
         repr(float(first_time)), repr(float(last_time)),
         [(key.time_s, key.position_m, key.look_at_m, key.fov_y_deg)
          for key in shot.keyframes],
@@ -489,7 +496,7 @@ def _keys_to_cache(keys):
 def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection=None,
                            strength=40):
     """Return a Camera with deterministic automatic motion on eligible static shots."""
-    strength_fraction = _normalize_strength(strength)
+    strength_fraction = _normalize_strength(float(strength or 0.0) / 100.0)
     if strength_fraction <= 0:
         return camera
     aspect = camera.aspect
@@ -500,6 +507,8 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
     for shot in camera.shots:
         record = dict(placements.get(shot.shot_id) or {})
         if not _eligible_shot(shot, record, duration_s):
+            record["cinematic_motion_diagnostics"] = {"reason": "shot is not eligible", "strength": strength_fraction * 100}
+            placements[shot.shot_id] = record
             shots.append(shot)
             continue
         times = _shot_times(shot, duration_s)
@@ -528,26 +537,33 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
                 "reduction": cached["reduction"],
                 "effective_strength": cached["effective_strength"],
                 "category": cached["category"],
+                "reduction_reason": cached["reduction_reason"],
             }
         else:
             control_times = _control_times(first_time, last_time)
             full_times = list(times)
-            for kind, direction in candidates:
-                for reduction in REDUCTIONS:
+            failures = set()
+            for reduction in REDUCTIONS:
+                higher_failures = set(failures)
+                for kind, direction in candidates:
                     ots_factor = OTS_AMPLITUDE_FACTOR if shot.mode == "ots" else 1.0
                     effective = strength_fraction * reduction * ots_factor
                     if effective <= 0:
                         continue
+                    shot_duration = max(0.0, min(shot.end_s, duration_s) - max(shot.start_s, 0.0))
                     keys = build_motion_keys(shot, first_time, last_time, kind,
-                                             direction, effective)
+                                             direction, effective, shot_duration)
+                    reason = []
                     if not validate_candidate(keys, shot, entities, aspect, motion,
                                               projection, state, control_times,
-                                              path_times=control_times):
+                                              path_times=control_times, failure_reason=reason):
+                        failures.update(reason)
                         continue
                     full_path = sorted(set(full_times + [key.time_s for key in keys]))
                     if not validate_candidate(keys, shot, entities, aspect, motion,
                                               projection, state, full_times,
-                                              path_times=full_path):
+                                              path_times=full_path, failure_reason=reason):
+                        failures.update(reason)
                         continue
                     selected = {
                         "keys": keys,
@@ -556,6 +572,7 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
                         "reduction": reduction,
                         "effective_strength": effective,
                         "category": category,
+                        "reduction_reason": ", ".join(sorted(higher_failures)) if reduction < 1.0 else "none",
                     }
                     break
                 if selected is not None:
@@ -568,8 +585,11 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
                     "reduction": selected["reduction"],
                     "effective_strength": selected["effective_strength"],
                     "category": selected["category"],
+                    "reduction_reason": selected["reduction_reason"],
                 })
         if selected is None:
+            record["cinematic_motion_diagnostics"] = {"reason": ", ".join(sorted(failures)) or "no valid trajectory", "strength": strength_fraction * 100}
+            placements[shot.shot_id] = record
             shots.append(shot)
             continue
         label = motion_label(selected["kind"], selected["direction"])
@@ -583,13 +603,16 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
             "reduction": selected["reduction"],
             "effective_strength": round(selected["effective_strength"], 6),
             "ots": shot.mode == "ots",
+            "reduction_reason": ("OTS safety limit" + (", " + selected["reduction_reason"] if selected["reduction_reason"] != "none" else "") if shot.mode == "ots" else selected["reduction_reason"]),
+            "requested_angle": (min(MAX_ORBIT_DEG, max(0.0, min(shot.end_s, duration_s) - max(shot.start_s, 0.0)) * 6.0) * strength_fraction if selected["kind"] == "orbit" else None),
+            "actual_angle": (min(MAX_ORBIT_DEG, max(0.0, min(shot.end_s, duration_s) - max(shot.start_s, 0.0)) * 6.0) * selected["effective_strength"] if selected["kind"] == "orbit" else None),
         }
         record["cinematic_motion"] = meta
         placements[shot.shot_id] = record
         shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode,
                                 selected["keys"], shot.subject, shot.document))
         notes.append(f"{shot.shot_id}: automatic cinematic camera motion {label}.")
-    if any(shot is not original for shot, original in zip(shots, camera.shots)):
+    if placements != camera.placement:
         return Camera(camera.document, camera.schema, camera.duration_s, camera.aspect,
                       camera.aspect_text, shots, notes, placements)
     return camera
