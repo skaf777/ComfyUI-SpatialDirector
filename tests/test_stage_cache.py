@@ -160,7 +160,7 @@ class StageCacheTests(unittest.TestCase):
             self.assertEqual(render.call_count, 1)
 
         for result in (first, replay, different_peripheral):
-            self.assertEqual(len(result.args), 10)
+            self.assertEqual(len(result.args), 11)
             frames = result.args[4]
             self.assertEqual(frames.shape[0], 22)
             self.assertTrue(torch.equal(
@@ -182,7 +182,7 @@ class StageCacheTests(unittest.TestCase):
         from spatial_director.spatial_masks import SpatialMaskPacket
 
         first = self.execute()
-        self.assertEqual(len(first.args), 10)
+        self.assertEqual(len(first.args), 11)
         self.assertIsInstance(first.args[9], SpatialMaskPacket)
         # A stale nine-output result stored under the same key must not be served.
         from types import SimpleNamespace
@@ -190,7 +190,7 @@ class StageCacheTests(unittest.TestCase):
         node_module.PREVIS_RESULT.put(node_module.PREVIS_RESULT._key, stale)
         recovered = self.execute()
         self.assertIsNot(recovered, stale)
-        self.assertEqual(len(recovered.args), 10)
+        self.assertEqual(len(recovered.args), 11)
         self.assertIsInstance(recovered.args[9], SpatialMaskPacket)
         # A ten-arg result without the mask packet is also rejected.
         missing = SimpleNamespace(args=tuple(first.args[:9]) + (None,))
@@ -244,6 +244,7 @@ class StageCacheTests(unittest.TestCase):
         self.assertTrue(torch.equal(first.args[4], restored.args[4]))
         self.assertEqual(first.args[4].numpy().tobytes(), restored.args[4].numpy().tobytes())
         self.assertEqual(first.args[9].digest, restored.args[9].digest)
+        self.assertEqual(first.args[10].digest, restored.args[10].digest)
         self.assertEqual(first.args[9].codes.tobytes(), restored.args[9].codes.tobytes())
 
     def test_new_python_process_restores_without_render(self):
@@ -261,6 +262,7 @@ story, scene = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
 with patch.object(nodes, 'render_frames', side_effect=AssertionError('rendered again')):
     out = nodes.SpatialDirectorRender.execute(story, scene, .25)
 print('MASK_DIGEST=' + out.args[9].digest)
+print('JIT_DIGEST=' + out.args[10].digest)
 """
         result = subprocess.run([sys.executable, '-c', script, self.temp_cache.name, str(inputs), str(Path(__file__).resolve().parents[1]),
                                  str(Path(__file__).resolve().parents[3])],
@@ -268,6 +270,7 @@ print('MASK_DIGEST=' + out.args[9].digest)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('DISK CACHE HIT: complete result', result.stdout)
         self.assertIn('MASK_DIGEST=' + first.args[9].digest, result.stdout)
+        self.assertIn('JIT_DIGEST=' + first.args[10].digest, result.stdout)
 
     def test_incomplete_rcs_retries_without_render_after_restart(self):
         import spatial_director.resolved_cinematic_scene as rcs

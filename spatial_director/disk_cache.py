@@ -11,6 +11,7 @@ import numpy as np
 import torch
 
 from .spatial_masks import SpatialMaskPacket, WallBinding
+from .jit_world_data import JitWorldPacket
 
 # Cache belongs to this installation, not to ComfyUI's execution cache.
 CACHE_DIR = Path(__file__).resolve().parent.parent / '.render_cache'
@@ -45,9 +46,13 @@ def _pack(frames, masks, strings=None):
             'masks.npy': _npy(masks.codes)}
 
 
-def save(kind, key, frames, masks, strings=None):
+def save(kind, key, frames, masks, strings=None, *, jit=None):
     try:
         files = _pack(frames, masks, strings)
+        if jit is not None:
+            if not isinstance(jit, JitWorldPacket) or jit.unpack()["status"] != "ready":
+                raise ValueError("invalid JiT packet")
+            files["jit.json"] = jit.payload
         manifest = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         with _LOCK:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -73,13 +78,16 @@ def save(kind, key, frames, masks, strings=None):
         print(f'[SpatialDirector] Cache write failed: {exc}')
 
 
-def load(kind, key):
+def load(kind, key, *, with_jit=False):
     path = CACHE_DIR / f'{kind}-{key}.zip'
     try:
         with _LOCK, zipfile.ZipFile(path, 'r') as archive:
             manifest = json.loads(archive.read('manifest.json'))
-            if set(manifest) != {'meta.json', 'frames.npy', 'masks.npy'}:
+            required = {'meta.json', 'frames.npy', 'masks.npy'}
+            if set(manifest) not in (required, required | {'jit.json'}):
                 raise ValueError('invalid manifest')
+            if with_jit and 'jit.json' not in manifest:
+                return None
             files = {name: archive.read(name) for name in manifest}
             if any(hashlib.sha256(data).hexdigest() != manifest[name] for name, data in files.items()):
                 raise ValueError('checksum mismatch')
@@ -94,8 +102,15 @@ def load(kind, key):
             masks = SpatialMaskPacket(codes=codes, **metadata)
             if masks.digest != expected:
                 raise ValueError('mask checksum mismatch')
+            jit = JitWorldPacket(files['jit.json']) if 'jit.json' in files else None
+            if jit is not None:
+                doc = jit.unpack()
+                if (doc['status'] != 'ready' or doc['source_key'] != masks.source_key
+                        or doc['authored_count'] != masks.authored_count or doc['h3_aligned_count'] != masks.aligned_count
+                        or doc['width'] != masks.width or doc['height'] != masks.height or doc['fps'] != masks.fps):
+                    raise ValueError('JiT packet does not match masks')
             os.utime(path, None)
-            return frames, masks, strings
+            return (frames, masks, strings, jit) if with_jit else (frames, masks, strings)
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError, EOFError, zipfile.BadZipFile) as exc:

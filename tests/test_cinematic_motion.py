@@ -204,6 +204,35 @@ class OffAndDeterminism(unittest.TestCase):
         self.assertIn('ACTUAL STRENGTH:', text)
         self.assertIn('REDUCTION REASON:', text)
 
+    def test_reduced_orbit_reports_collision_and_actual_angle(self):
+        from unittest.mock import patch
+        import spatial_director.cinematic_motion as cm
+        from spatial_director.composition import diagnostics
+
+        def validate(keys, shot, entities, aspect, motion, projection, state, times,
+                     path_times=None, failure_reason=None):
+            start, end = keys[0].position_m, keys[-1].position_m
+            target = keys[0].look_at_m
+            a = (start[0] - target[0], start[2] - target[2])
+            b = (end[0] - target[0], end[2] - target[2])
+            angle = abs(math.degrees(math.atan2(a[0] * b[1] - a[1] * b[0],
+                                                a[0] * b[0] + a[1] * b[1])))
+            if angle > 45.01:
+                failure_reason.append('camera collision')
+                return False
+            return True
+
+        with patch.object(cm, '_shot_category', return_value='medium'), \
+             patch.object(cm, '_candidate_movements', return_value=[('orbit', 1), ('orbit', -1)]), \
+             patch.object(cm, 'validate_candidate', side_effect=validate):
+            clear_motion_cache()
+            analysis = run(scene(), basic_camera(10), 10, cinematic_motion=True, motion_strength=100)
+        text = diagnostics(analysis, 0, 0, 0)
+        self.assertIn('REQUESTED ANGLE: 60°', text)
+        self.assertIn('ACTUAL ANGLE: 45°', text)
+        self.assertIn('ACTUAL STRENGTH: 75%', text)
+        self.assertIn('REDUCTION REASON: camera collision', text)
+
 class ProtectionOfExistingDirection(unittest.TestCase):
     def test_existing_moving_metric_camera_is_unchanged(self):
         sc = basic_scene()
@@ -252,6 +281,25 @@ class ProtectionOfExistingDirection(unittest.TestCase):
 
 
 class SafetyAndComposition(unittest.TestCase):
+    def test_crossing_dialogue_axis_is_rejected(self):
+        sc = scene(characters=[character('a', 'A', (0, 0, 0)),
+                               character('b', 'B', (0, 0, 2.5), orientation_deg=180)])
+        camera = parse(camera_doc([shot('s1', 0, 2,
+                                       [keyframe(0, (-2, 1.4, -2), (0, 1.4, 1), 40)])], 2))
+        from spatial_director.projection import scene_entities
+        entities = scene_entities(sc, [])
+        shot_obj = camera.shots[0]
+        state = _build_state(shot_obj, entities, camera.aspect, None, None, 0)
+        state['visible_chars'] = []
+        state['faces'] = {}
+        state['axis_pair'] = ('a', 'b', 1)
+        keys = [Keyframe(0, (-2, 1.4, -2), (0, 1.4, 1), 40),
+                Keyframe(2, (2, 1.4, -2), (0, 1.4, 1), 40)]
+        reason = []
+        self.assertFalse(validate_candidate(keys, shot_obj, entities, camera.aspect, None,
+                                            None, state, [0, 2], failure_reason=reason))
+        self.assertEqual(reason, ['180-degree rule'])
+
     def test_collision_is_prevented_on_all_frames(self):
         # A solid slab sits on the left/orbit side of the camera path.
         sc = scene(characters=[character('niza', 'Niza', (0, 0, 3), orientation_deg=180)],

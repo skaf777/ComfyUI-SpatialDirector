@@ -16,6 +16,7 @@ import torch
 
 from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts, _to_camera)
 from .parallel import ordered_map
+from .jit_world_data import collect_areas, invalid_packet, make_packet, surface_lookup
 from .spatial_masks import build_wall_lut, finalize_packet
 
 WIDTH = 640
@@ -653,7 +654,7 @@ def _fog(image, depth):
 
 
 def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=(),
-                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None):
+                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None, jit_collector=None):
     if frame["position"] is None:
         rgb = background.copy()
         if wall_lut is not None:
@@ -665,6 +666,7 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
                       distortion=projection.get("barrel_distortion"))
     image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, contrast_previs=contrast_previs)
     picture_codes = wall_lut[surface] if wall_lut is not None else None
+    jit_proxies = [] if jit_collector is not None else None
     _fog(image, depth)
     _outline(image, depth, surface, normals)
     # Composite decorative proxies back-to-front, without changing physical depth or IDs.
@@ -676,6 +678,8 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
             pose, entity, width, height, background, depth, surface, owner)
         if character_mask is not None:
             visible &= ~character_mask
+        if jit_proxies is not None:
+            jit_proxies.append((str(entity.key), visible.copy()))
         if not visible.any():
             continue
         edges = _proxy_edges(isolated, proxy_normals, proxy_edge_width) & visible
@@ -688,6 +692,8 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
             # actually painted black edge pixels are excluded.
             affected = visible if opacity > 0 else edges
             picture_codes[affected] = 0
+    if jit_collector is not None:
+        jit_collector(surface, jit_proxies)
     rgb = np.clip(image, 0.0, 1.0)
     if picture_codes is not None:
         return rgb, picture_codes
@@ -706,12 +712,15 @@ def h3_aligned_previs_count(frame_count: int) -> int:
 
 def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False,
                   proxy_opacity=75, proxy_edge_width=4, *, align_h3_grid=False,
-                  return_spatial_masks=False, source_key=""):
+                  return_spatial_masks=False, source_key="", return_jit_data=False):
     """The previs as a ComfyUI IMAGE batch: [frames, height, width, 3] float32 in 0-1.
 
     With ``return_spatial_masks=True`` also returns the immutable ``SpatialMaskPacket``
-    filled from the same raster pass (no second 3D render).
+    filled from the same raster pass (no second 3D render). With ``return_jit_data``
+    a third immutable packet is returned; that option requires spatial masks.
     """
+    if return_jit_data and not return_spatial_masks:
+        raise ValueError("return_jit_data requires return_spatial_masks")
     frames = analysis["frames"]
     authored_count = len(frames)
     output_count = h3_aligned_previs_count(authored_count) if align_h3_grid else authored_count
@@ -735,11 +744,21 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         wall_lut = bindings = min_picture_count = wall_notes = None
     batch = np.empty((output_count, height, width, 3), dtype=np.float32)
     codes = np.empty((output_count, height, width), dtype=np.uint8) if return_spatial_masks else None
+    jit_lut = jit_ids = None
+    jit_error = None
+    areas = [None] * authored_count if return_jit_data else None
+    if return_jit_data:
+        try:
+            jit_lut, jit_ids = surface_lookup(mesh, ranges)
+        except ValueError as error:
+            jit_error = str(error)
     previous = OrderedDict()
     unique = []
     copies = []
     for index, frame in enumerate(frames):
         key = (frame["position"], frame["target"], frame["fov_y_deg"], frame.get("character_signature"))
+        if return_jit_data:
+            key += (tuple(sorted((frame.get("projection") or {}).items())),)
         if key in previous:
             copies.append((index, previous[key]))
             previous.move_to_end(key)
@@ -765,19 +784,31 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
             kwargs = {"contrast_previs": True}
         else:
             kwargs = {}
+        local = []
+        if return_jit_data and jit_lut is not None:
+            def collect(surface, proxies):
+                try:
+                    local.append(collect_areas(surface, jit_lut, jit_ids, proxies))
+                except ValueError as error:
+                    local.append(str(error))
+            kwargs['jit_collector'] = collect
         if return_spatial_masks:
             kwargs["wall_lut"] = wall_lut
             rgb, labels = render_frame(frame, frame_mesh, width, height, background, **kwargs)
-            return index, rgb, labels
-        return index, render_frame(frame, frame_mesh, width, height, background, **kwargs), None
+            return index, rgb, labels, local[0] if local else None
+        return index, render_frame(frame, frame_mesh, width, height, background, **kwargs), None, None
 
     workers = context.workers if context is not None else 2
-    for index, image, labels in ordered_map(draw, unique, min(workers, len(unique))):
+    for index, image, labels, geometry in ordered_map(draw, unique, min(workers, len(unique))):
+        if areas is not None:
+            areas[index] = geometry
         batch[index] = image
         if codes is not None:
             codes[index] = labels
     for index, source in copies:
         batch[index] = batch[source]
+        if areas is not None:
+            areas[index] = areas[source]
         if codes is not None:
             codes[index] = codes[source]
     if output_count > authored_count:
@@ -794,4 +825,13 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         width=width, height=height, min_picture_count=min_picture_count,
         source_key=source_key, diagnostics=wall_notes,
     )
+    if return_jit_data:
+        if jit_error:
+            jit = invalid_packet(source_key, jit_error)
+        else:
+            failure = next(((i, value) for i, value in enumerate(areas)
+                            if not isinstance(value, list)), None)
+            jit = invalid_packet(source_key, str(failure[1] or 'camera_unavailable'), failure[0]) if failure else make_packet(
+                analysis, areas, width, height, output_count, source_key)
+        return result, packet, jit
     return result, packet

@@ -461,7 +461,7 @@ class RenderNodeMaskTests(unittest.TestCase):
     def test_render_has_ten_outputs_and_stores_immutable_packet(self):
         result = self.nodes.SpatialDirectorRender.execute(
             self.story(.125), self.scene_json, .125)
-        self.assertEqual(len(result.args), 10)
+        self.assertEqual(len(result.args), 11)
         packet = result.args[9]
         self.assertIsInstance(packet, SpatialMaskPacket)
         self.assertEqual(packet.authored_count, 3)
@@ -481,10 +481,12 @@ class RenderNodeMaskTests(unittest.TestCase):
 
     def test_schema_and_debug_output_name(self):
         schema = self.nodes.SpatialDirectorRender.define_schema()
-        self.assertEqual(len(schema.outputs), 10)
+        self.assertEqual(len(schema.outputs), 11)
         self.assertEqual(schema.outputs[9].display_name, 'SPATIAL_MASKS')
         self.assertEqual(schema.outputs[9].get_io_type(), 'SPATIALDIRECTOR_SPATIAL_MASKS')
         self.assertEqual(OUTPUT_NAMES[9], 'SPATIAL_MASKS')
+        self.assertEqual(schema.outputs[10].display_name, 'JIT_WORLD_DATA')
+        self.assertEqual(schema.outputs[10].get_io_type(), 'SPATIALDIRECTOR_JIT_WORLD_DATA')
 
     def test_debug_log_summary_never_contains_array_repr(self):
         result = self.nodes.SpatialDirectorRender.execute(

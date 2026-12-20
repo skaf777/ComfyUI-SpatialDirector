@@ -30,9 +30,11 @@ from .render import h3_aligned_previs_count, render_frames
 from .render_context import RenderContext
 from .spatial_binding import apply_wall_bindings, validate_native_inputs
 from .spatial_masks import SpatialMaskPacket
+from .jit_world_data import JitWorldPacket
 
 CATEGORY = "SpatialDirector"
 SPATIAL_MASKS_TYPE = io.Custom("SPATIALDIRECTOR_SPATIAL_MASKS")
+JIT_WORLD_TYPE = io.Custom("SPATIALDIRECTOR_JIT_WORLD_DATA")
 PREVIS_RESULT = ResultCache()
 PREVIS_BASE = ResultCache()
 PREVIS_DESCRIPTION = ResultCache()
@@ -80,6 +82,20 @@ class SpatialDirectorPacket(io.ComfyNode):
             storyboard_input(prompt, brief, sections['take']),
             ui=ui.PreviewText(report),
         )
+
+
+def _jit_matches(packet, masks, frames, source_key=None):
+    if not isinstance(packet, JitWorldPacket) or not isinstance(masks, SpatialMaskPacket) or frames is None:
+        return False
+    try:
+        doc = packet.unpack()
+        return (doc['status'] == 'ready' and doc['source_key'] == masks.source_key
+                and (source_key is None or doc['source_key'] == source_key)
+                and doc['authored_count'] == masks.authored_count and doc['h3_aligned_count'] == masks.aligned_count
+                and doc['width'] == masks.width == frames.shape[2] and doc['height'] == masks.height == frames.shape[1]
+                and doc['h3_aligned_count'] == frames.shape[0] and doc['fps'] == masks.fps == 24)
+    except (ValueError, KeyError, TypeError, IndexError):
+        return False
 
 
 class SpatialDirectorRender(io.ComfyNode):
@@ -201,6 +217,8 @@ class SpatialDirectorRender(io.ComfyNode):
                     tooltip="Immutable uint8 per-frame native Picture code map of explicitly bound "
                             "wall surfaces, read from the same previs raster pass. 0 = no wall "
                             "control, 1..9 = native MiniMax H3 Picture ordinal."),
+                JIT_WORLD_TYPE.Output("jit_world_data", display_name="JIT_WORLD_DATA",
+                    tooltip="Authored camera poses and visible object bounds for JiT-World."),
             ],
         )
 
@@ -245,6 +263,9 @@ class SpatialDirectorRender(io.ComfyNode):
         cache_key = hashlib.sha256(json.dumps(
             [cache_key, original_take, reference_metadata, RCS_VERSION, disk_cache.code_fingerprint()],
             ensure_ascii=False).encode('utf-8')).hexdigest()
+        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
+                                   perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
+                                   cinematic_motion=cinematic_motion, motion_strength=motion_strength)
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
@@ -252,15 +273,15 @@ class SpatialDirectorRender(io.ComfyNode):
             # one whose RCS export failed: those would keep the scene text empty
             # until the process restarts.
             args = getattr(cached, 'args', ())
-            if len(args) >= 10 and args[8] and isinstance(args[9], SpatialMaskPacket):
+            if len(args) >= 11 and args[8] and _jit_matches(args[10], args[9], args[4], base_key):
                 print('[SpatialDirector] RAM CACHE HIT: complete result')
                 trace.cache_hit(cache_key, cached)
                 return cached
-        saved = disk_cache.load('result', cache_key)
+        saved = disk_cache.load('result', cache_key, with_jit=True)
         if saved is not None:
-            frames, masks, strings = saved
-            if isinstance(strings, list) and len(strings) == 8 and all(isinstance(item, str) for item in strings):
-                output = io.NodeOutput(*strings[:4], frames, *strings[4:], masks,
+            frames, masks, strings, jit = saved
+            if isinstance(strings, list) and len(strings) == 8 and all(isinstance(item, str) for item in strings) and _jit_matches(jit, masks, frames, base_key):
+                output = io.NodeOutput(*strings[:4], frames, *strings[4:], masks, jit,
                                        ui=ui.PreviewText(strings[3]))
                 PREVIS_RESULT.put(cache_key, output)
                 print('[SpatialDirector] DISK CACHE HIT: complete result')
@@ -268,13 +289,12 @@ class SpatialDirectorRender(io.ComfyNode):
                 return output
         print('[SpatialDirector] CACHE MISS: no valid complete result for these inputs')
         trace.cache_miss(cache_key)
-        base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
-                                   perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
-                                   cinematic_motion=cinematic_motion, motion_strength=motion_strength)
         disk_base_key = hashlib.sha256((base_key + disk_cache.code_fingerprint()).encode('ascii')).hexdigest()
         track_cache(PREVIS_BASE, base_key)
         base = PREVIS_BASE.get(base_key)
         context = None
+        if base is not None and not _jit_matches(base.get('jit'), base.get('masks'), base.get('frames'), base_key):
+            base = None
         if base is None:
             camera, prompt = read_camera(storyboard_result)
             with performance.measure('Scene analysis and smart camera'):
@@ -289,17 +309,19 @@ class SpatialDirectorRender(io.ComfyNode):
             performance.count('Total frames', analysis['frame_count'])
             with performance.measure('Geometry preparation'):
                 context = RenderContext(analysis)
-            saved_base = disk_cache.load('frames', disk_base_key)
+            saved_base = disk_cache.load('frames', disk_base_key, with_jit=True)
+            if saved_base is not None and not _jit_matches(saved_base[3], saved_base[1], saved_base[0], base_key):
+                saved_base = None
             if saved_base is not None:
-                frames, masks, _ = saved_base
+                frames, masks, _, jit = saved_base
                 print('[SpatialDirector] DISK CACHE HIT: rendered frames and spatial masks')
             else:
                 print('[SpatialDirector] CACHE MISS: rendered frames and spatial masks unavailable')
                 with performance.measure('Previs render'):
-                    frames, masks = render_frames(
+                    frames, masks, jit = render_frames(
                         analysis, context=context, contrast_previs=contrast_previs,
                         proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
-                        align_h3_grid=True, return_spatial_masks=True, source_key=base_key)
+                        align_h3_grid=True, return_spatial_masks=True, source_key=base_key, return_jit_data=True)
             authored_count = len(analysis["frames"])
             expected_count = h3_aligned_previs_count(authored_count)
             if frames.shape[0] != expected_count:
@@ -318,14 +340,15 @@ class SpatialDirectorRender(io.ComfyNode):
                 raise RuntimeError("SpatialDirector Render: spatial mask packet does not match the previs batch")
             if saved_base is None:
                 track_cache(disk_cache, ('frames', disk_base_key))
-                disk_cache.save('frames', disk_base_key, frames, masks)
+                if _jit_matches(jit, masks, frames, base_key):
+                    disk_cache.save('frames', disk_base_key, frames, masks, jit=jit)
             logging.info(
                 "[SpatialDirector Render] H3 previs alignment: %d -> %d (+%d tail frames); "
                 "authored timeline unchanged; spatial masks %s",
                 authored_count, expected_count, expected_count - authored_count, masks.summary()
             )
             base = {"analysis": analysis, "prompt": prompt, "camera_json": camera_json, "report": report,
-                    "frames": frames, "masks": masks, "debug_data": debug_json(analysis, scene_json)}
+                    "frames": frames, "masks": masks, "jit": jit, "debug_data": debug_json(analysis, scene_json)}
             PREVIS_BASE.put(base_key, base)
         analysis = base["analysis"]
         description_key = PREVIS_DESCRIPTION.key(storyboard_result, scene_json, duration,
@@ -466,13 +489,13 @@ class SpatialDirectorRender(io.ComfyNode):
                                    "vertical_deg": peripheral_vertical} if peripheral_vision else {"enabled": False}}, ensure_ascii=False, separators=(",", ":")),
                                spatial_facts_json,
                                resolved_cinematic_scene,
-                               base["masks"],
+                               base["masks"], base["jit"],
                                ui=ui.PreviewText(base["report"]))
-        if not rcs_failed and rcs_complete:
+        if not rcs_failed and rcs_complete and _jit_matches(base["jit"], base["masks"], base["frames"], base_key):
             PREVIS_RESULT.put(cache_key, output)
             track_cache(disk_cache, ('result', cache_key))
             disk_cache.save('result', cache_key, output.args[4], output.args[9],
-                            list(output.args[:4] + output.args[5:9]))
+                            list(output.args[:4] + output.args[5:9]), jit=output.args[10])
         trace.computed(output)
         return output
 

@@ -390,7 +390,7 @@ class RcsV21NodeTests(unittest.TestCase):
 
     def test_previous_outputs_are_intact(self):
         result = self._run()
-        self.assertEqual(len(result.args), 10)
+        self.assertEqual(len(result.args), 11)
         self.assertIn('RESOLVED CINEMATIC SCENE v2.1', result.args[8])
         self.assertTrue(result.args[0])
         self.assertTrue(len(result.args[1]) > 0)

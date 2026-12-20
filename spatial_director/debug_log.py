@@ -27,11 +27,12 @@ import torch
 
 from .projection import PERSPECTIVE_DEFAULT
 from .spatial_masks import SpatialMaskPacket
+from .jit_world_data import JitWorldPacket
 
 LOG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cache_debug.log")
 
 OUTPUT_NAMES = ("PROMPT", "CAMERA_JSON", "SPATIAL_TEXT", "DIAGNOSTICS", "PREVIS_FRAMES", "COMPILER_INPUT",
-                "DEBUG_DATA", "SPATIAL_FACTS_JSON", "RESOLVED_CINEMATIC_SCENE", "SPATIAL_MASKS")
+                "DEBUG_DATA", "SPATIAL_FACTS_JSON", "RESOLVED_CINEMATIC_SCENE", "SPATIAL_MASKS", "JIT_WORLD_DATA")
 
 HEADER = """\
 SpatialDirector Render diagnostic trace
@@ -86,6 +87,8 @@ def _tensor_digest(tensor):
 
 
 def _value_summary(value):
+    if isinstance(value, JitWorldPacket):
+        return repr(value)
     if isinstance(value, SpatialMaskPacket):
         return value.summary()
     if isinstance(value, torch.Tensor):
