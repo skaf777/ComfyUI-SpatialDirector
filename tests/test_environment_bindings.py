@@ -2,7 +2,7 @@
 import unittest
 from types import SimpleNamespace as NS
 
-from spatial_director.director_compiler.delivery_guard import _environment_bindings
+from spatial_director.director_compiler.delivery_guard import _environment_bindings, _placeholder_references
 
 
 def fact(predicate, **values):
@@ -27,7 +27,7 @@ class TestEnvironmentBindings(unittest.TestCase):
     def test_projected_not_confirmed(self):
         row, = bindings()
         self.assertEqual(row["evidence"], "projection")
-        for token in ("<Picture 6>", "Octagonal opening", "on the right", "only where visible"):
+        for token in ("<Picture 6>", "on the right", "only where visible"):
             self.assertIn(token, row["sentence"])
 
     def test_uses_ids_not_names(self):
@@ -52,3 +52,22 @@ class TestEnvironmentBindings(unittest.TestCase):
         row, = bindings(description="[Shot 2] <Picture 8>")
         self.assertNotIn("<Picture 8>", row["sentence"])
         self.assertNotIn("[Shot", row["sentence"])
+
+    def test_reference_survives_without_any_shot_evidence(self):
+        spec = dict(transport={}, shots=[], reference_owners=[
+            dict(kind="placeholder", entity_id="a", picture=6, label="South passage",
+                 description="Wide octagonal opening."),
+            dict(kind="wall", entity_id="b", picture=7, label="Wall"),
+            dict(kind="placeholder", entity_id="c", picture=None, label="Other")])
+        sentence, = _placeholder_references(spec)
+        self.assertIn("South passage", sentence)
+        self.assertIn("Wide octagonal opening", sentence)
+        self.assertIn("<Picture 6>", sentence)
+        self.assertNotIn("on the right", sentence)
+
+    def test_legacy_owner_without_description(self):
+        spec = dict(transport={}, reference_owners=[
+            dict(kind="placeholder", entity_id="a", picture=3, label="Window")])
+        sentence, = _placeholder_references(spec)
+        self.assertIn("Window", sentence)
+        self.assertIn("<Picture 3>", sentence)
