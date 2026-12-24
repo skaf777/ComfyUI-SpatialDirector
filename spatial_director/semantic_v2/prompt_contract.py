@@ -1513,7 +1513,7 @@ class _Builder:
 
     _PRESENCE = (
         ('V', 'visible raster', 'objects on screen', 'on screen'),
-        ('P', 'a reference plane', 'a reference plane', 'offscreen stand-in'),
+        ('P', 'a reference plane', 'a reference plane', 'projection only, raster visibility unconfirmed'),
         ('H', 'occluded', 'objects present but hidden', 'present, hidden'),
         ('B', 'behind the camera', 'objects behind the camera', 'present, not in view'),
         ('O', 'outside the frame', 'objects outside the frame', 'present, not in view'),
