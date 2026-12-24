@@ -217,10 +217,12 @@ def build_payload(model: str, messages, *, temperature: float = 0.7, top_p: floa
     return payload, extras
 
 
-def post_chat(base_url: str, payload: dict, api_key: str = "", timeout: int = 180) -> tuple:
+def post_chat(base_url: str, payload: dict, api_key: str = "", timeout: int = 180, *, on_request=None) -> tuple:
     """POST one chat request. Returns ``(response, notes)``; one retry without extras."""
     url = endpoint(base_url, "/chat/completions")
     try:
+        if on_request:
+            on_request()
         return _checked_chat(_request_json(url, method="POST", payload=payload, api_key=api_key,
                                             timeout=timeout), api_key)
     except VisionClientError as error:
@@ -230,6 +232,8 @@ def post_chat(base_url: str, payload: dict, api_key: str = "", timeout: int = 18
         stripped = {name: value for name, value in payload.items() if name not in EXTENSION_FIELDS}
         note = f"{url} refused {', '.join(extras)} (HTTP {error.status}); retried without them"
         try:
+            if on_request:
+                on_request()
             response, notes = _checked_chat(
                 _request_json(url, method="POST", payload=stripped, api_key=api_key,
                               timeout=timeout), api_key)

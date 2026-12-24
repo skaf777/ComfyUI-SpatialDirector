@@ -143,7 +143,8 @@ class AutonomousTests(unittest.TestCase):
         f1 = SpatialDirectorVisionDirectorV2.fingerprint_inputs(storyboard_input=packet, library='TEST', autonomous=True, autonomous_timeline=raw)
         f2 = SpatialDirectorVisionDirectorV2.fingerprint_inputs(storyboard_input=packet, library='TEST', autonomous=True, autonomous_timeline=json.dumps(doc))
         self.assertNotEqual(f1,f2)
-        with self.assertRaisesRegex(ValueError, 'missing'): SpatialDirectorVisionDirectorV2.execute('', '', packet, library='TEST', autonomous=True)
+        result = SpatialDirectorVisionDirectorV2.execute('', '', packet, library='TEST', autonomous=True)
+        self.assertIn('[AUTONOMOUS_ANALYSIS]', result.result[2])
 
     def test_stock_add_guide_without_debug_data(self):
         from test_h3_keyframe_adapter import empty_latent, FakeVideoVAE, conditioning

@@ -18,8 +18,11 @@ import json
 import logging
 
 from comfy_api.latest import io, ui
+from comfy_execution.graph_utils import ExecutionBlocker
+import comfy.model_management
+import comfy.utils
 
-from . import director_cache, autonomous as autonomous_module
+from . import director_cache, autonomous as autonomous_module, autonomous_analysis
 from . import library as store
 from . import vision_client, vision_director
 from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_data,
@@ -282,6 +285,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                            top_k=0, max_tokens=8192, seed=0, thinking="AUTO", timeout=180,
                            image_analysis_size="1024 px", image_quality=90, max_request_mb=0.0,
                            autonomous=False, autonomous_timeline="", **kwargs):
+        if autonomous and enabled and not str(autonomous_timeline or "").strip():
+            return float("nan")
         images = [_tensor_digest(kwargs.get(f"image_{index}")) for index in range(1, 10)]
         name = str(library or "").strip()
         manifest = _runtime_manifest(name, bool(enabled))
@@ -322,6 +327,24 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
         if autonomous and enabled:
             take = autonomous_module.parse_take_packet(storyboard_input)
             manifest = _runtime_manifest(str(library or "").strip(), True)
+            if not str(autonomous_timeline or "").strip():
+                progress = comfy.utils.ProgressBar(len(store.enabled_cards(manifest)))
+                try:
+                    text = autonomous_analysis.analyze(
+                        manifest=manifest, take=autonomous_analysis.reference_context(storyboard_input, take),
+                        images=[kwargs.get(f"image_{index}") for index in range(1, 10)],
+                        system_prompt=system_prompt, keyframe_skill=keyframe_skill,
+                        provider=provider, base_url=base_url, model=model, api_key=api_key,
+                        temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
+                        seed=seed, thinking=thinking, timeout=timeout,
+                        image_analysis_size=image_analysis_size, image_quality=image_quality,
+                        max_request_mb=max_request_mb, progress=lambda index, total: progress.update_absolute(index, total),
+                        interrupted=comfy.model_management.throw_exception_if_processing_interrupted)
+                except ValueError as error:
+                    text = "AUTONOMOUS — STAGE 2A\nCATALOG INCOMPLETE\n" + vision_client.redact(str(error), api_key)
+                    LOGGER.warning(text)
+                return io.NodeOutput(ExecutionBlocker(None), ExecutionBlocker(None), text,
+                                     ExecutionBlocker(None), ui=ui.PreviewText(text))
             timeline = autonomous_module.parse_autonomous_timeline(autonomous_timeline)
             data = autonomous_module.build_autonomous_keyframe_data(timeline, manifest, take)
             text = "MODE: AUTONOMOUS\nSTATUS: SUCCESS\nManual timeline; no LLM request."
