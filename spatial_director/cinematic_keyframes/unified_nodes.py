@@ -19,7 +19,7 @@ import logging
 
 from comfy_api.latest import io, ui
 
-from . import director_cache
+from . import director_cache, autonomous as autonomous_module
 from . import library as store
 from . import vision_client, vision_director
 from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_data,
@@ -205,7 +205,7 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                                 default="", force_input=True,
                                 tooltip="The scenario and staging request."),
                 io.String.Input("scene_json", display_name="SCENE_JSON", multiline=True, default="",
-                                force_input=True,
+                                force_input=True, optional=True,
                                 tooltip="Structured scene description. Its character map "
                                         "(char_id -> name -> Picture) is passed as data."),
                 *[io.Image.Input(f"image_{index}", optional=True,
@@ -258,6 +258,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                                display_name="MAX REQUEST MB",
                                tooltip="0 uses a provider default. The node re-encodes images "
                                        "smaller before sending and never drops one."),
+                io.Boolean.Input("autonomous", display_name="AUTONOMOUS", default=False, label_on="ON", label_off="OFF"),
+                io.String.Input("autonomous_timeline", display_name="AUTONOMOUS_TIMELINE", optional=True, multiline=True, default="", force_input=True),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_RESULT",
@@ -279,12 +281,15 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                            base_url="", model="", api_key="", temperature=0.7, top_p=0.95,
                            top_k=0, max_tokens=8192, seed=0, thinking="AUTO", timeout=180,
                            image_analysis_size="1024 px", image_quality=90, max_request_mb=0.0,
-                           **kwargs):
+                           autonomous=False, autonomous_timeline="", **kwargs):
         images = [_tensor_digest(kwargs.get(f"image_{index}")) for index in range(1, 10)]
         name = str(library or "").strip()
         manifest = _runtime_manifest(name, bool(enabled))
         signature = store.content_signature(manifest, enabled=bool(enabled))
         return json.dumps({
+            "autonomous": bool(autonomous),
+            "autonomous_timeline": hashlib.sha256((autonomous_timeline or "").encode("utf-8")).hexdigest(),
+            "autonomous_schema": autonomous_module.DATA_SCHEMA,
             "gallery": signature,
             "images": images,
             "texts": [hashlib.sha256((value or "").encode("utf-8")).hexdigest()
@@ -309,11 +314,20 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
         }, ensure_ascii=False, sort_keys=True)
 
     @classmethod
-    def execute(cls, system_prompt, keyframe_skill, storyboard_input, scene_json,
+    def execute(cls, system_prompt, keyframe_skill, storyboard_input, scene_json=None,
                 library="", enabled=True, provider="DeepSeek", base_url="", model="", api_key="",
                 temperature=0.7, top_p=0.95, top_k=0, max_tokens=8192, seed=0, thinking="AUTO",
                 timeout=180, image_analysis_size="1024 px", image_quality=90,
-                max_request_mb=0.0, **kwargs) -> io.NodeOutput:
+                max_request_mb=0.0, autonomous=False, autonomous_timeline="", **kwargs) -> io.NodeOutput:
+        if autonomous and enabled:
+            take = autonomous_module.parse_take_packet(storyboard_input)
+            manifest = _runtime_manifest(str(library or "").strip(), True)
+            timeline = autonomous_module.parse_autonomous_timeline(autonomous_timeline)
+            data = autonomous_module.build_autonomous_keyframe_data(timeline, manifest, take)
+            text = "MODE: AUTONOMOUS\nSTATUS: SUCCESS\nManual timeline; no LLM request."
+            return io.NodeOutput(timeline["prompt"], data, text, "", ui=ui.PreviewText(text))
+        if scene_json is None:
+            raise ValueError("SCENE_JSON is required in the existing director mode")
         images = [kwargs.get(f"image_{index}") for index in range(1, 10)]
         name = str(library or "").strip()
         frozen = _runtime_manifest(name, bool(enabled))
@@ -536,7 +550,7 @@ class SpatialDirectorKeyframeControlV2(io.ComfyNode):
                                         "It carries the gallery snapshot, the shared ON/OFF state "
                                         "and the confirmed bindings."),
                 io.String.Input("debug_data", display_name="DEBUG_DATA", multiline=True, default="",
-                                force_input=True,
+                                force_input=True, optional=True,
                                 tooltip="DEBUG_DATA from the SpatialDirector Render that computed "
                                         "this take."),
                 io.String.Input("spatial_facts_json", display_name="SPATIAL_FACTS_JSON", optional=True,
@@ -557,6 +571,15 @@ class SpatialDirectorKeyframeControlV2(io.ComfyNode):
     @classmethod
     def execute(cls, positive, latent, vae, keyframe_data="", debug_data="",
                 spatial_facts_json="") -> io.NodeOutput:
+        try:
+            raw = json.loads(keyframe_data)
+        except (ValueError, TypeError):
+            raw = None
+        if isinstance(raw, dict) and raw.get("schema") == autonomous_module.DATA_SCHEMA:
+            packet = autonomous_module.load_autonomous_keyframe_data(keyframe_data)
+            result, document, text = autonomous_module.execute_autonomous(positive, latent, vae, packet)
+            return _timeline_output(result, document, text)
+
         try:
             packet = load_keyframe_data(keyframe_data)
         except KeyframeContractError as error:

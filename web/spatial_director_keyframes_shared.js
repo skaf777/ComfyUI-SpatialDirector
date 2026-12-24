@@ -160,6 +160,7 @@ export class ShotGallery {
         setTimeout(() => {
             hideWidget(node, "library");
             hideWidget(node, "enabled");
+            if (node.comfyClass === VISION_V2_NODE || node.type === VISION_V2_NODE) hideWidget(node, "autonomous");
             ensureGalleryId(node);
             node.setSize?.([Math.max(node.size?.[0] || 380, 420),
                 Math.max(node.size?.[1] || 520, 660)]);
@@ -183,7 +184,16 @@ export class ShotGallery {
         this.toggle.style.fontWeight = "700";
         const addButton = this.button("ADD IMAGES", () => this.pickFiles());
         const reloadButton = this.button("\u21bb", () => this.refresh(), "Reload the gallery");
-        bar.append(this.toggle, addButton, reloadButton);
+        bar.append(this.toggle);
+        if (this.node.comfyClass === VISION_V2_NODE || this.node.type === VISION_V2_NODE) {
+            this.autonomousToggle = this.button("AUTONOMOUS: OFF", () => {
+                setWidgetValue(this.node, "autonomous", !Boolean(widgetValue(this.node, "autonomous")));
+                this.syncSwitch();
+            });
+            this.autonomousToggle.style.fontWeight = "700";
+            bar.append(this.autonomousToggle);
+        }
+        bar.append(addButton, reloadButton);
 
         this.fileInput = document.createElement("input");
         this.fileInput.type = "file";
@@ -253,6 +263,12 @@ export class ShotGallery {
         this.toggle.textContent = `CINEMATIC KEYFRAMES: ${on ? "ON" : "OFF"}`;
         this.toggle.style.background = on ? ON_GREEN : OFF_RED;
         this.toggle.style.borderColor = on ? "#3fbf74" : "#c45a5a";
+        if (this.autonomousToggle) {
+            const autonomous = Boolean(widgetValue(this.node, "autonomous"));
+            this.autonomousToggle.textContent = `AUTONOMOUS: ${autonomous ? "ON" : "OFF"}`;
+            this.autonomousToggle.style.background = autonomous ? ON_GREEN : OFF_RED;
+            this.autonomousToggle.style.borderColor = autonomous ? "#3fbf74" : "#c45a5a";
+        }
         return on;
     }
 
