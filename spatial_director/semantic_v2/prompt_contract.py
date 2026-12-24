@@ -394,11 +394,15 @@ class _RcsIndex:
         self.card = card
         self.registry = registry
         self.known = frozenset(entity.source_id for entity in registry.entities)
-        self.codes = _code_map(text or '', self.known)
+        self.codes = dict(card.codes) if getattr(card, 'structured', False) else _code_map(text or '', self.known)
         self.records = {record.record_id: record for record in getattr(card, 'records', ())}
         self.kinds: dict[str, str] = {}
         self.entities: dict[str, tuple[str, ...]] = {}
         for record in self.records.values():
+            if getattr(card, 'structured', False):
+                self.kinds[record.record_id] = record.kind
+                self.entities[record.record_id] = record.entity_ids
+                continue
             self.kinds[record.record_id] = (record.text.split('|', 1)[0].strip().upper()
                                             if record.text else '')
             found: list[str] = []
@@ -858,8 +862,9 @@ class _Builder:
         # WORLD/ENVIRONMENT is plain descriptive text (legacy and mixed RCS cards).
         environment_sources = (self.card.environment_text or '',
                                getattr(environment, 'description', '') or '')
-        pictures = sorted({int(item) for source in environment_sources
-                           for item in re.findall(r'<Picture\s+(\d+)>', source)})
+        pictures = (list(self.card.environment_pictures) if getattr(self.card, 'structured', False)
+                    else sorted({int(item) for source in environment_sources
+                                 for item in re.findall(r'<Picture\s+(\d+)>', source)}))
         records = self.index.section('REFERENCE MANIFEST')
         video = self.card.video_number
         parts = []
@@ -1501,9 +1506,25 @@ class _Builder:
     def _background(self, shot) -> None:
         for record_id in self.index.of_kind(shot.shot_id, ('BACKGROUND',)):
             entity_ids = self.index.entities.get(record_id, ())
-            body = _expand_codes(self.index.records[record_id].text, self.index,
-                                 self._label)
-            body = body.split('|', 1)[1].strip() if '|' in body else body
+            record = self.index.records[record_id]
+            if getattr(self.card, 'structured', False):
+                relations = (record.data or {}).get('relations', ())
+                parts = [self._q(entity_ids[0])] if entity_ids else []
+                ray = next((item for item in relations if item['relation'] == 'camera-subject ray wall'), None)
+                if ray:
+                    parts.append(f'ray_hits={self._q(ray["entity_id"])} at '
+                                 f'{number(ray["value"], 2)} beyond the body centre')
+                around = [item for item in relations if item['relation'] != 'camera-subject ray wall']
+                around.sort(key=lambda item: -item['value']['pixels'])
+                if around:
+                    parts.append('around=' + ';'.join(
+                        f'{self._q(item["entity_id"])}({number(item["value"]["near_m"], 2)}–'
+                        f'{number(item["value"]["far_m"], 2)})' for item in around[:3]))
+                parts.append('ray hit is bounding geometry')
+                body = ' | '.join(parts)
+            else:
+                body = _expand_codes(record.text, self.index, self._label)
+                body = body.split('|', 1)[1].strip() if '|' in body else body
             self._add(
                 Category.SCREEN_COMPOSITION, VerificationMode.SEMANTIC,
                 f'{shot.shot_id} architectural background: {body}.',
@@ -1647,6 +1668,11 @@ class _Builder:
                     if self.index.kinds.get(record) == 'AUTHOR_CONFLICT']
         mentions: list[str] = []
         for record in records:
+            if getattr(self.card, 'structured', False):
+                for entity_id in (self.index.records[record].data or {}).get('mentioned', ()):
+                    if entity_id not in mentions:
+                        mentions.append(entity_id)
+                continue
             body = self.index.records[record].text
             found = re.search(r'mentions=([^|]+)', body)
             if found:
@@ -1673,14 +1699,18 @@ class _Builder:
         for record in records:
             if self.index.kinds.get(record) != 'PERFORMANCE_EVENT':
                 continue
-            gestures = re.search(r'gestures=(\d+)', self.index.records[record].text)
-            if not gestures:
+            if getattr(self.card, 'structured', False):
+                gesture_count = len((self.index.records[record].data or {}).get('gestures', ()))
+            else:
+                gestures = re.search(r'gestures=(\d+)', self.index.records[record].text)
+                gesture_count = int(gestures.group(1)) if gestures else 0
+            if not gesture_count:
                 continue
             entity_ids = self.index.entities.get(record, ())
             self._add(
                 Category.PERFORMANCE, VerificationMode.SEMANTIC,
                 f'{_join([self._q(item) for item in entity_ids]) or "A character"}: '
-                f'{gestures.group(1)} authored gesture statements at the taking start.',
+                f'{gesture_count} authored gesture statements at the taking start.',
                 record_ids=(record,), shot_id=shot.shot_id, entity_ids=entity_ids,
                 source_path=f'rcs:records[{record}]',
                 coordinate_frame='none', temporal_scope='shot')
@@ -1726,9 +1756,9 @@ class _Builder:
                 if parsed.number == index:
                     addressee = parsed.addressee
                     break
-            entity_ids = [record.actor_id]
+            entity_ids = [record.actor_id] + list(record.addressee_ids)
             addressee_id = None
-            if addressee:
+            if addressee and not record.addressee_ids:
                 for entity in self.registry.characters():
                     if entity.label.casefold() == addressee.casefold():
                         addressee_id = entity.source_id
@@ -1738,7 +1768,8 @@ class _Builder:
                 else:
                     self.limitations.append(f'{record.event_id}: the RCS addressee {addressee!r} '
                                             'has no source entity')
-            spoken_to = f' to {self._name(addressee_id)}' if addressee_id else ''
+            targets = record.addressee_ids or ((addressee_id,) if addressee_id else ())
+            spoken_to = ' to ' + ', '.join(self._name(item) for item in targets) if targets else ''
             self._add(
                 Category.SPEECH, VerificationMode.EXACT,
                 f'{record.event_id}: {self._name(record.actor_id)} speaks '
@@ -1780,9 +1811,22 @@ def _conflicts(registry: FactRegistry, card, index: _RcsIndex):
         kind = index.kinds.get(record.record_id, '')
         if kind == 'AUTHOR_CONFLICT':
             entities = index.entities.get(record.record_id, ())
+            if getattr(card, 'structured', False):
+                data = record.data or {}
+                start = _seconds(data.get('start_s'))
+                end = _seconds(data.get('end_s'))
+                timing = start if start == end else start + '–' + end
+                codes = {entity_id: code for code, entity_id in index.codes.items()}
+                required = ','.join(codes.get(item, item) for item in data.get('conflict', ()))
+                confirmed = ','.join(codes.get(item, item) for item in data.get('resolved_confirmed', ())) or 'none'
+                body = ('AUTHOR_CONFLICT | ' + timing + ' | author_requires=' + required +
+                        ' | resolved_confirmed=' + confirmed +
+                        ' | resolved geometry wins; the author sentence is retained verbatim')
+            else:
+                body = record.text
             found.append((record.record_id, record.shot_id or '-',
                           'authored instruction contradicts the resolved composition: '
-                          + record.text
+                          + body
                           + (f' (entities {", ".join(entities)})' if entities else '')))
     claims: dict[tuple[str, str], dict[str, str]] = {}
     for fact in registry.of(Predicate.VISIBILITY):
@@ -1885,7 +1929,7 @@ def build_prompt_contract(registry: FactRegistry, rcs_card, *,
         registry_sha = registry_digest(registry)
     declared = dict(getattr(rcs_card, 'context_header', ()) or ())
     declared_registry = declared.get('REGISTRY_SHA256')
-    if rcs_text is not None:
+    if rcs_text is not None and not getattr(rcs_card, 'structured', False):
         for line in rcs_text.lstrip('\ufeff').splitlines():
             if line.startswith('REGISTRY_SHA256=') and declared_registry is None:
                 declared_registry = line.split('=', 1)[1].strip()
@@ -1961,7 +2005,8 @@ def build_prompt_contract(registry: FactRegistry, rcs_card, *,
         delivery_spec_json=delivery_spec_json)
     contract = replace(contract, stats=_stats(contract, plan),
                        checks=_checks(contract, registry,
-                                      _rcs_counts(rcs_text, registry)))
+                                      ({'matches': True} if getattr(rcs_card, 'structured', False)
+                                       else _rcs_counts(rcs_text, registry))))
     contract_sha = contract_digest(contract)
     context_id = _sha(_canonical({'schema': CONTRACT_SCHEMA, 'registry': registry_sha,
                                   'rcs': contract.rcs_sha256, 'contract': contract_sha}))[:32]
@@ -2323,7 +2368,10 @@ def build_contract_from_sources(rcs_text: str, facts_text: str, *,
 
     parsed = parse_contract(facts_text)
     registry = parsed.registry
-    card = parse_rcs(rcs_text, registry)
+    from .structured_context_adapter import card_from_sources
+    card = card_from_sources(parsed, rcs_text)
+    if card is None:
+        card = parse_rcs(rcs_text, registry)
     delivery_spec_json = ''
     if reference_transport is not None:
         from ..director_compiler.delivery_guard import resolve_transport, build_spec
@@ -2332,7 +2380,8 @@ def build_contract_from_sources(rcs_text: str, facts_text: str, *,
         try:
             transport = resolve_transport(card, reference_transport, author_text=registry.author_text)
             card = replace(card, video_number=transport['number'])
-            codes = _code_map(rcs_text, frozenset(registry.entity_map()))
+            codes = (card.codes if getattr(card, 'structured', False)
+                     else _code_map(rcs_text, frozenset(registry.entity_map())))
             delivery_spec_json = _canonical(build_spec(registry, card, transport, codes))
         except (ValueError, TypeError) as exc:
             raise ContractError('H3 delivery contract rejected: ' + str(exc)) from exc

@@ -206,6 +206,7 @@ class CanonicalSpeech:
     addressee_id: str | None = None
     addressee_label: str | None = None
     addressee_number: int | None = None
+    addressee_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -330,7 +331,8 @@ def _generic_context(packet, source: str) -> PromptContext:
             start_s=Decimal(str(event.start_s)), end_s=Decimal(str(event.end_s)),
             addressee_id=event.addressee,
             addressee_label=addressee.label if addressee else None,
-            addressee_number=addressee.subject_number if addressee else None))
+            addressee_number=addressee.subject_number if addressee else None,
+            addressee_ids=event.addressee_ids))
     shots = tuple(CanonicalShot(str(shot.shot_id), int(shot.shot_number),
                                 Decimal(str(shot.start_s)), Decimal(str(shot.end_s)))
                   for shot in sorted(packet.shots, key=lambda item: item.shot_number))
@@ -1501,6 +1503,17 @@ def _check_speaker_binding(context, shot_number, window, event, voices, findings
                 findings.critical('SPEECH_ADDRESSEE_MISMATCH',
                                   f'{event.event_id}: the addressee {target!r} is not the '
                                   f'resolved addressee {event.addressee_label!r}',
+                                  section='detailed_description', shot=shot_number)
+    elif event.addressee_ids:
+        address = re.search(r'\bto\s+(?:<Subject\s+(\d+)>|([A-Z][\w-]*))', window)
+        if address is not None:
+            targets = [context.subject_for_entity(item) for item in event.addressee_ids]
+            targets = [item for item in targets if item is not None]
+            target = int(address.group(1)) if address.group(1) else address.group(2)
+            allowed = {item.subject_number for item in targets} if isinstance(target, int) else {item.label for item in targets}
+            if target not in allowed:
+                findings.critical('SPEECH_ADDRESSEE_MISMATCH',
+                                  f'{event.event_id}: addressee {target!r} is not in the resolved group {event.addressee_ids!r}',
                                   section='detailed_description', shot=shot_number)
     start_time, start_ambiguous, end_time, end_ambiguous = _speech_time_markers(window)
     if start_ambiguous or end_ambiguous:

@@ -27,7 +27,7 @@ def visibility_state(f):
 
 class DirectTemplate:
     def __init__(self, payload, names=None, opening_links=None, subject_ids=None):
-        if payload['schema'] != 'spatialdirector.semantic_facts/2.0':
+        if payload['schema'] not in ('spatialdirector.semantic_facts/2.0', 'spatialdirector.semantic_facts/2.1'):
             raise ValueError('Unsupported DIRECT TEMPLATE schema')
         self.r = payload['registry']
         self.entities = {e['source_id']: e for e in self.r['entities'] if e.get('present', True)}

@@ -409,6 +409,7 @@ class SpeechRecord:
     start_s: Decimal
     end_s: Decimal
     source_quote: str | None = None
+    addressee_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -640,6 +641,8 @@ def shot_from_json(data: dict) -> ShotRecord:
 
 def speech_to_json(speech: SpeechRecord) -> dict:
     data = asdict(speech)
+    if not speech.addressee_ids:
+        data.pop('addressee_ids')
     data['start_s'] = float(speech.start_s)
     data['end_s'] = float(speech.end_s)
     return data
@@ -655,6 +658,7 @@ def speech_from_json(data: dict) -> SpeechRecord:
         start_s=Decimal(str(data['start_s'])),
         end_s=Decimal(str(data['end_s'])),
         source_quote=data.get('source_quote'),
+        addressee_ids=tuple(data.get('addressee_ids') or ()),
     )
 
 

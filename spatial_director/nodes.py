@@ -414,10 +414,11 @@ class SpatialDirectorRender(io.ComfyNode):
                                          peripheral_horizontal, peripheral_vertical,
                                          peripheral_left, peripheral_right, peripheral_data=peripheral)
         from .semantic_v2 import COMPILER_VERSION, SCHEMA as SEMANTIC_SCHEMA
-        from .semantic_v2.contract import contract_from_snapshot, dump_contract
+        from .semantic_v2.contract import contract_from_snapshot, contract_with_context, dump_contract
         from .semantic_v2.extract import build_registry
         from .semantic_v2.registry_digest import registry_snapshot as canonical_snapshot
         registry_snapshot = None
+        registry_contract_ok = False
         try:
             registry = build_registry(analysis, prepared['compact'], peripheral,
                                       prompt=base['prompt'], context=prepared['context'],
@@ -426,6 +427,7 @@ class SpatialDirectorRender(io.ComfyNode):
             # payload whose digest the RCS header declares. Both outputs come from these bytes.
             registry_snapshot = canonical_snapshot(registry)
             spatial_facts_json = dump_contract(contract_from_snapshot(registry_snapshot))
+            registry_contract_ok = True
         except Exception as exc:
             # The legacy outputs must keep working even when a scene cannot be expressed
             # as a complete structured contract.  The compiler rejects this payload
@@ -441,6 +443,7 @@ class SpatialDirectorRender(io.ComfyNode):
         resolved_cinematic_scene = ''
         rcs_failed = False
         rcs_complete = False
+        structured_context_ready = False
         if registry is None:
             try:
                 registry = build_registry(analysis, prepared['compact'], peripheral,
@@ -467,9 +470,15 @@ class SpatialDirectorRender(io.ComfyNode):
                                      registry_snapshot=registry_snapshot)
                 resolved_cinematic_scene = rcs.text
                 rcs_complete = rcs.context_status == 'COMPLETE'
+                if rcs_complete and registry_contract_ok and rcs.structured_context is not None:
+                    spatial_facts_json = dump_contract(contract_with_context(
+                        registry_snapshot, rcs.structured_context, resolved_cinematic_scene))
+                    structured_context_ready = True
                 if rcs.diagnostics:
                     warnings.warn('SpatialDirector RCS: ' + ' '.join(rcs.diagnostics), RuntimeWarning)
             except Exception as exc:
+                rcs_complete = False
+                structured_context_ready = False
                 first_error = f'{type(exc).__name__}: {exc}'
                 try:
                     # The registry alone still yields the readable scene card, but it cannot
@@ -487,6 +496,10 @@ class SpatialDirectorRender(io.ComfyNode):
                     warnings.warn(f'SpatialDirector RCS unavailable: {first_error}; '
                                   f'registry-only fallback also failed: '
                                   f'{type(fallback).__name__}: {fallback}', RuntimeWarning)
+        if registry_contract_ok and not structured_context_ready:
+            incomplete_contract = json.loads(spatial_facts_json)
+            incomplete_contract['context_error'] = 'full resolved context could not be exported'
+            spatial_facts_json = dump_contract(incomplete_contract)
         output = io.NodeOutput(compact, base["camera_json"], text, base["report"], base["frames"],
                                full,
                                json.dumps({**json.loads(base["debug_data"]), "peripheral_vision": {

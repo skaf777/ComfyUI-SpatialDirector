@@ -84,8 +84,9 @@ def _subject_bindings(registry, card):
 
 def _environment_binding(registry, card):
     used = {identity.subject_number for identity in card.identities}
-    pictures = tuple(sorted({int(item) for item in re.findall(r'<Picture\s+(\d+)>',
-                                                              card.environment_text)}))
+    pictures = (tuple(card.environment_pictures) if getattr(card, 'structured', False) else
+                tuple(sorted({int(item) for item in re.findall(r'<Picture\s+(\d+)>',
+                                                                 card.environment_text)})))
     if card.environment is not None:
         if card.environment.subject_number in used:
             raise DirectorError('RCS environment subject number is reused by a character')
@@ -260,8 +261,8 @@ def _speech_bindings(registry, card):
         raise DirectorError('RCS speech events and the structured contract disagree')
     bindings = []
     for parsed, record in zip(card.speech, tuple(registry.speech)):
-        addressee = None
-        if parsed.addressee:
+        addressee = record.addressee_ids[0] if len(record.addressee_ids) == 1 else None
+        if not record.addressee_ids and parsed.addressee:
             entity = by_label.get(parsed.addressee.casefold())
             addressee = entity.source_id if entity else None
             if entity is None:
@@ -272,7 +273,8 @@ def _speech_bindings(registry, card):
         bindings.append(SpeechBinding(
             event_id=record.event_id, actor_id=record.actor_id, picture=int(record.picture),
             language=str(record.language), text=str(record.text),
-            start_s=Decimal(record.start_s), end_s=Decimal(record.end_s), addressee=addressee))
+            start_s=Decimal(record.start_s), end_s=Decimal(record.end_s), addressee=addressee,
+            addressee_ids=record.addressee_ids))
     return tuple(bindings)
 
 
@@ -337,6 +339,8 @@ def _shot_trace(registry, shot):
 
 def build_protected_scene(registry, card: ResolvedSceneCard) -> ProtectedScene:
     """Freeze the spatial part of the take before any language model is called."""
+    if getattr(card, 'structured', False):
+        return _build_structured_scene(registry, card)
     diagnostics = []
     subjects = _subject_bindings(registry, card)
     environment_number, environment_pictures = _environment_binding(registry, card)
@@ -424,4 +428,96 @@ def build_protected_scene(registry, card: ResolvedSceneCard) -> ProtectedScene:
         stats=(
             ('world_characters', len(world_text)),
         ))
+
+
+def _build_structured_scene(registry, card):
+    """Realize the existing semantic obligations without reading the RCS text."""
+    from ..semantic_v2.prompt_contract import build_prompt_contract, validate_prompt_contract
+
+    semantic = build_prompt_contract(registry, card)
+    failures = validate_prompt_contract(semantic, registry, card)
+    if failures:
+        raise DirectorError('structured scene validation failed: ' + '; '.join(failures))
+    if semantic.unmapped:
+        raise DirectorError('structured scene has required facts without obligations: ' +
+                            ', '.join(f'{name}={count}' for name, count in semantic.unmapped))
+    obligations = semantic.obligations
+
+    def statements(categories, shot_id=None):
+        return ' '.join(item.requirement for item in obligations
+                        if item.shot_id == shot_id and item.category in categories)
+
+    subjects = _subject_bindings(registry, card)
+    environment_number, environment_pictures = _environment_binding(registry, card)
+    staging = statements({'STAGING'}) or 'No character staging is resolved for this take.'
+    world = statements({'WORLD_STRUCTURE', 'SPATIAL_RELATION'})
+    world_text = (world + ' STAGING: ' + staging).strip()
+    intervals = {shot_id: (start, end) for shot_id, start, end in shot_bounds(card, registry)}
+    shots = []
+    for shot in card.shots:
+        start, end = intervals[shot.shot_id]
+        confirmed, approximate, objects = visible_entities(registry, shot.shot_id)
+        states = _shot_character_states(registry, shot.shot_id)
+        shots.append(ProtectedShot(
+            shot_id=shot.shot_id, shot_number=shot.number, start_s=start, end_s=end,
+            first_frame=shot.first_frame, last_frame=shot.last_frame,
+            camera_text=statements({'CAMERA'}, shot.shot_id),
+            cast_text=(statements({'IDENTITY', 'VISIBILITY'}, shot.shot_id) or
+                       ('Character visibility is unresolved.' if subjects else 'No characters are present.')),
+            composition_text=(statements({'SCREEN_COMPOSITION', 'OCCLUSION', 'SPATIAL_RELATION'}, shot.shot_id)
+                              or 'No composition detail is resolved for this shot.'),
+            changes_text=(statements({'TEMPORAL_CHANGE'}, shot.shot_id) or
+                          'No resolved camera or character-composition change was recorded.'),
+            visible_ids=confirmed, approximate_ids=approximate, character_states=states,
+            object_ids=objects, positions=_shot_positions(registry, shot.shot_id, dict(states)),
+            trace=tuple((f'shot:{shot.shot_id}:{item.obligation_id}', 'structured:facts',
+                         tuple(item.fact_ids)) for item in obligations if item.shot_id == shot.shot_id)))
+    if not shots:
+        raise DirectorError('the take has no shots')
+    speech = tuple(SpeechBinding(
+        event_id=item.event_id, actor_id=item.actor_id, picture=item.picture,
+        language=item.language, text=item.text, start_s=item.start_s, end_s=item.end_s,
+        addressee=item.addressee_ids[0] if len(item.addressee_ids) == 1 else None,
+        addressee_ids=item.addressee_ids) for item in registry.speech)
+    sources = []
+    for shot in card.shots:
+        entries = []
+        for when, text in card.context['performance'].get('events', ()):
+            instant = Decimal(str(when))
+            if shot.displayed_start <= instant < shot.displayed_end:
+                entries.append((text, instant, None))
+        for record in card.records:
+            if record.shot_id != shot.shot_id or record.kind != 'PERFORMANCE_EVENT':
+                continue
+            data = record.data or {}
+            if data.get('author_text'):
+                direction = next((item for item in card.context['performance'].get('directions', ())
+                                  if item.get('text') == data['author_text']
+                                  and item.get('shot') == shot.number), {})
+                timed = data.get('timed', direction.get('timed', False))
+                start = data.get('start_s', direction.get('start'))
+                end = data.get('end_s', direction.get('end'))
+                entries.append((data['author_text'], Decimal(str(start)) if timed and start is not None else None,
+                                Decimal(str(end)) if timed and end is not None and end != start else None))
+            entries.extend((gesture, Decimal('0'), None) for gesture in data.get('gestures', ()))
+        for index, (text, at_s, end_s) in enumerate(dict.fromkeys(entries), 1):
+            sources.append(PerformanceSource(shot.shot_id,
+                           f'performance_{shot.number:02d}_{index:02d}', text, at_s, end_s))
+    performance = card.context['performance']
+    return ProtectedScene(
+        subjects=subjects, environment_subject_number=environment_number,
+        environment_pictures=environment_pictures, environment_text=card.environment_text,
+        world_text=world_text, staging_summary=staging, shots=tuple(shots), speech=speech,
+        performance_sources=tuple(sources), soundscape_text=' '.join(
+            item for item in performance.get('sound', ())
+            if not re.search(r'\b(?:music|score)\b', item, re.I)),
+        music_text=' '.join(item for item in performance.get('sound', ())
+                            if re.search(r'\b(?:music|score)\b', item, re.I)),
+        video_number=card.video_number or 1,
+        entities=tuple((item.source_id, item.label, item.kind) for item in registry.entities),
+        diagnostics=tuple(semantic.limitations) + tuple(
+            f'SOURCE_CONFLICT {record_id} ({shot_id}): {message}'
+            for record_id, shot_id, message in semantic.conflicts),
+        trace=tuple(row for shot in shots for row in shot.trace),
+        stats=(('world_characters', len(world_text)),))
 

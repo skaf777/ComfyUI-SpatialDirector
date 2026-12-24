@@ -216,13 +216,18 @@ def render_speech_event(event, context) -> str:
     speaker += f', (S{voice}),'
 
     addressee = ''
-    if event.addressee_id is not None:
-        target = context.subject_for_entity(event.addressee_id)
+    targets = event.addressee_ids or ((event.addressee_id,) if event.addressee_id else ())
+    target_labels = []
+    for target_id in targets:
+        target = context.subject_for_entity(target_id)
         if target is None:
             raise SpeechAssemblyError('Unknown canonical addressee')
-        addressee = f' to <Subject {target.subject_number}> {target.label}'
+        label = f'<Subject {target.subject_number}> {target.label}'
         if target.picture_number is not None:
-            addressee += f' (<Picture {target.picture_number}>)'
+            label += f' (<Picture {target.picture_number}>)'
+        target_labels.append(label)
+    if target_labels:
+        addressee = ' to ' + ', '.join(target_labels)
 
     return (
         f'At {start}, {speaker} begins speaking'
@@ -795,8 +800,8 @@ def _dictionary_speaker_conflict(text, context, plan, *, is_body=False):
         if conflict(item.actor_id, speaker.subject_number, speaker.label,
                     speaker.picture_number):
             return True
-        addressee_id = getattr(item.event, 'addressee_id', None)
-        if addressee_id:
+        target_ids = getattr(item.event, 'addressee_ids', ()) or ((item.event.addressee_id,) if getattr(item.event, 'addressee_id', None) else ())
+        for addressee_id in target_ids:
             target = (context.subject_for_entity(addressee_id)
                       if hasattr(context, 'subject_for_entity') else None)
             if target is not None and conflict(

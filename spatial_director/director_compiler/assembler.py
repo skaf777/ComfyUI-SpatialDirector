@@ -217,7 +217,8 @@ def _speech_lines(packet, performance, shot) -> list[str]:
         if not (speech.start_s < shot.end_s and speech.end_s > shot.start_s):
             continue
         label = _actor_label(packet, speech.actor_id)
-        addressee = _actor_label(packet, speech.addressee) if speech.addressee else None
+        targets = speech.addressee_ids or ((speech.addressee,) if speech.addressee else ())
+        addressee = ', '.join(_actor_label(packet, target) for target in targets)
         delivered = [event for event in performance.events_for(shot.shot_id)
                      if event.speech_event_id == speech.event_id and
                      event.kind in _SPEECH_KINDS]

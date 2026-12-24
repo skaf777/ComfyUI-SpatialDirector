@@ -33,7 +33,7 @@ def _speech_for_shot(packet, shot):
     overlap = []
     for event in packet.speech:
         if event.start_s < shot.end_s and event.end_s > shot.start_s:
-            overlap.append({
+            item = {
                 'event_id': event.event_id,
                 'actor_id': event.actor_id,
                 'start_s': format_seconds(event.start_s),
@@ -41,7 +41,10 @@ def _speech_for_shot(packet, shot):
                 'language': event.language,
                 'text': event.text,
                 'addressee_id': event.addressee,
-            })
+            }
+            if event.addressee_ids:
+                item['addressee_ids'] = list(event.addressee_ids)
+            overlap.append(item)
     return overlap
 
 
@@ -78,7 +81,8 @@ def build_request_payload(packet: DirectorPacket) -> dict:
             'objects': _objects(packet, shot),
             'performance_sources': [
                 {'source_id': source.source_id, 'text': source.text,
-                 'at_s': None if source.at_s is None else format_seconds(source.at_s)}
+                 'at_s': None if source.at_s is None else format_seconds(source.at_s),
+                 **({'end_s': format_seconds(source.end_s)} if source.end_s is not None else {})}
                 for source in packet.sources_for(shot.shot_id)],
             'speech_events': _speech_for_shot(packet, shot),
         })
@@ -110,6 +114,9 @@ def build_request_payload(packet: DirectorPacket) -> dict:
             'unresolved_entry_fields': ['source_id', 'reason'],
         },
     }
+    conflicts = [item for item in packet.diagnostics if item.startswith('SOURCE_CONFLICT ')]
+    if conflicts:
+        payload['source_conflicts'] = conflicts
     return payload
 
 

@@ -25,8 +25,9 @@ Nothing here is scene-specific.
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, fields, is_dataclass
 from decimal import Decimal
+from enum import Enum
 import hashlib
 import json
 import math
@@ -92,6 +93,8 @@ class ContextRecord:
     fact_ids: tuple[str, ...]
     protected: bool
     payload: object = None
+    kind: str = ''
+    status: str = DIRECT
 
 
 class _Index:
@@ -111,14 +114,15 @@ class _Index:
         self.lines.setdefault(section, []).append(line)
 
     def add(self, section, body, *, entity_ids=(), shot_id=None, fact_ids=(),
-            protected=True, payload=None, status=DIRECT, mark='prefix', label=None):
+            protected=True, payload=None, status=DIRECT, mark='prefix', label=None, kind=''):
         self._count += 1
         record_id = f'R{self._count:03d}'
         fact_ids = tuple(dict.fromkeys(str(item) for item in fact_ids if item))
         for fact_id in fact_ids:
             self.status.setdefault(fact_id, status)
         self.records.append(ContextRecord(record_id, section, tuple(entity_ids), shot_id,
-                                          fact_ids, protected, payload))
+                                          fact_ids, protected,
+                                          payload if payload is not None else {'fact_ids': fact_ids}, kind, status))
         suffix = f' {PROTECTED_MARK}' if protected else ''
         body = body.rstrip(' |')
         if fact_ids:
@@ -346,7 +350,10 @@ def _manifest(scene, index):
                          entity.label, f'S{prep.numbers[entity.source_id]}', picture,
                          proxy or '-', appearance,
                          'declared' if entity.picture is not None else 'unassigned']),
-                  entity_ids=(entity.source_id,),
+                  entity_ids=(entity.source_id,), kind='CHARACTER',
+                  payload={'subject_number': prep.numbers[entity.source_id],
+                           'picture_number': entity.picture, 'proxy': proxy,
+                           'appearance_source': appearance},
                   fact_ids=tuple(fact.fact_id for fact in registry.facts
                                  if fact.subject_id == entity.source_id
                                  and fact.predicate in (Predicate.IDENTITY, Predicate.REFERENCE)))
@@ -357,7 +364,8 @@ def _manifest(scene, index):
                   _join(['OBJECT', entity.source_id, scene.code(entity.source_id),
                          entity.label, '-', f'Picture {entity.picture}', '-',
                          'ENTITY_REGISTRY', 'declared']),
-                  entity_ids=(entity.source_id,),
+                  entity_ids=(entity.source_id,), kind='OBJECT',
+                  payload={'picture_number': entity.picture},
                   fact_ids=tuple(fact.fact_id for fact in scene.facts_about(entity.source_id,
                                                                            Predicate.REFERENCE)))
     environment_pictures = sorted({int(item) for item in
@@ -420,12 +428,17 @@ def _world_layout(scene, index):
                          _normal_axis(data['orientation'], scene.cardinal),
                          data['role'].replace(' ', '_'),
                          picture.replace('<', '').replace('>', '') if picture else '-']),
-                  entity_ids=(wall.key,),
+                  entity_ids=(wall.key,), kind='WALL',
+                  payload={'orientation': data['orientation'], 'role': data['role'],
+                           'picture': wall.picture},
                   fact_ids=tuple(fact.fact_id for fact in scene.facts_about(wall.key)
                                  if fact.predicate in (Predicate.POSITION, Predicate.ORIENTATION)))
     topology = []
+    topology_data = []
     by_id = {wall.key: wall for wall in walls}
     for fact in architecture_relations(walls, descriptors):
+        topology_data.append({'relation': fact.relation, 'participants': fact.participants,
+                              'value': fact.value})
         codes = [scene.code(key) for key in fact.participants]
         if fact.relation == 'parallel wall axes':
             topology.append('PARALLEL(' + ','.join(codes) + ')')
@@ -440,7 +453,7 @@ def _world_layout(scene, index):
         index.add(section, ' | '.join(topology), entity_ids=tuple(by_id), protected=True,
                   fact_ids=[fact.fact_id for fact in scene.registry.facts
                             if fact.predicate == Predicate.ALIGNMENT],
-                  payload=topology)
+                  payload={'relations': topology_data}, kind='ARCHITECTURE_RELATIONS')
     for opening in (entity for entity in scene.entities.values()
                     if entity.key in scene.ids and entity.kind == 'opening'):
         for wall_key, distance in opening_wall_candidates(opening, walls).value:
@@ -448,7 +461,8 @@ def _world_layout(scene, index):
                       _join(['OPENING_IN_WALL', scene.code(opening.key),
                              scene.code(wall_key), f'gap={_m(distance)}',
                              'bounding geometry, not a proven cut']),
-                      entity_ids=(opening.key, wall_key),
+                      entity_ids=(opening.key, wall_key), kind='OPENING_IN_WALL',
+                      payload={'distance_m': distance},
                       fact_ids=[fact.fact_id for fact in scene.registry.facts
                                 if fact.subject_id == opening.key
                                 and fact.predicate == Predicate.RELATIVE_POSITION])
@@ -464,7 +478,8 @@ def _world_layout(scene, index):
                   _join(['NEAR_WALL', scene.code(key), scene.code(wall),
                          f'gap={_m(relations["wall_gap"].get(key))}',
                          'contact=plan_footprints' if contact else None]),
-                  entity_ids=(key, wall),
+                  entity_ids=(key, wall), kind='NEAR_WALL',
+                  payload={'gap_m': relations['wall_gap'].get(key), 'contact': bool(contact)},
                   fact_ids=[fact.fact_id for fact in scene.facts_about(key)
                             if fact.predicate == Predicate.RELATIVE_POSITION]
                   + ([contact.fact_id] if contact else []))
@@ -486,7 +501,8 @@ def _world_layout(scene, index):
                           f'{_m(abs(cross))}{"toward_" + _axis_letter(parent.forward, cardinal) if cross >= 0 else "away_" + _axis_letter(parent.forward, cardinal)}')
             fields.append(f'u={_pct(data["u_from_negative_end"] * 100, 1)}')
             fields.append(f'cross={cross_text}')
-        index.add(section, _join(fields), entity_ids=(key, parent_key),
+        index.add(section, _join(fields), entity_ids=(key, parent_key), kind='PLACEMENT',
+                  payload={'relation': kind, 'placement': data},
                   fact_ids=[fact.fact_id for fact in scene.registry.facts
                             if (fact.subject_id == key and fact.object_id == parent_key
                                 and fact.predicate in (Predicate.SUPPORT, Predicate.CONTAINMENT,
@@ -510,15 +526,19 @@ def _world_layout(scene, index):
         if len(ordered) < 2:
             continue
         pairs = []
+        distances = []
         for first, second in zip(ordered, ordered[1:]):
             centre = _link(scene.entities[first], {'state': 'behind'}, scene.entities[second],
                            {'state': 'behind'}, 'start of take')
             pairs.append(f'{scene.code(first)}>{scene.code(second)} '
                          f'{_m(centre["character_distance_m"])}')
+            distances.append({'first_id': first, 'second_id': second,
+                              'distance_m': centre['character_distance_m']})
         index.add(section,
                   _join(['ADJACENT_CENTRES', scene.code(parent_key),
                          ';'.join(pairs), 'centre to centre']),
-                  entity_ids=(parent_key, *ordered),
+                  entity_ids=(parent_key, *ordered), kind='ADJACENT_CENTRES',
+                  payload={'pairs': distances},
                   fact_ids=[fact.fact_id for fact in scene.registry.facts
                             if fact.predicate == Predicate.DISTANCE
                             and fact.subject_id in ordered], status=EQUIVALENT)
@@ -530,7 +550,8 @@ def _world_layout(scene, index):
                   _join(['AMBIGUOUS_PARENT', scene.code(key), kind,
                          ','.join(scene.code(item) for item in candidates),
                          'no parent selected']),
-                  entity_ids=(key, *candidates), protected=False,
+                  entity_ids=(key, *candidates), protected=False, kind='AMBIGUOUS_PARENT',
+                  payload={'relation': kind, 'candidates': candidates},
                   fact_ids=[fact.fact_id for fact in scene.facts_about(key)
                             if fact.predicate in (Predicate.SUPPORT, Predicate.CONTAINMENT)],
                   status=UNRESOLVED)
@@ -545,7 +566,7 @@ def _world_layout(scene, index):
         index.add(section,
                   _join(['UNRESOLVED_GEOMETRY', scene.code(key),
                          'position and size are not usable for visibility']),
-                  entity_ids=(key,), protected=False, payload={'reason': 'no geometry'},
+                  entity_ids=(key,), protected=False, payload={'reason': 'no geometry'}, kind='UNRESOLVED_GEOMETRY',
                   fact_ids=[fact.fact_id for fact in scene.facts_about(key)
                             if fact.predicate in (Predicate.POSITION, Predicate.IDENTITY)],
                   status=UNRESOLVED)
@@ -558,7 +579,7 @@ def _world_layout(scene, index):
         index.add(section,
                   _join(['CONTACT', scene.code(fact.subject_id), scene.code(value.target_id),
                          value.relation]),
-                  entity_ids=(fact.subject_id, value.target_id), fact_ids=(fact.fact_id,))
+                  entity_ids=(fact.subject_id, value.target_id), fact_ids=(fact.fact_id,), kind='CONTACT')
     attachments = [fact for fact in scene.registry.facts
                    if fact.predicate == Predicate.ATTACHMENT]
     for fact in attachments:
@@ -566,7 +587,7 @@ def _world_layout(scene, index):
         index.add(section,
                   _join(['ATTACHMENT', scene.code(fact.subject_id), scene.code(value.parent_id),
                          value.relation, value.evidence]),
-                  entity_ids=(fact.subject_id, value.parent_id), fact_ids=(fact.fact_id,))
+                  entity_ids=(fact.subject_id, value.parent_id), fact_ids=(fact.fact_id,), kind='ATTACHMENT')
     grouped_distances = OrderedDict()
     for fact in scene.registry.facts:
         if fact.predicate != Predicate.DISTANCE or fact.shot_id is not None:
@@ -589,7 +610,7 @@ def _world_layout(scene, index):
                              for fact in facts)
         index.add(section,
                   _join(['DISTANCE', scene.code(subject_id), measurement, pairs, 'metres']),
-                  entity_ids=(subject_id, *[fact.object_id for fact in facts if fact.object_id]),
+                  entity_ids=(subject_id, *[fact.object_id for fact in facts if fact.object_id]), kind='DISTANCE',
                   fact_ids=[fact.fact_id for fact in facts])
     limitations = scene.analysis['scene'].get('limitations')
     if isinstance(limitations, list):
@@ -716,7 +737,7 @@ def _staging(scene, index):
                   if fact.fact_id not in fact_ids]
         index.add(section, _join(fields),
                   entity_ids=tuple(dict.fromkeys(entity_ids)),
-                  fact_ids=tuple(item for item in fact_ids if item), payload=state)
+                  fact_ids=tuple(item for item in fact_ids if item), payload=state, kind='PERSON')
         for fact_id in folded:
             index.status[fact_id] = EQUIVALENT
         equipment = _equipment_offsets(person, parent, scene)
@@ -725,7 +746,8 @@ def _staging(scene, index):
                       _join(['EQUIPMENT_FROM_PERSON',
                              ';'.join(item[0] for item in equipment)]),
                       entity_ids=(person.key, *[item[1] for item in equipment]),
-                      fact_ids=[item[2] for item in equipment], status=EQUIVALENT)
+                      fact_ids=[item[2] for item in equipment], status=EQUIVALENT, kind='EQUIPMENT_FROM_PERSON',
+                      payload={'offsets': [item[3] for item in equipment]})
         note = _sync_note(scene, person)
         if note:
             index.note(section, 'SYNC | ' + note)
@@ -783,7 +805,9 @@ def _staging_groups(scene, index, people, staging):
                                                else _pair(min(gaps), max(gaps)))
                          if gaps else None,
                          'facing=' + facing]),
-                  entity_ids=tuple(item.key for item in members) + (parent_key,),
+                  entity_ids=tuple(item.key for item in members) + (parent_key,), kind='SIDE_GROUP',
+                  payload={'parent_id': parent_key, 'side': side, 'members': [item.key for item in members],
+                           'adjacent_distances_m': gaps, 'facing': facing},
                   fact_ids=tuple(fact.fact_id for item in members
                                  for fact in scene.facts_about(item.key, Predicate.RELATIVE_POSITION)
                                  if fact.typed_value().relation == 'station'),
@@ -799,7 +823,8 @@ def _staging_groups(scene, index, people, staging):
                          'north_south' if {'north', 'south'} <= set(sides) else
                          'east_west' if {'east', 'west'} <= set(sides) else
                          '/'.join(str(side) for side in sides)]),
-                  entity_ids=(parent_key,), status=EQUIVALENT)
+                  entity_ids=(parent_key,), status=EQUIVALENT, kind='SIDE_PAIR',
+                  payload={'parent_id': parent_key, 'sides': list(sides)})
 
 
 def _axis_names(vector, cardinal):
@@ -881,7 +906,9 @@ def _equipment_offsets(person, parent, scene):
                  'ahead' if link['character_forward_m'] > 0 else 'behind')
         result.append((f'{scene.code(key)}:{_m(abs(link["character_forward_m"]))}{depth},'
                        f'{_m(abs(link["character_left_m"]))}{side},'
-                       f'centre={_m(link["character_distance_m"])}', key, None))
+                       f'centre={_m(link["character_distance_m"])}', key, None,
+                       {'entity_id': key, 'forward_m': link['character_forward_m'],
+                        'left_m': link['character_left_m'], 'distance_m': link['character_distance_m']}))
     return result
 
 
@@ -1019,7 +1046,7 @@ def _camera_record(scene, index, shot, view, frames):
     index.add('SHOTS', _join(fields), entity_ids=(value.anchor_id, value.subject_id),
               shot_id=shot.shot_id, fact_ids=(camera_fact.fact_id,),
               payload={'camera': value, 'keyframes': record.get('keyframes') or []},
-              protected=True, label='CAMERA')
+              protected=True, label='CAMERA', kind='CAMERA')
 
 
 def _camera_keyframes(scene, index, shot, view):
@@ -1043,7 +1070,7 @@ def _camera_keyframes(scene, index, shot, view):
     index.add('SHOTS', _join(['CAMERA_KEYFRAMES', shot.shot_id, ';'.join(parts),
                               'resolved control times; interpolation is the rendered edit']),
               shot_id=shot.shot_id, fact_ids=tuple(fact.fact_id for fact in moves),
-              payload={'keyframes': keys}, protected=True)
+              payload={'keyframes': keys}, protected=True, kind='CAMERA_KEYFRAMES')
 
 
 def _cast(scene, index, shot):
@@ -1136,7 +1163,7 @@ def _cast(scene, index, shot):
             if key in table:
                 fact_ids.append(table[key].fact_id)
         index.add('SHOTS', _join(lines + fields), entity_ids=(key,), shot_id=shot.shot_id,
-                  fact_ids=tuple(fact_ids), payload={'states': states}, mark='suffix')
+                  fact_ids=tuple(fact_ids), payload={'states': states}, mark='suffix', kind='CAST')
     return [key for key in order if key in confirmed], visibility
 
 
@@ -1202,7 +1229,7 @@ def _objects(scene, index, shot, initial, symbols):
         if entity.kind == 'wall':
             fields.insert(1, 'kind=wall')
         index.add('SHOTS', _join(fields), entity_ids=(key,), shot_id=shot.shot_id,
-                  fact_ids=tuple(fact_ids), payload={'bounds': value})
+                  fact_ids=tuple(fact_ids), payload={'bounds': value}, kind='COMPOSITION')
 
 
 def _projected(scene, index, shot):
@@ -1236,7 +1263,7 @@ def _projected(scene, index, shot):
               fact_ids=tuple(fact.fact_id for fact in facts),
               entity_ids=tuple(fact.subject_id for fact in facts),
               payload={'projected': [fact.fact_id for fact in facts]},
-              status=EQUIVALENT)
+              status=EQUIVALENT, kind='PROJECTED_BOUNDS')
 
 
 def _screen_relations(scene, index, shot):
@@ -1264,7 +1291,7 @@ def _screen_relations(scene, index, shot):
               fact_ids=tuple(fact.fact_id for fact in facts),
               entity_ids=tuple(sorted({fact.subject_id for fact in facts} |
                                       {fact.object_id for fact in facts if fact.object_id})),
-              payload={'relations': len(facts)}, status=EQUIVALENT)
+              payload={'relations': len(facts)}, status=EQUIVALENT, kind='SCREEN_RELATIONS')
 
 
 def _screen_axis(scene, index, shot):
@@ -1284,7 +1311,7 @@ def _screen_axis(scene, index, shot):
             fields.append('depth=' + value.depth_direction)
         fields.append('sampled projection, not a confirmed edge')
         index.add('SHOTS', _join(fields), entity_ids=(fact.subject_id,),
-                  shot_id=shot.shot_id, fact_ids=(fact.fact_id,), payload={'axis': value})
+                  shot_id=shot.shot_id, fact_ids=(fact.fact_id,), payload={'axis': value}, kind='PROJECTED_AXIS')
 
 
 def _furniture_sides(scene, index, shot, initial, edit, cardinal):
@@ -1342,7 +1369,7 @@ def _furniture_sides(scene, index, shot, initial, edit, cardinal):
         fields.append('both groups on opposite long sides of the same footprint')
         index.add('SHOTS', _join(fields), entity_ids=(anchor_id, *same, *opposite),
                   shot_id=shot.shot_id, fact_ids=(),
-                  payload={'anchor': anchor_id})
+                  payload={'anchor': anchor_id, 'camera_side': same, 'far_side': opposite}, kind='ANCHOR_SIDES')
 
 
 def _background(scene, index, shot, initial, extras, descriptors, furniture):
@@ -1362,11 +1389,13 @@ def _background(scene, index, shot, initial, extras, descriptors, furniture):
         if not facts:
             continue
         ray = None
+        ray_key = None
         around = []
         for fact in facts:
             key = fact.participants[1]
             if fact.relation == 'camera-subject ray wall':
                 ray = f'{scene.code(key)} at {_m(fact.value)} beyond the body centre'
+                ray_key = key
             else:
                 around.append((fact.value['pixels'], key, fact.value))
         around.sort(key=lambda item: -item[0])
@@ -1379,8 +1408,12 @@ def _background(scene, index, shot, initial, extras, descriptors, furniture):
                 f'({_pair(value["near_m"], value["far_m"])})'
                 for _, key, value in around[:3]))
         fields.append('ray hit is bounding geometry')
-        index.add('SHOTS', _join(fields), entity_ids=(person.key,),
-                  shot_id=shot.shot_id, fact_ids=(), payload={'facts': len(facts)})
+        background_ids = tuple(dict.fromkeys((person.key,) + ((ray_key,) if ray_key else ())
+                                             + tuple(item[1] for item in around[:3])))
+        index.add('SHOTS', _join(fields), entity_ids=background_ids,
+                  shot_id=shot.shot_id, fact_ids=(), kind='BACKGROUND',
+                  payload={'relations': [{'entity_id': f.participants[1], 'relation': f.relation,
+                                          'value': f.value} for f in facts]})
 
 
 _PERIPHERAL_TITLE = {
@@ -1451,7 +1484,7 @@ def _offscreen(scene, index, shot, initial):
                 else:
                     fields.append('reason=not_resolved')
             index.add('SHOTS', _join(fields), entity_ids=(key,), shot_id=shot.shot_id,
-                      fact_ids=(semantic[key].fact_id,), payload={'category': category})
+                      fact_ids=(semantic[key].fact_id,), payload={'category': category}, kind=_PERIPHERAL_TITLE[category])
     summary = ['OFFSCREEN']
     for category in ('H', 'B', 'O', 'N'):
         if groups[category]:
@@ -1474,7 +1507,7 @@ def _offscreen(scene, index, shot, initial):
               entity_ids=tuple(key for group in groups.values() for key in group)
               + tuple(key for key, _ in omitted),
               payload={'groups': {key: tuple(value) for key, value in groups.items()}},
-              status=EQUIVALENT)
+              status=EQUIVALENT, kind='OFFSCREEN')
 
 
 def _outside_word(bounds):
@@ -1514,7 +1547,7 @@ def _residual_visibility(scene, index, shot, initial):
         if value.peripheral_category:
             fields.append('peripheral=' + str(value.peripheral_category).replace(' ', '_'))
         index.add('SHOTS', _join(fields), entity_ids=(fact.subject_id,), shot_id=shot.shot_id,
-                  fact_ids=(fact.fact_id,), payload={'visibility': value})
+                  fact_ids=(fact.fact_id,), payload={'visibility': value}, kind='ENTITY_STATE')
 
 
 def _visibility_scope(scene, index, shot, initial):
@@ -1560,8 +1593,9 @@ def _visibility_scope(scene, index, shot, initial):
               fact_ids=tuple(fact.fact_id for fact in scene.shot_facts(shot.shot_id)
                              if fact.predicate == Predicate.VISIBILITY
                              and fact.subject_id in characters),
-              payload={'common': tuple(sorted(common)), 'union': tuple(sorted(union))},
-              status=EQUIVALENT)
+              payload={'common': tuple(sorted(common)), 'union': tuple(sorted(union)),
+                       'frame_count': len(frames), 'missing': missing},
+              status=EQUIVALENT, kind='VISIBILITY_SCOPE')
 
 
 def _changes(scene, index, shot, start, end):
@@ -1610,7 +1644,7 @@ def _changes(scene, index, shot, start, end):
                       else 'resolved interval')
         index.add('SHOTS', _join(fields), entity_ids=(fact.subject_id,)
                   if fact.subject_id not in ('camera',) else (),
-                  shot_id=shot.shot_id, fact_ids=(fact.fact_id,), payload={'change': value})
+                  shot_id=shot.shot_id, fact_ids=(fact.fact_id,), payload={'change': value}, kind='CHANGE')
     # A last-frame coverage note when a character is nearly out of frame.
     frames = (scene.views.get(shot.shot_id) or {}).get('frames') or ()
     states = scene.compact.get('states') or {}
@@ -1683,17 +1717,21 @@ def _performance_into(scene, index, shot, start, end, confirmed, visibility, pen
                         {'entity_ids': tuple(item for item in mentioned),
                          'shot_id': shot.shot_id, 'fact_ids': (), 'protected': False,
                          'payload': {'author_text': direction.text, 'mentioned': mentioned,
+                                     'start_s': key[0], 'end_s': key[1], 'timed': direction.timed,
                                      'resolved_confirmed': tuple(confirmed)},
-                         'status': UNRESOLVED}))
+                         'status': UNRESOLVED, 'kind': 'PERFORMANCE_EVENT'}))
         if extra:
             pending.append((_join(['AUTHOR_CONFLICT', timing,
                                    'author_requires=' + ','.join(scene.code(item) for item in extra),
                                    'resolved_confirmed=' + (','.join(scene.code(item) for item in confirmed)
                                                             or 'none'),
                                    'resolved geometry wins; the author sentence is retained verbatim']),
-                            {'entity_ids': tuple(extra), 'shot_id': shot.shot_id,
+                            {'entity_ids': tuple(dict.fromkeys(extra + list(confirmed))), 'shot_id': shot.shot_id,
                              'fact_ids': (), 'protected': False,
-                             'payload': {'conflict': tuple(extra)}, 'status': UNRESOLVED}))
+                             'payload': {'conflict': tuple(extra), 'author_text': direction.text,
+                                         'start_s': key[0], 'end_s': key[1],
+                                         'resolved_confirmed': tuple(confirmed)}, 'status': UNRESOLVED,
+                             'kind': 'AUTHOR_CONFLICT'}))
     gesture_by_actor = OrderedDict()
     for picture, gesture in prep.gestures:
         matches = [entity for entity in prep.characters if entity.picture == picture]
@@ -1708,7 +1746,7 @@ def _performance_into(scene, index, shot, start, end, confirmed, visibility, pen
                                    f'gestures={len(unique)}', 'text_in=PERFORMANCE']),
                             {'entity_ids': (source_id,), 'shot_id': shot.shot_id,
                              'fact_ids': (), 'protected': False,
-                             'payload': {'gestures': unique}}))
+                             'payload': {'gestures': unique}, 'kind': 'PERFORMANCE_EVENT'}))
     if entries:
         index.note('SHOTS', 'PERFORMANCE: ' + ' '.join(entries))
     else:
@@ -1826,8 +1864,7 @@ def _audio(scene, index):
             prep.diagnostics.append(f'{speech.event_id}: speaker identity is unresolved.')
             continue
         addressee = prep.speech_addressees.get(speech.event_id)
-        addressee_entity = next((entity for entity in prep.characters
-                                 if entity.label == addressee), None)
+        addressee_ids = speech.addressee_ids
         voice = ''
         if prep.audio.get('speaker_id') == actor.key and prep.audio.get('voice_id'):
             voice = ' | voice=' + str(prep.audio['voice_id'])
@@ -1836,8 +1873,8 @@ def _audio(scene, index):
                             f'{_picture_tag(actor)} | {PROTECTED_MARK} | '
                             f'CODE={scene.code(actor.key)}{voice}')
         index.note(section, 'Addressee: ' + (addressee or 'not specified')
-                   + (f' | CODE={scene.code(addressee_entity.source_id)}'
-                      if addressee_entity is not None else ''))
+                   + (f" | CODE={','.join(scene.code(item) for item in addressee_ids)}"
+                      if addressee_ids else ''))
         index.note(section, f'Start: {_precise(speech.start_s)} s | End: '
                             f'{_precise(speech.end_s)} s | Language: {speech.language}')
         index.note(section, 'Exact dialogue: ' + speech.text)
@@ -1845,8 +1882,8 @@ def _audio(scene, index):
                                   f'speaker={scene.code(actor.key)}',
                                   f'subject=S{prep.numbers[actor.key]}',
                                   f'picture={_picture_label(actor)}',
-                                  'addressee=' + (scene.code(addressee_entity.source_id)
-                                                  if addressee_entity is not None else 'unassigned'),
+                                  'addressee=' + (','.join(scene.code(item) for item in addressee_ids)
+                                                  if addressee_ids else 'unassigned'),
                                   f'language={speech.language}',
                                   f'{_precise(speech.start_s)}–{_precise(speech.end_s)}',
                                   'status=' + ('complete' if registry.speech_complete
@@ -1854,8 +1891,8 @@ def _audio(scene, index):
                                   'voice_ref=' + (str(prep.audio.get('voice_id'))
                                                   if prep.audio.get('speaker_id') == actor.key
                                                   and prep.audio.get('voice_id') else 'unassigned')]),
-                  entity_ids=(actor.key,), fact_ids=(),
-                  payload={'speech': speech, 'addressee': addressee},
+                  entity_ids=(actor.key,) + tuple(addressee_ids), fact_ids=(),
+                  payload={'speech': speech, 'addressee_ids': addressee_ids}, kind='SPEECH_EVENT',
                   status=DIRECT)
         crossing = []
         for shot in shots[1:]:
@@ -2096,6 +2133,78 @@ SECTION_ORDER = ('CONTEXT HEADER', 'IDENTITY', 'REFERENCE MANIFEST', 'ENTITY REG
                  'AUDIO', 'DATA LIMITATIONS')
 
 
+def _json_value(value):
+    from .projection import Entity
+    if isinstance(value, Entity):
+        return {'entity_id': value.key}
+    if isinstance(value, Enum):
+        return value.value
+    if isinstance(value, Decimal):
+        return str(value)
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    if is_dataclass(value):
+        return {field.name: _json_value(getattr(value, field.name)) for field in fields(value)}
+    if isinstance(value, dict):
+        return {str(key): _json_value(item) for key, item in value.items()}
+    if isinstance(value, (set, frozenset)):
+        return [_json_value(item) for item in sorted(value, key=str)]
+    if isinstance(value, (list, tuple)):
+        return [_json_value(item) for item in value]
+    if hasattr(value, 'tolist'):
+        return _json_value(value.tolist())
+    raise TypeError(f'Context-IR contains unsupported {type(value).__name__}')
+
+
+def _structured_context(scene, index, coverage, unmapped):
+    from .semantic_v2.registry_digest import payload_sha256
+    prep = scene.prep
+    pictures = sorted({int(item) for item in re.findall(r'<Picture\s+(\d+)>', prep.scene)})
+    character_pictures = {entity.picture for entity in prep.characters if entity.picture is not None}
+    return {
+        'schema': 'spatialdirector.resolved_context/1', 'version': 1,
+        'registry_sha256': payload_sha256(scene.registry_snapshot),
+        'title': prep.title,
+        'identities': [{'entity_id': entity.source_id, 'label': entity.label,
+                        'subject_number': prep.numbers[entity.source_id],
+                        'picture_number': entity.picture,
+                        'appearance': (prep.appearances.get(entity.source_id) or {}).get('description') or ''}
+                       for entity in prep.characters],
+        'environment': {'subject_number': len(prep.characters) + 1,
+                        'label': prep.title if prep.title != 'Resolved take' else 'Environment', 'pictures': pictures,
+                        'identity_pictures': [item for item in pictures if item not in character_pictures],
+                        'author_text': prep.scene, 'description': prep.environment},
+        'video': _json_value(prep.video), 'audio': _json_value(prep.audio),
+        'references': {'video': _json_value(prep.video), 'audio': _json_value(prep.audio),
+                       'environment_pictures': pictures},
+        'performance': {'events': _json_value(prep.events), 'directions': _json_value(prep.directions),
+                        'gestures': _json_value(prep.gestures), 'sound': _json_value(prep.sound)},
+        'speech': {'event_ids': [event.event_id for event in scene.registry.speech]},
+        'staging': {'support_ids': list(prep.support_ids), 'support_id': prep.support_id,
+                    'support_label': prep.support_label, 'support_axis': prep.support_axis},
+        'shots': [_json_value(shot) for shot in scene.registry.shots],
+        'symbols': {entry.code: entry.id for entry in scene.symbols.entries
+                    if entry.id in scene.registry.entity_map()},
+        'unresolved_entities': [{'entity_id': entry.id, 'code': entry.code,
+                                 'label': entry.label, 'kind': entry.kind}
+                                for entry in scene.symbols.entries
+                                if entry.id not in scene.registry.entity_map()],
+        'records': [{'record_id': record.record_id, 'section': record.section,
+                     'kind': record.kind, 'entity_ids': list(record.entity_ids),
+                     'shot_id': record.shot_id, 'fact_ids': list(record.fact_ids),
+                     'protected': record.protected, 'status': record.status,
+                     'data': _json_value(record.payload)}
+                    for record in index.records],
+        'coverage': dict(coverage), 'unmapped_fact_ids': [fact.fact_id for fact in unmapped],
+        'metadata': {'entity_count': len(scene.registry.entities),
+                     'character_count': len(prep.characters), 'shot_count': len(scene.registry.shots),
+                     'fact_count': len(scene.registry.facts), 'speech_count': len(scene.registry.speech),
+                     'record_count': len(index.records)},
+        'diagnostics': list(prep.diagnostics),
+        'original_take': prep.original_take,
+    }
+
+
 def render(prep, *, analysis=None, compact=None, spatial_context=None, peripheral=None,
            report_object_occlusion=False, peripheral_enabled=True):
     """Render the compact Context-IR card for one resolved take."""
@@ -2137,7 +2246,8 @@ def render(prep, *, analysis=None, compact=None, spatial_context=None, periphera
         diagnostics.append(f'{len(unmapped)} resolved facts are not expressed by any compact '
                            'record; see CONTEXT HEADER UNMAPPED.')
     return ResolvedScene('\n'.join(lines).rstrip() + '\n', tuple(trace), tuple(diagnostics),
-                         context_status='COMPLETE')
+                         context_status='COMPLETE',
+                         structured_context=_structured_context(scene, index, coverage, unmapped))
 
 
 class _Bare:

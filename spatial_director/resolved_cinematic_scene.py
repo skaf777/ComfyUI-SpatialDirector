@@ -29,6 +29,7 @@ class ResolvedScene:
     sources: tuple
     diagnostics: tuple
     context_status: str = 'INCOMPLETE'
+    structured_context: dict | None = None
 
 
 RCS_VERSION = '2.1'
@@ -547,6 +548,7 @@ class _FootprintBox:
         self.half = (float(entity.width_m) / 2, float((entity.height_m or 0)) / 2,
                      float(entity.depth_m) / 2)
         self.right = (math.cos(yaw), 0.0, -math.sin(yaw))
+        self.up = (0.0, 1.0, 0.0)
         self.forward = (math.sin(yaw), 0.0, math.cos(yaw))
 
 
@@ -1109,16 +1111,11 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
              registry_snapshot=None):
     """Resolve the shared scene card inputs once, before any section is written."""
     from .semantic_v2.registry_digest import registry_snapshot as _snapshot
-    # One canonical snapshot of the source registry, taken before the card relabels names or
-    # re-resolves speech. That exact payload is what SPATIAL_FACTS_JSON carries and what the
-    # RCS header must declare.
+    # The card and SPATIAL_FACTS_JSON share this canonical source snapshot.
     if registry_snapshot is None:
         registry_snapshot = _snapshot(registry)
     metadata, diagnostics = _metadata(reference_metadata)
     storyboard_text = storyboard_text or registry.author_text or ''
-    speech, speech_complete, speech_unresolved, speech_data = _rcs_speech(registry, storyboard_text)
-    registry = replace(registry, speech=speech, speech_complete=speech_complete,
-                       speech_unresolved=speech_unresolved)
     registry, name_diagnostics = _english_entities(registry)
     diagnostics.extend(name_diagnostics)
     _assert_same_source(registry_snapshot, registry)
@@ -1187,7 +1184,11 @@ def _prepare(registry, *, original_take='', reference_metadata='', storyboard_te
                    for when, body in events):
                 direction_diagnostics.append(f'Storyboard shot {direction.shot}: {actor.label} head action differs in timing from the original take; both sources retained.')
     diagnostics.extend(direction_diagnostics)
-    speech_addressees = _speech_addressees(speech_data, characters)
+    character_labels = {item.source_id: item.label for item in characters}
+    speech_addressees = {
+        event.event_id: ', '.join(character_labels[item] for item in event.addressee_ids)
+        for event in registry.speech if event.addressee_ids
+    }
     appearance_registry = registry
     if original_take:
         appearance_registry = replace(registry, author_text=original_take)

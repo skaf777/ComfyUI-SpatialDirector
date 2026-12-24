@@ -119,7 +119,14 @@ def _resolve_sources(rcs_text: str, facts_text: str):
     if not registry.speech_complete:
         raise DirectorError('structured speech is incomplete: ' +
                             ('; '.join(registry.speech_unresolved) or 'contract marked incomplete'))
-    card = parse_rcs(rcs_text, registry)
+    from ..semantic_v2.structured_context_adapter import card_from_sources
+    try:
+        card = card_from_sources(parsed, rcs_text)
+    except ContractError as exc:
+        raise DirectorError(f'SPATIAL_FACTS_JSON rejected: {exc}') from exc
+    if card is None:
+        card = parse_rcs(rcs_text, registry)
+    _same_run(card, registry, rcs_text, require_context=False)
     scene = build_protected_scene(registry, card)
     packet = DirectorPacket(
         schema=PACKET_SCHEMA,
@@ -159,6 +166,13 @@ def _same_run(card, registry, rcs_text: str, *, require_context: bool = True) ->
     character, shot, fact and speech counts of that run; a disagreement means the files come
     from different renders and the compilation stops.
     """
+    if getattr(card, 'structured', False):
+        expected = tuple((shot.shot_id, shot.frame_indices[0], shot.frame_indices[-1])
+                         for shot in sorted(registry.shots, key=lambda item: item.index))
+        actual = tuple((shot.shot_id, shot.first_frame, shot.last_frame) for shot in card.shots)
+        if actual != expected:
+            raise DirectorError('structured context shot identities or frame ranges disagree with registry')
+        return
     version = (card.version or '').lstrip('vV')
     if require_context and not version.startswith('2.'):
         raise DirectorError('protected placeholders require RESOLVED_CINEMATIC_SCENE v2.1 or '

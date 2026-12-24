@@ -15,6 +15,7 @@ from . import COMPILER_VERSION, SCHEMA
 from .facts import FactRegistry, registry_from_json
 from .registry_digest import canonical_json_bytes, payload_sha256, registry_snapshot
 
+CONTEXT_SCHEMA = 'spatialdirector.semantic_facts/2.1'
 
 class ContractError(ValueError):
     """The structured contract is missing, malformed or internally inconsistent."""
@@ -45,6 +46,19 @@ def contract_from_registry(registry: FactRegistry, generator: str = 'SpatialDire
     return contract_from_snapshot(registry_snapshot(registry), generator)
 
 
+def contract_with_context(snapshot: dict, context: dict, rcs_text: str) -> dict:
+    import hashlib
+    import re
+    result = contract_from_snapshot(snapshot)
+    result['schema'] = CONTEXT_SCHEMA
+    result['structured_context'] = context
+    result['context_sha256'] = payload_sha256(context)
+    result['rcs_sha256'] = hashlib.sha256(rcs_text.encode('utf-8')).hexdigest()
+    result['rcs_normalized_sha256'] = hashlib.sha256(
+        re.sub(r'\s+', ' ', rcs_text).strip().encode('utf-8')).hexdigest()
+    return result
+
+
 def dump_contract(contract: dict) -> str:
     return canonical_json_bytes(contract).decode('utf-8')
 
@@ -60,19 +74,27 @@ def looks_like_contract(text: str) -> bool:
         data = json.loads(stripped)
     except (TypeError, json.JSONDecodeError):
         return False
-    return isinstance(data, dict) and data.get('schema') == SCHEMA
+    return isinstance(data, dict) and data.get('schema') in (SCHEMA, CONTEXT_SCHEMA)
 
 
 class ParsedContract:
-    __slots__ = ('registry', 'sha256', 'generator', 'compiler', 'payload')
+    __slots__ = ('registry', 'sha256', 'generator', 'compiler', 'payload', 'context', 'rcs_sha256', 'rcs_normalized_sha256', 'context_error')
 
-    def __init__(self, registry, sha256, generator, compiler, payload=None):
+    def __init__(self, registry, sha256, generator, compiler, payload=None, context=None, rcs_sha256=None, rcs_normalized_sha256=None, context_error=None):
         self.registry = registry
         self.sha256 = sha256
         self.generator = generator
         self.compiler = compiler
         #: The registry body exactly as received on the wire, before parsing.
         self.payload = payload
+        self.context = context
+        self.rcs_sha256 = rcs_sha256
+        self.rcs_normalized_sha256 = rcs_normalized_sha256
+        self.context_error = context_error
+
+    @property
+    def structured_context(self):
+        return self.context
 
 
 def parse_contract(text: str) -> ParsedContract:
@@ -83,7 +105,7 @@ def parse_contract(text: str) -> ParsedContract:
         raise ContractError('spatial facts contract is not valid JSON') from exc
     if not isinstance(data, dict):
         raise ContractError('spatial facts contract must be an object')
-    if data.get('schema') != SCHEMA:
+    if data.get('schema') not in (SCHEMA, CONTEXT_SCHEMA):
         raise ContractError(f'unsupported contract schema {data.get("schema")!r}; '
                             f'expected {SCHEMA}')
     body = data.get('registry')
@@ -98,8 +120,23 @@ def parse_contract(text: str) -> ParsedContract:
     if declared is not None and declared != actual:
         raise ContractError('spatial facts contract checksum does not match its registry')
     _validate_identity(registry)
+    context = data.get('structured_context')
+    if data.get('schema') == CONTEXT_SCHEMA:
+        if not isinstance(context, dict) or context.get('schema') != 'spatialdirector.resolved_context/1':
+            raise ContractError('structured resolved context is missing or unsupported')
+        if data.get('context_sha256') != payload_sha256(context):
+            raise ContractError('structured resolved context checksum does not match')
+        if context.get('registry_sha256') != actual:
+            raise ContractError('structured resolved context and registry do not match')
+        if not isinstance(data.get('rcs_sha256'), str) or len(data['rcs_sha256']) != 64:
+            raise ContractError('structured resolved context has no RCS checksum')
+        if not isinstance(data.get('rcs_normalized_sha256'), str) or len(data['rcs_normalized_sha256']) != 64:
+            raise ContractError('structured resolved context has no normalized RCS checksum')
     return ParsedContract(registry, actual, str(data.get('generator') or ''),
-                          str(data.get('compiler') or ''), payload=body)
+                          str(data.get('compiler') or ''), payload=body, context=context,
+                          rcs_sha256=data.get('rcs_sha256'),
+                          rcs_normalized_sha256=data.get('rcs_normalized_sha256'),
+                          context_error=data.get('context_error'))
 
 
 def _validate_identity(registry: FactRegistry) -> None:
@@ -123,3 +160,7 @@ def _validate_identity(registry: FactRegistry) -> None:
     for speech in registry.speech:
         if speech.actor_id not in actor_ids:
             raise ContractError(f'{speech.event_id}: speech actor is not a character')
+        if (len(speech.addressee_ids) != len(set(speech.addressee_ids)) or
+                speech.actor_id in speech.addressee_ids or
+                any(item not in actor_ids for item in speech.addressee_ids)):
+            raise ContractError(f'{speech.event_id}: invalid addressee_ids {speech.addressee_ids!r}')

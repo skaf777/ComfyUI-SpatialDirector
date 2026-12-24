@@ -99,9 +99,10 @@ class SpeechBinding:
     start_s: Decimal
     end_s: Decimal
     addressee: str | None = None
+    addressee_ids: tuple[str, ...] = ()
 
     def to_json(self) -> dict:
-        return {
+        data = {
             'event_id': self.event_id,
             'actor_id': self.actor_id,
             'picture': self.picture,
@@ -111,6 +112,9 @@ class SpeechBinding:
             'end_s': format_seconds(self.end_s),
             'addressee': self.addressee,
         }
+        if self.addressee_ids:
+            data['addressee_ids'] = list(self.addressee_ids)
+        return data
 
     @classmethod
     def from_json(cls, data: dict) -> 'SpeechBinding':
@@ -123,6 +127,7 @@ class SpeechBinding:
             start_s=Decimal(str(data['start_s'])),
             end_s=Decimal(str(data['end_s'])),
             addressee=None if data.get('addressee') is None else str(data['addressee']),
+            addressee_ids=tuple(data.get('addressee_ids') or ()),
         )
 
 
@@ -132,14 +137,18 @@ class PerformanceSource:
     source_id: str
     text: str
     at_s: Decimal | None = None
+    end_s: Decimal | None = None
 
     def to_json(self) -> dict:
-        return {
+        data = {
             'shot_id': self.shot_id,
             'source_id': self.source_id,
             'text': self.text,
             'at_s': None if self.at_s is None else format_seconds(self.at_s),
         }
+        if self.end_s is not None:
+            data['end_s'] = format_seconds(self.end_s)
+        return data
 
     @classmethod
     def from_json(cls, data: dict) -> 'PerformanceSource':
@@ -148,6 +157,7 @@ class PerformanceSource:
             source_id=str(data['source_id']),
             text=str(data['text']),
             at_s=None if data.get('at_s') is None else Decimal(str(data['at_s'])),
+            end_s=None if data.get('end_s') is None else Decimal(str(data['end_s'])),
         )
 
 

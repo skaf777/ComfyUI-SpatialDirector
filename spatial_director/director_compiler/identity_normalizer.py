@@ -963,14 +963,15 @@ def _speech_dictionary_findings(prompt, context, declarations):
         else:
             check(event.actor_id, event.subject_number, event.actor_label,
                   event.picture_number, 'SPEECH_SPEAKER_BINDING', 'speaker')
-        if getattr(event, 'addressee_id', None):
-            target = (context.subject_for_entity(event.addressee_id)
+        target_ids = getattr(event, 'addressee_ids', ()) or ((event.addressee_id,) if getattr(event, 'addressee_id', None) else ())
+        for target_id in target_ids:
+            target = (context.subject_for_entity(target_id)
                       if hasattr(context, 'subject_for_entity') else None)
             if target is not None:
-                check(event.addressee_id, target.subject_number, target.label,
+                check(target_id, target.subject_number, target.label,
                       target.picture_number, 'SPEECH_ADDRESSEE_BINDING', 'addressee')
             elif getattr(event, 'addressee_number', None) is not None:
-                check(event.addressee_id, event.addressee_number,
+                check(target_id, event.addressee_number,
                       getattr(event, 'addressee_label', '') or '',
                       None, 'SPEECH_ADDRESSEE_BINDING', 'addressee')
     return findings

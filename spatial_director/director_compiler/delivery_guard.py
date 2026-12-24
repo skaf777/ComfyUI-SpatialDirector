@@ -116,9 +116,13 @@ def resolve_transport(card, text='', *, author_text=''):
     result['production_profile'] = {'previs', 'audio'} <= defaulted
     if result['pictures'] is not None:
         expected = {x.picture_number for x in card.identities if x.picture_number is not None}
-        expected.update(map(int, PICTURE.findall(card.environment_text or '')))
+        if getattr(card, 'structured', False):
+            expected.update(card.environment_pictures)
+        else:
+            expected.update(map(int, PICTURE.findall(card.environment_text or '')))
         environment = getattr(card, 'environment', None)
-        expected.update(map(int, PICTURE.findall(getattr(environment, 'description', '') or '')))
+        if not getattr(card, 'structured', False):
+            expected.update(map(int, PICTURE.findall(getattr(environment, 'description', '') or '')))
         if expected - set(result['pictures']):
             raise ValueError(f'PICTURE_TRANSPORT_CONFLICT: missing declared images {sorted(expected - set(result["pictures"]))}')
     return result
@@ -286,14 +290,24 @@ def build_spec(registry, card, transport, codes):
         known = known and set(opening) == {e for e,g in grouped.items() if len(g)==1 and g[0].typed_value().category=='V'}
         # VISIBILITY_SCOPE is derived from raster samples, not from intended cast.
         scopes = [r for r in card.records if r.shot_id == sid and r.section == 'SHOTS'
-                  and re.search(r'\bVISIBILITY_SCOPE\s*\|', r.text)]
+                  and (r.kind == 'VISIBILITY_SCOPE' if getattr(card, 'structured', False)
+                       else re.search(r'\bVISIBILITY_SCOPE\s*\|', r.text))]
         moves = [f for f in registry.in_shot(sid) if _enum(f.predicate) == 'visibility_change'
                  and f.subject_id in chars]
         scope = scopes[0] if len(scopes)==1 else None
         exact = False
         union = None
         absent = []
-        if scope is not None and 'sampled_states_missing=' not in scope.text:
+        if scope is not None and getattr(card, 'structured', False):
+            data = scope.data or {}
+            if not data.get('missing'):
+                union = set(data.get('union', ()))
+                common = set(data.get('common', ()))
+                full_frames = data.get('frame_count') == shot.last_frame-shot.first_frame+1
+                if full_frames:
+                    absent = sorted(set(chars) - union)
+                exact = known and common == union and full_frames and not moves and union == set(opening)
+        elif scope is not None and 'sampled_states_missing=' not in scope.text:
             # RCS records carry compact P-codes, not source IDs. Parse only the
             # explicit visibility keys; never infer membership from all tokens.
             fields = dict((k.strip(),v.strip()) for token in scope.text.split('|')

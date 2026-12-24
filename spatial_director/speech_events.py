@@ -211,7 +211,7 @@ def normalize_speech_block(data, pictures, characters, *, start_s=None, end_s=No
             raise ValueError(f'Duplicate speech event_id: {event_id}')
         used_ids.add(event_id)
     allowed = {'event_id', 'actor_id', 'picture', 'language', 'start_s', 'end_s', 'text',
-               'source_quote', 'actor_name', 'original_start_s', 'original_end_s', 'addressee'}
+               'source_quote', 'actor_name', 'original_start_s', 'original_end_s', 'addressee', 'addressee_ids'}
     required = {'actor_id', 'picture', 'language', 'start_s', 'end_s', 'text'}
     for index, source in enumerate(raw, 1):
         event = dict(source)
@@ -242,6 +242,12 @@ def normalize_speech_block(data, pictures, characters, *, start_s=None, end_s=No
         for field in ('actor_name', 'source_quote', 'addressee'):
             if field in event and event[field] is not None and not isinstance(event[field], str):
                 raise ValueError(f'invalid speech {field}')
+        if 'addressee_ids' in event:
+            ids = event['addressee_ids']
+            if not isinstance(ids, list) or any(not isinstance(item, str) or item not in characters for item in ids):
+                raise ValueError(f"{event['event_id']}: invalid speech addressee_ids {ids!r}")
+            if len(ids) != len(set(ids)) or actor_id in ids:
+                raise ValueError(f"{event['event_id']}: duplicate or self speech addressee_ids {ids!r}")
         for field in ('start_s', 'end_s'):
             value = event[field]
             if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):

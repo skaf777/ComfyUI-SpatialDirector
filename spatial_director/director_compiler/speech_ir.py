@@ -87,8 +87,10 @@ def speech_ir_events(registry, card) -> list[dict]:
                 f'{_INVALID}: {record.event_id} carries Picture {record.picture} but '
                 f'{record.actor_id!r} is bound to <Picture {picture_number}>')
         source = parsed[index] if aligned else None
-        addressee = _addressee_by_label(
-            registry, getattr(source, 'addressee', None)) if source is not None else None
+        target_ids = record.addressee_ids
+        addressee = (registry.entity_map().get(target_ids[0]) if len(target_ids) == 1 else
+                     _addressee_by_label(registry, getattr(source, 'addressee', None))
+                     if not target_ids and source is not None else None)
         events.append({
             'event_id': str(record.event_id),
             'actor_id': str(record.actor_id),
@@ -100,6 +102,7 @@ def speech_ir_events(registry, card) -> list[dict]:
             'start_s': f'{Decimal(record.start_s):.3f}',
             'end_s': f'{Decimal(record.end_s):.3f}',
             'addressee_id': addressee.source_id if addressee is not None else None,
+            'addressee_ids': list(target_ids) if target_ids else ([addressee.source_id] if addressee else []),
             'addressee_label': str(addressee.label) if addressee is not None else None,
             'addressee_number': (identities.get(addressee.source_id, (None, None, None))[1]
                                  if addressee is not None else None),
@@ -190,6 +193,13 @@ def deserialize_typed_speech(events, subjects, *, duration_s=None):
                 f'{_INVALID}: {event_id} ends at {end} s, after the take duration '
                 f'{duration_s} s')
         addressee_id = raw.get('addressee_id')
+        target_ids = raw.get('addressee_ids', [addressee_id] if addressee_id else [])
+        if (not isinstance(target_ids, list) or
+                any(not isinstance(item, str) or item not in known or item == actor_id for item in target_ids) or
+                len(target_ids) != len(set(target_ids))):
+            raise SpeechIRError(f'{_INVALID}: {event_id} has invalid addressee_ids {target_ids!r}')
+        if addressee_id and target_ids != [addressee_id]:
+            raise SpeechIRError(f'{_INVALID}: {event_id} addressee_id and addressee_ids disagree')
         addressee = None
         if addressee_id:
             if not isinstance(addressee_id, str):
@@ -212,5 +222,6 @@ def deserialize_typed_speech(events, subjects, *, duration_s=None):
             end_s=end,
             addressee_id=addressee.entity_id if addressee is not None else None,
             addressee_label=addressee.label if addressee is not None else None,
-            addressee_number=addressee.subject_number if addressee is not None else None))
+            addressee_number=addressee.subject_number if addressee is not None else None,
+            addressee_ids=tuple(target_ids)))
     return tuple(result)

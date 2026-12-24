@@ -36,6 +36,31 @@ from .ontology import Certainty, CoordinateFrame, Predicate, Source, TemporalSco
 _EPS = Decimal('0.000001')
 
 
+def _speech_addressee_ids(event, names):
+    if 'addressee_ids' in event:
+        return tuple(event['addressee_ids'])
+    text = event.get('addressee')
+    if not text or not text.strip():
+        return ()
+    # Import the explicitly authored list only when every item identifies one entity.
+    lookup = {}
+    for entity_id, name in names.items():
+        for label in {entity_id.casefold(), str(name).casefold()}:
+            lookup.setdefault(label, set()).add(entity_id)
+    whole = lookup.get(text.strip().casefold(), set())
+    parts = ([text.strip()] if len(whole) == 1 else
+             re.split(r'\s*,\s*(?:and\s+)?|\s+and\s+', text.strip(), flags=re.I))
+    ids = []
+    for part in parts:
+        matches = lookup.get(part.strip().casefold(), set())
+        if len(matches) != 1:
+            raise ValueError(f"{event['event_id']}: unknown or ambiguous addressee {part!r} in {text!r}")
+        ids.append(next(iter(matches)))
+    if len(ids) != len(set(ids)) or event['actor_id'] in ids:
+        raise ValueError(f"{event['event_id']}: duplicate or self addressee in {text!r}")
+    return tuple(ids)
+
+
 def _picture(value) -> int | None:
     if value is None:
         return None
@@ -1029,12 +1054,23 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
                                       take_start_s=Decimal('0'),
                                       take_end_s=d(analysis.get('duration_s')),
                                       require_structured=CONTRACT_OPEN in (prompt or ''))
-    speech = tuple(SpeechRecord(
-        event['event_id'], event['actor_id'], int(event['picture']), event['language'],
-        event['text'], Decimal(str(event['start_s'])), Decimal(str(event['end_s'])),
-        event.get('source_quote')) for event in speech_block.get('events', []))
-    unresolved = tuple(str(item) for item in speech_block.get('unresolved') or ())
-    complete = bool(speech_block.get('complete', True))
+    speech = []
+    address_errors = []
+    character_names = {entity.key: names.get(entity.key, entity.name)
+                       for entity in ordered if entity.is_human}
+    for event in speech_block.get('events', []):
+        try:
+            addressee_ids = _speech_addressee_ids(event, character_names)
+        except ValueError as exc:
+            address_errors.append(str(exc))
+            addressee_ids = ()
+        speech.append(SpeechRecord(
+            event['event_id'], event['actor_id'], int(event['picture']), event['language'],
+            event['text'], Decimal(str(event['start_s'])), Decimal(str(event['end_s'])),
+            event.get('source_quote'), addressee_ids))
+    speech = tuple(speech)
+    unresolved = tuple(str(item) for item in speech_block.get('unresolved') or ()) + tuple(address_errors)
+    complete = bool(speech_block.get('complete', True)) and not address_errors
     if not complete:
         diagnostics.append('Structured speech block is incomplete: ' +
                            ('; '.join(unresolved) if unresolved else 'unresolved speech lines'))

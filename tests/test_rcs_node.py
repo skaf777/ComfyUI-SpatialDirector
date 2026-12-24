@@ -35,8 +35,12 @@ class RCSNodeTests(unittest.TestCase):
             self.assertIn('Solo smiles', first.args[8])
             self.assertNotIn('<Video 4>', first.args[8])
             self.assertIn('<Video 4>', second.args[8])
-            for i in (0, 1, 2, 3, 5, 6, 7):
+            for i in (0, 1, 2, 3, 5, 6):
                 self.assertEqual(first.args[i], second.args[i])
+            first_facts, second_facts = json.loads(first.args[7]), json.loads(second.args[7])
+            self.assertEqual(first_facts['registry'], second_facts['registry'])
+            self.assertEqual(first_facts['sha256'], second_facts['sha256'])
+            self.assertEqual(second_facts['structured_context']['video']['number'], 4)
             self.assertTrue(torch.equal(first.args[4], second.args[4]))
             self.assertIn('SHOTS', second.args[8])
             without_original = nodes.SpatialDirectorRender.execute(story, json.dumps(sc), .125)
@@ -72,22 +76,20 @@ class RCSNodeTests(unittest.TestCase):
             self.assertIn('Exact dialogue: ' + quote, audio)
             self.assertEqual(1, audio.count('Exact dialogue:'))
 
-            for block in ('', '\n[SPEECH EVENTS]\n{bad json}\n[/SPEECH EVENTS]',
-                          '\n[SPEECH EVENTS]\n' + json.dumps({'schema': 'spatialdirector.speech/1',
-                                                              'events': [{}]}) + '\n[/SPEECH EVENTS]'):
-                with warnings.catch_warnings():
-                    warnings.simplefilter('ignore', RuntimeWarning)
-                    result = nodes.SpatialDirectorRender.execute(storyboard(cam, body) + block, json.dumps(sc), 1)
-                audio = result.args[8].split('[AUDIO]', 1)[1].split('[/AUDIO]', 1)[0]
-                self.assertIn('Structured speech unavailable or incomplete:', audio)
-                self.assertNotIn('Exact dialogue:', audio)
+            for block, reason in (
+                    ('\n[SPEECH EVENTS]\n{bad json}\n[/SPEECH EVENTS]', 'invalid.*SPEECH EVENTS.*JSON'),
+                    ('\n[SPEECH EVENTS]\n' + json.dumps({'schema': 'spatialdirector.speech/1',
+                                                        'events': [{}]}) + '\n[/SPEECH EVENTS]',
+                     'speech event fields: missing')):
+                with self.assertRaisesRegex(ValueError, reason):
+                    nodes.SpatialDirectorRender.execute(storyboard(cam, body) + block, json.dumps(sc), 1)
             prose = storyboard(cam, '[TAKE PROMPT]\nShot 1 | 00:00.000–00:01.000 | static | '
                                '<Picture 1> — Niza says in English from 00:00.100 to 00:00.800: "Hello."')
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', RuntimeWarning)
                 result = nodes.SpatialDirectorRender.execute(prose, json.dumps(sc), 1)
             audio = result.args[8].split('[AUDIO]', 1)[1].split('[/AUDIO]', 1)[0]
-            self.assertIn('[SPEECH EVENTS] block is missing', audio)
+            self.assertIn('Structured speech unavailable or incomplete: unrecognized speech line', audio)
             self.assertNotIn('Exact dialogue:', audio)
         finally:
             nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = previous

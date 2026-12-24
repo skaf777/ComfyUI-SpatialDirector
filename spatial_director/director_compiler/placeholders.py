@@ -1020,11 +1020,9 @@ def _composition_text(packet, registry, shot, notes) -> tuple[str, tuple[str, ..
 
 def _speech_text(packet, record) -> str:
     speaker = _identity(packet, record.actor_id)
-    addressee = None
-    if record.addressee:
-        for subject in packet.subjects:
-            if subject.entity_id == record.addressee:
-                addressee = subject.label
+    targets = record.addressee_ids or ((record.addressee,) if record.addressee else ())
+    labels = {subject.entity_id: subject.label for subject in packet.subjects}
+    addressee = ', '.join(labels[target] for target in targets)
     text = f'{speaker} says'
     if addressee:
         text += f' to {addressee}'
@@ -1038,6 +1036,12 @@ def _speech_text(packet, record) -> str:
 
 
 def _record_owner(record) -> str:
+    if hasattr(record, 'kind'):
+        if record.kind in ('CAMERA', 'CAMERA_KEYFRAMES'):
+            return 'CAMERA'
+        if record.kind == 'CAST':
+            return 'CAST'
+        return 'COMPOSITION'
     if 'pos=' in record.text:
         return 'CAMERA'
     if '| <Subject ' in record.text:
@@ -1066,7 +1070,14 @@ def build_protected_packet(registry, card, packet, rcs_text: str) -> Placeholder
     fragments: list[ProtectedFragment] = []
 
     layout_text, layout_facts = _world_layout(packet, registry, notes)
-    staging_text = _staging_text(packet)
+    if getattr(card, 'structured', False):
+        from ..semantic_v2.prompt_contract import build_prompt_contract
+        semantic = build_prompt_contract(registry, card)
+        staging_text = ' '.join(item.requirement for item in semantic.obligations
+                                if item.shot_id is None and item.category == 'STAGING')
+        staging_text = _annotate_labels(staging_text, packet)
+    else:
+        staging_text = _staging_text(packet)
     if not staging_text:
         staging_text = 'No character staging is resolved for this take.'
     fragments.append(_fragment(WORLD_LAYOUT, 'WORLD', None,
@@ -1095,7 +1106,7 @@ def build_protected_packet(registry, card, packet, rcs_text: str) -> Placeholder
     for index, record in enumerate(packet.speech, 1):
         fragments.append(_fragment(f'{{{{SD:SPEECH:A{index}}}}}', 'SPEECH', None,
                                    (record.actor_id,) +
-                                   ((record.addressee,) if record.addressee else ()),
+                                   (record.addressee_ids or ((record.addressee,) if record.addressee else ())),
                                    (), (), _speech_text(packet, record)))
 
     covered = {fact_id for fragment in fragments for fact_id in fragment.fact_ids}

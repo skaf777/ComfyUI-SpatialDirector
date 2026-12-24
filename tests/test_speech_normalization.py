@@ -123,6 +123,62 @@ class SpeechNormalizationTests(unittest.TestCase):
         self.assertIn('5.000', speech[0].requirement)
         self.assertIn('8.300', speech[0].requirement)
 
+        # A derived storyboard may contain an addressee that the RCS cannot resolve
+        # as one character. It must not erase the already imported speech event.
+        group_event = dict(EVENT, addressee='Irma and Chara')
+        result = serialize(registry, storyboard_text=prompt([group_event]), version='2.0')
+        self.assertIn(EVENT['text'], result.text)
+        _, _, group_card = build_contract_from_sources(result.text, facts)
+        self.assertEqual(group_card.speech[0].text, EVENT['text'])
+
+    def test_explicit_group_is_resolved_once(self):
+        from spatial_director.semantic_v2.extract import _speech_addressee_ids
+        names = {'irma': 'Irma', 'niza': 'Niza', 'chara': 'Chara', 'tair': 'Tair'}
+        event = {'event_id': 'speech_01', 'actor_id': 'irma',
+                 'addressee': 'Niza, Chara and Tair'}
+        self.assertEqual(_speech_addressee_ids(event, names), ('niza', 'chara', 'tair'))
+        with self.assertRaisesRegex(ValueError, 'unknown or ambiguous'):
+            _speech_addressee_ids(dict(event, addressee='Niza and Unknown'), names)
+
+    def test_group_addresses_survive_contract_and_director(self):
+        from spatial_director.director_compiler import build_packet
+        people = [('niza', 'Niza', 1), ('chara', 'Chara', 2),
+                  ('irma', 'Irma', 3), ('tair', 'Tair', 4)]
+        document = scene(characters=[character(key, label, (index, 0, 3),
+                                                picture=f'Picture {pic}')
+                                     for index, (key, label, pic) in enumerate(people)])
+        camera = camera_doc([shot('s1', 0, 10, [keyframe(0, (0, 1.6, 0), (0, 1.2, 3))])], 10)
+        text = prompt([dict(EVENT, addressee='Niza, Chara and Tair')])
+        parsed_camera, source = read_camera(storyboard(camera, text))
+        analysis = analyze_scene(document, parsed_camera, 10)
+        registry = build_registry(analysis, None, None, prompt=source, context=RenderContext(analysis))
+        facts = dump_contract(contract_from_registry(registry))
+        restored = parse_contract(facts).registry
+        self.assertEqual(restored.speech[0].addressee_ids, ('niza', 'chara', 'tair'))
+        rcs = serialize(registry, storyboard_text=source, version='2.0').text
+        self.assertIn('Addressee: Niza, Chara, Tair', rcs)
+        packet, request = build_packet(rcs, facts)
+        self.assertEqual(packet.speech[0].addressee_ids, ('niza', 'chara', 'tair'))
+        self.assertEqual(json.loads(request)['shots'][0]['speech_events'][0]['addressee_ids'],
+                         ['niza', 'chara', 'tair'])
+        from spatial_director.director_compiler.speech_ir import speech_ir_events, deserialize_typed_speech
+        from spatial_director.director_compiler.final_validation import CanonicalSubject
+        card = build_contract_from_sources(rcs, facts)[2]
+        speech_data = speech_ir_events(restored, card)
+        self.assertEqual(speech_data[0]['addressee_ids'], ['niza', 'chara', 'tair'])
+        subjects = tuple(CanonicalSubject(s.entity_id, s.label, s.subject_number, s.picture_number)
+                         for s in packet.subjects)
+        canonical = deserialize_typed_speech(speech_data, subjects, duration_s=Decimal('10'))
+        self.assertEqual(canonical[0].addressee_ids, ('niza', 'chara', 'tair'))
+        from types import SimpleNamespace
+        from spatial_director.director_compiler.speech_assembly import render_speech_event
+        by_id = {subject.entity_id: subject for subject in subjects}
+        context = SimpleNamespace(subject_for_entity=by_id.get,
+                                  voice_numbers=lambda: {'irma': 1})
+        sentence = render_speech_event(canonical[0], context)
+        for target in ('Niza', 'Chara', 'Tair'):
+            self.assertIn(target, sentence)
+
 
 if __name__ == '__main__':
     unittest.main()
