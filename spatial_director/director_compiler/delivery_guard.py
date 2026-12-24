@@ -250,6 +250,24 @@ def _anchor(registry, entity_id, binding):
             'edge_distance': gap if len(distances) == 1 else None}
 
 
+def _placeholder_references(spec):
+    """Appearance belongs to the take, independently of any shot evidence."""
+    pictures = spec['transport'].get('pictures')
+    for owner in spec.get('reference_owners', ()):
+        if owner.get('kind') != 'placeholder' or owner.get('picture') is None:
+            continue
+        picture = owner['picture']
+        if pictures is not None and picture not in pictures:
+            raise ValueError(f'PICTURE_TRANSPORT_CONFLICT: {owner["entity_id"]} needs Picture {picture}')
+        label = ' '.join((owner.get('label') or owner['entity_id']).split())
+        description = ' '.join((owner.get('description') or '').split()).rstrip('.')
+        if any(ch in label for ch in '<>[]'):
+            label = owner['entity_id']
+        if description and description != label and not any(ch in description for ch in '<>[]'):
+            label += ' (' + description + ')'
+        yield f'Use <Picture {picture}> for the appearance of {label} wherever visible.'
+
+
 def _environment_bindings(registry, sid):
     """Join authored reference owners with opening-frame evidence by stable ID."""
     from collections import defaultdict
@@ -299,7 +317,10 @@ def _environment_bindings(registry, sid):
         if not name or any(ch in name for ch in '<>[]'):
             name = entity.kind
         ref = f'<Picture {entity.picture}>'
-        if plane:
+        if plane and entity.kind == 'placeholder':
+            sentence = (f'At shot opening{span}, use {ref} only where visible. '
+                        'Preserve foreground occlusions.')
+        elif plane:
             sentence = (f'At shot opening{span}, use {ref} only where visible for this feature: '
                         f'{name}. Preserve foreground occlusions.')
         else:
@@ -416,9 +437,10 @@ def build_spec(registry, card, transport, codes):
             'shots':shots,'proxies':proxies,
             'reference_owners': [
                 {'entity_id': entity.source_id, 'label': entity.label,
-                 'picture': entity.picture, 'kind': entity.kind}
+                 'picture': entity.picture, 'kind': entity.kind,
+                 **({'description': entity.description} if entity.kind == 'placeholder' else {})}
                 for entity in getattr(registry, 'entities', ())
-                if entity.picture is not None and entity.label
+                if entity.picture is not None and (entity.label or entity.kind == 'placeholder')
             ]}
 
 
@@ -1077,6 +1099,10 @@ def repair_delivery(prompt, context, *, correction_mode=False):
             parts['detailed_description']=detailed[:first.start()].rstrip()+'\n'+sentence+'\n'+detailed[first.start():]
             notes.append(('REFERENCE_PREVIS_MISSING',sentence,'detailed_description',None))
     _repair_audio_reference(parts, transport, notes)
+    for sentence in _placeholder_references(spec):
+        if sentence not in parts['summary']:
+            parts['summary'] = parts['summary'].rstrip() + ' ' + sentence
+            notes.append(('PLACEHOLDER_REFERENCE_MISSING', sentence, 'summary', None))
     body=parts['detailed_description']
     guards={s['number']:s for s in spec['shots']}
     for number,start,end in reversed(_segments(body)):
@@ -1162,6 +1188,9 @@ def check_delivery(prompt, context, findings):
     if parts is None:
         return  # original structural gate reports this
     _check_h3_format(parts, context, spec, findings)
+    for sentence in _placeholder_references(spec):
+        if sentence not in parts['summary']:
+            findings.repairable('PLACEHOLDER_REFERENCE_MISSING', sentence, 'summary')
     t=spec['transport']; number=t['number']; used=set(map(int,VIDEO.findall(prompt)))
     if t['state']=='unknown':
         findings.unknown('REFERENCE_TRANSPORT_UNCONFIRMED: no downstream video assignment was declared')
