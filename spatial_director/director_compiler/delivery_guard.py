@@ -250,6 +250,65 @@ def _anchor(registry, entity_id, binding):
             'edge_distance': gap if len(distances) == 1 else None}
 
 
+def _environment_bindings(registry, sid):
+    """Join authored reference owners with opening-frame evidence by stable ID."""
+    from collections import defaultdict
+    rows = defaultdict(list)
+    for fact in registry.in_shot(sid):
+        rows[fact.subject_id, _enum(fact.predicate)].append(fact)
+    bindings = []
+    for entity in registry.entities:
+        if entity.is_character or not entity.present or entity.picture is None:
+            continue
+        key = entity.source_id
+        states = rows[key, 'visibility']
+        if len(states) != 1:
+            continue
+        state = states[0].typed_value()
+        plane = state.category == 'P' and state.projection_status == 'in_frame'
+        raster = (state.category == 'V' and state.basis == 'raster_visible'
+                  and _enum(states[0].certainty) != 'unresolved')
+        if not (plane or raster):
+            continue
+        bounds = []
+        for fact in rows[key, 'projected_bounds' if plane else 'screen_bounds']:
+            value = fact.typed_value()
+            if plane and value.intersects_frame:
+                bounds.append((value.clipped_x_min, value.clipped_x_max, fact.fact_id))
+            elif raster and value.bounds_type == 'visible':
+                bounds.append((value.x_min, value.x_max, fact.fact_id))
+        if plane and len(bounds) != 1:
+            continue
+        span = ''
+        ids = [states[0].fact_id]
+        if len(bounds) == 1:
+            left, right, fid = bounds[0]
+            if left is None or right is None or not 0 <= left < right <= 1:
+                continue
+            if right <= Decimal('0.5'):
+                span = ' on the left'
+            elif left >= Decimal('0.5'):
+                span = ' on the right'
+            elif left == 0 and right == 1:
+                span = ' across the frame'
+            else:
+                span = ' across the centre'
+            ids.append(fid)
+        # Keep authored text on a single line and exclude prompt control tokens.
+        name = ' '.join((entity.description or entity.kind).split()).rstrip('.')
+        if not name or any(ch in name for ch in '<>[]'):
+            name = entity.kind
+        ref = f'<Picture {entity.picture}>'
+        if plane:
+            sentence = (f'At shot opening{span}, use {ref} only where visible for this feature: '
+                        f'{name}. Preserve foreground occlusions.')
+        else:
+            sentence = f'At shot opening{span}, use {ref} for this visible feature: {name}.'
+        bindings.append(dict(entity_id=key, picture=entity.picture, fact_ids=ids,
+                             evidence='projection' if plane else 'raster', sentence=sentence))
+    return bindings
+
+
 def build_spec(registry, card, transport, codes):
     """Build from existing typed facts and RCS visibility-scope records, not LLM text."""
     identities = {x.label.casefold(): x for x in card.identities}
@@ -340,6 +399,13 @@ def build_spec(registry, card, transport, codes):
                       'visible':opening if known else [], 'scope_record':scope.record_id if scope else None,
                       'visibility_fact_ids':[f.fact_id for f in fs], 'anchors':anchors,
                       'absent_all_frames': absent})
+        environment = _environment_bindings(registry, sid)
+        if environment and transport.get('pictures') is not None:
+            missing = {item['picture'] for item in environment} - set(transport['pictures'])
+            if missing:
+                raise ValueError(f'PICTURE_TRANSPORT_CONFLICT: missing environment images {sorted(missing)}')
+        if environment:
+            shots[-1]['environment_bindings'] = environment
         if peripheral:
             shots[-1]['peripheral'] = peripheral
     return {'schema':'spatialdirector.h3_delivery/1','transport':transport,
@@ -1017,6 +1083,9 @@ def repair_delivery(prompt, context, *, correction_mode=False):
         segment=body[start:end]; original_segment=segment; guard=guards.get(number)
         if guard is None: continue
         added=[]
+        for binding in guard.get('environment_bindings', ()):
+            if binding['sentence'] not in segment:
+                added.append(('ENVIRONMENT_BINDING_MISSING', binding['sentence']))
         if guard['cast_sentence'] and guard['cast_sentence'] not in segment:
             state, match = _cast_declaration(segment, guard)
             if correction_mode and state == 'conflict':
@@ -1157,6 +1226,10 @@ def check_delivery(prompt, context, findings):
         g=guards.get(num)
         if not g: continue
         segment=body[start:end]
+        for binding in g.get('environment_bindings', ()):
+            if binding['sentence'] not in segment:
+                findings.repairable('ENVIRONMENT_BINDING_MISSING', binding['sentence'],
+                                    'detailed_description', num)
         if g['cast_scope'] == 'opening':
             findings.unknown(f'CAST_TIMELINE_UNVERIFIED: [Shot {num}] exact opening set only; later states remain semantic')
         if not g['cast_sentence']:
