@@ -276,6 +276,7 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 io.String.Output(display_name="RAW_RESPONSE",
                                  tooltip="The model answer exactly as received."),
             ],
+            hidden=[io.Hidden.unique_id],
         )
 
     @classmethod
@@ -340,7 +341,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                         seed=seed, thinking=thinking, timeout=timeout,
                         image_analysis_size=image_analysis_size, image_quality=image_quality,
                         max_request_mb=max_request_mb, progress=lambda index, total: progress.update_absolute(index, total),
-                        interrupted=comfy.model_management.throw_exception_if_processing_interrupted)
+                        interrupted=comfy.model_management.throw_exception_if_processing_interrupted,
+                        node_id=getattr(getattr(cls, 'hidden', None), 'unique_id', None))
                 except ValueError as error:
                     text = "AUTONOMOUS — STAGE 2A\nCATALOG INCOMPLETE\n" + vision_client.redact(str(error), api_key)
                     LOGGER.warning(text)

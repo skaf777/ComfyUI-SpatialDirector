@@ -1,9 +1,12 @@
 """Persistent Stage 2A card cache, separate from the director response cache."""
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 from . import director_cache
+
+ACTIVE_LIBRARIES = set()
 
 
 def digest(value):
@@ -34,3 +37,48 @@ def write(key, analysis):
 
 def lock(key):
     return director_cache._key_lock('stage2a:' + key)
+
+
+def raw_path(key):
+    return root() / 'raw_failed' / (key + '.json')
+
+
+def read_raw(key):
+    try:
+        value = json.loads(raw_path(key).read_text(encoding='utf-8'))
+        return value if (isinstance(value, dict) and isinstance(value.get('response'), str)
+                         and value.get('key') == key and value.get('checksum') == digest(value['response'])) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def write_raw(key, context_hash, card, response, reason, attempts):
+    previous = read_raw(key)
+    director_cache.atomic_write_json(raw_path(key), {
+        'key': key, 'context_hash': context_hash, 'card_id': card['card_id'],
+        'code': card['code'], 'image_sha256': card['sha256'], 'response': response,
+        'original_response': previous.get('original_response', previous['response']) if previous else response,
+        'checksum': digest(response), 'reason': reason, 'attempts': attempts,
+    })
+
+
+def state_path(library_id):
+    return root() / 'state' / (digest(library_id) + '.json')
+
+
+def read_state(library_id):
+    try:
+        value = json.loads(state_path(library_id).read_text(encoding='utf-8'))
+        return value if value.get('library_id') == library_id else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def write_state(state):
+    director_cache.atomic_write_json(state_path(state['library_id']), state)
+    server = sys.modules.get('server')
+    instance = getattr(getattr(server, 'PromptServer', None), 'instance', None)
+    if instance is not None:
+        instance.send_sync('spatialdirector-autonomous-analysis', {
+            'library_id': state['library_id'], 'context_hash': state['context_hash'],
+            'node_id': state.get('node_id'), 'phase': state.get('phase')})

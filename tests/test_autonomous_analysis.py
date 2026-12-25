@@ -1,9 +1,11 @@
 import io
+import asyncio
 import json
 import os
 import tempfile
 import unittest
 from unittest import mock
+from types import SimpleNamespace
 
 from PIL import Image
 from spatial_director.cinematic_keyframes import autonomous_analysis as a, autonomous_analysis_cache as cache, autonomous_catalog, library
@@ -72,7 +74,7 @@ class GalleryAnalysisTests(unittest.TestCase):
         entries = list((cache.root() / 'cards').glob('*.json'))
         entries[0].write_text('{broken', encoding='utf-8')
         self.run_analysis()
-        self.assertEqual(len(self.calls), 4)
+        self.assertEqual(len(self.calls), 3)
         def bad(*args):
             return {'choices': [{'message': {'content': '{'}, 'finish_reason': 'stop'}]}, []
         self.assertIn('CATALOG INCOMPLETE', self.run_analysis(model='bad', chat=bad))
@@ -139,6 +141,99 @@ class GalleryAnalysisTests(unittest.TestCase):
         self.assertEqual(len(self.calls), 2)
         self.run_analysis()
         self.assertEqual(len(self.calls), 4)
+
+    def test_existing_twenty_and_eight_new(self):
+        library.delete_cards('TEST', [c['card_id'] for c in library.load_manifest('TEST')['cards']])
+        library.add_images('TEST', [{'filename': 'x.png', 'data': picture((i, i * 3, i * 5))} for i in range(20)])
+        self.run_analysis()
+        saved = {p.name: p.read_bytes() for p in (cache.root() / 'cards').glob('*.json')}
+        self.assertEqual(len(saved), 20)
+        library.add_images('TEST', [{'filename': 'x.png', 'data': picture((i, i * 3, i * 5))} for i in range(20, 28)])
+        self.run_analysis()
+        self.assertEqual(len(self.calls), 28)
+        self.assertTrue(all((cache.root() / 'cards' / name).read_bytes() == data for name, data in saved.items()))
+        self.assertEqual(sum(v['status'] == 'ANALYZED' for v in cache.read_state('TEST')['cards'].values()), 28)
+
+    def test_local_repair_and_text_only_repair(self):
+        subject = dict.fromkeys(a.SUBJECT_FIELDS)
+        subject.update(identity_evidence=[], occlusions=[])
+        self.doc['subjects'] = [{**subject, 'char_id': 'a', 'identity_status': 'CONFIRMED'},
+                                {**subject, 'char_id': None, 'identity_status': 'UNKNOWN'}]
+        self.doc['continuity']['props'] = [{'owner': 'A', 'description': 'tool'}]
+        self.assertIn('Local repairs: 3', self.run_analysis())
+        self.assertEqual(len(self.calls), 3)
+        broken = json.loads(json.dumps(self.doc))
+        broken['continuity']['props'] = [{'description': 'tool'}]
+        def repair(url, payload, key, timeout):
+            self.calls.append(payload)
+            content = payload['messages'][1]['content']
+            result = broken if any(x['type'] == 'image_url' for x in content) else self.doc
+            return {'choices': [{'message': {'content': json.dumps(result)}, 'finish_reason': 'stop'}]}, []
+        self.calls.clear()
+        self.assertIn('Text-only repairs: 3', self.run_analysis(model='repair', chat=repair))
+        self.assertEqual(len(self.calls), 6)
+        self.assertFalse(any(x['type'] == 'image_url' for x in self.calls[1]['messages'][1]['content']))
+
+    def test_raw_failure_retry_limit_and_resume(self):
+        def bad(url, payload, key, timeout):
+            self.calls.append(payload)
+            return {'choices': [{'message': {'content': '{bad'}, 'finish_reason': 'stop'}]}, []
+        self.assertIn('CATALOG INCOMPLETE', self.run_analysis(chat=bad))
+        self.assertEqual(len(self.calls), 9)
+        raw = list((cache.root() / 'raw_failed').glob('*.json'))
+        self.assertEqual(len(raw), 3)
+        self.assertTrue(all(json.loads(p.read_text(encoding='utf-8'))['original_response'] == '{bad' for p in raw))
+        self.run_analysis(chat=bad)
+        self.assertEqual(len(self.calls), 9)
+        self.assertTrue(all(v['status'] == 'FAILED' and v['attempts'] == 2 for v in cache.read_state('TEST')['cards'].values()))
+
+    def test_interrupted_invalid_response_resumes_without_image(self):
+        interrupted = []
+        def stop():
+            interrupted.append(True)
+            if len(interrupted) == 2:
+                raise RuntimeError('interrupted')
+        def chat(url, payload, key, timeout):
+            self.calls.append(payload)
+            content = '{bad' if len(self.calls) == 1 else json.dumps(self.doc)
+            return {'choices': [{'message': {'content': content}, 'finish_reason': 'stop'}]}, []
+        with self.assertRaisesRegex(RuntimeError, 'interrupted'):
+            self.run_analysis(chat=chat, interrupted=stop)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn('CATALOG READY', self.run_analysis(chat=chat))
+        self.assertEqual(len(self.calls), 4)
+        self.assertTrue(all(part['type'] == 'text' for part in self.calls[1]['messages'][1]['content']))
+
+    def test_picture_and_participant_validation(self):
+        subject = dict.fromkeys(a.SUBJECT_FIELDS)
+        subject.update(char_id='a', picture=2, identity_status='CONFIRMED', identity_evidence=[], occlusions=[])
+        self.doc['subjects'] = [subject]
+        chars = [{'char_id': 'a', 'name': 'A'}]
+        bindings = [{'char_id': 'a', 'picture': '<Picture 1>'}]
+        with self.assertRaisesRegex(ValueError, 'Picture'):
+            a.validate(self.doc, chars, bindings)
+        subject.update(picture=1, identity_status='AMBIGUOUS')
+        with self.assertRaisesRegex(ValueError, 'AMBIGUOUS'):
+            a.validate(self.doc, chars, bindings)
+        subject.update(identity_status='CONFIRMED')
+        self.doc['continuity']['props'] = [{'participant_ids': ['invented']}]
+        with self.assertRaisesRegex(ValueError, 'participant_ids'):
+            a.validate(self.doc, chars, bindings)
+
+    def test_partial_status_restored_without_catalog(self):
+        from spatial_director.cinematic_keyframes import server
+        def partial(url, payload, key, timeout):
+            self.calls.append(payload)
+            text = json.dumps(self.doc) if len(self.calls) == 1 else '{bad'
+            return {'choices': [{'message': {'content': text}, 'finish_reason': 'stop'}]}, []
+        self.assertIn('CATALOG INCOMPLETE', self.run_analysis(chat=partial))
+        state = cache.read_state('TEST')
+        self.assertEqual(sum(v['status'] == 'ANALYZED' for v in state['cards'].values()), 1)
+        self.assertEqual(sum(v['status'] == 'FAILED' for v in state['cards'].values()), 2)
+        response = asyncio.run(server.autonomous_state(SimpleNamespace(query={'library': 'TEST'})))
+        status = json.loads(response.body.decode('utf-8'))
+        self.assertEqual(sum(v['status'] == 'ANALYZED' for v in status['cards'].values()), 1)
+        self.assertEqual(sum(v['status'] == 'FAILED' for v in status['cards'].values()), 2)
 
 
 if __name__ == '__main__':

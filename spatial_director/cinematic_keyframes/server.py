@@ -11,6 +11,7 @@ The endpoints never touch a take, a camera or a conditioning tensor.
 from __future__ import annotations
 
 import base64
+import re
 import sys
 
 from . import library as store
@@ -78,6 +79,44 @@ async def get_manifest(request):
     if manifest is None:
         return _error(f"shot library {name!r} does not exist", 404)
     return web.json_response(manifest)
+
+
+async def autonomous_state(request):
+    from aiohttp import web
+    from . import autonomous_analysis as analysis, autonomous_analysis_cache as cache
+
+    name = request.query.get('library', '')
+    try:
+        manifest = store.load_manifest(name)
+    except store.LibraryError as error:
+        return _error(error)
+    if manifest is None:
+        return _error('shot library does not exist', 404)
+    state = cache.read_state(name)
+    if not state:
+        return web.json_response({'library_id': name, 'context_hash': None, 'cards': {}})
+    cards = {}
+    for card in manifest.get('cards', []):
+        item = state.get('cards', {}).get(card.get('card_id'), {})
+        if item.get('image_sha256') != card.get('sha256'):
+            continue
+        status = item.get('status', 'PENDING')
+        if status in ('ANALYZING', 'REPAIRING') and name not in cache.ACTIVE_LIBRARIES:
+            status = 'PENDING'
+        entry = {'status': status, 'reason': item.get('reason', ''), 'attempts': item.get('attempts', 0)}
+        if status == 'ANALYZED':
+            key = str(item.get('key') or '')
+            document, reason = cache.read(key) if re.fullmatch(r'[0-9a-f]{64}', key) else (None, 'invalid cache key')
+            ok, file_reason = store.verify_card_file(name, card)
+            try:
+                if document is None or not ok:
+                    raise ValueError(reason or file_reason)
+                entry['analysis'] = analysis.validate(document, state.get('characters', []), state.get('bindings', []))
+            except ValueError as error:
+                entry.update(status='REVIEW', reason=str(error))
+        cards[card['card_id']] = entry
+    return web.json_response({'library_id': name, 'context_hash': state.get('context_hash'),
+                              'characters': state.get('characters', []), 'cards': cards})
 
 
 async def create_library(request):
@@ -200,6 +239,7 @@ def register_routes(routes=None) -> bool:
     for method, path, handler in (
             ("get", ROUTE_PREFIX + "/libraries", list_libraries),
             ("get", ROUTE_PREFIX + "/manifest", get_manifest),
+            ("get", ROUTE_PREFIX + "/autonomous_state", autonomous_state),
             ("post", ROUTE_PREFIX + "/create", create_library),
             ("post", ROUTE_PREFIX + "/add", add_images),
             ("post", ROUTE_PREFIX + "/update", update_card),
@@ -219,6 +259,7 @@ def dispatch(name: str):
     return {
         "list_libraries": list_libraries,
         "manifest": get_manifest,
+        "autonomous_state": autonomous_state,
         "create": create_library,
         "add": add_images,
         "update": update_card,

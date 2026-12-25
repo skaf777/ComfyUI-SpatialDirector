@@ -26,6 +26,27 @@ export const PANEL = "#161b22";
 export const BORDER = "#2c3642";
 export const ON_GREEN = "#1f6f3f";
 export const OFF_RED = "#7a2f2f";
+const AUTONOMOUS_COLORS = { PENDING: MUTED, ANALYZING: "#e4ca58", REPAIRING: "#ed9f4d",
+    ANALYZED: "#5fd18a", FAILED: "#e07a72", REVIEW: "#bd8be8" };
+
+function contextSignature(node) {
+    const visited = new Set();
+    const collect = (current) => {
+        if (!current || visited.has(current.id)) return null;
+        visited.add(current.id);
+        const values = (current.widgets || []).filter((entry) => entry.name !== "api_key" && entry.name !== "shot_gallery")
+            .map((entry) => [entry.name, entry.value]);
+        const links = (current.inputs || []).filter((input) => input.name !== "api_key").map((input) => {
+            const link = current.graph?.links?.[input.link];
+            return link ? [input.name, link.origin_slot, collect(current.graph.getNodeById(link.origin_id))] : null;
+        });
+        return [current.comfyClass || current.type, values, links];
+    };
+    const text = JSON.stringify(collect(node));
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+    return (hash >>> 0).toString(16);
+}
 
 export function make(tag, css, text) {
     const element = document.createElement(tag);
@@ -145,8 +166,36 @@ export class ShotGallery {
     constructor(node) {
         this.node = node;
         this.manifest = null;
+        this.autonomousState = null;
+        this.contextVerified = false;
         this.busy = false;
         this.selectedId = "";
+        this.onAutonomousEvent = (event) => {
+            if (event.detail?.library_id !== widgetValue(this.node, "library")
+                || String(event.detail?.node_id) !== String(this.node.id)) return;
+            if (event.detail.phase === "START") {
+                try { localStorage.setItem(`sd-autonomous:${event.detail.library_id}:${event.detail.context_hash}`, contextSignature(this.node)); } catch (_) {}
+                this.contextChanged = false;
+            }
+            clearTimeout(this.eventTimer);
+            this.eventTimer = setTimeout(() => this.refreshAutonomous(), 100);
+        };
+        api.addEventListener("spatialdirector-autonomous-analysis", this.onAutonomousEvent);
+        this.contextTimer = setInterval(() => {
+            if (!this.node.graph) return;
+            if (this.verifiedSignature && this.verifiedSignature !== contextSignature(this.node) && !this.contextChanged) {
+                this.contextVerified = false;
+                this.contextChanged = true;
+                this.render();
+            }
+        }, 1500);
+        const previousRemoval = node.onRemoved;
+        node.onRemoved = (...args) => {
+            clearInterval(this.contextTimer);
+            clearTimeout(this.eventTimer);
+            api.removeEventListener("spatialdirector-autonomous-analysis", this.onAutonomousEvent);
+            return previousRemoval?.apply(node, args);
+        };
         ensureGalleryId(node);
         this.root = this.build();
         this.widget = node.addDOMWidget("shot_gallery", "SHOT_GALLERY", this.root, {
@@ -189,6 +238,7 @@ export class ShotGallery {
             this.autonomousToggle = this.button("AUTONOMOUS: OFF", () => {
                 setWidgetValue(this.node, "autonomous", !Boolean(widgetValue(this.node, "autonomous")));
                 this.syncSwitch();
+                this.refreshAutonomous();
             });
             this.autonomousToggle.style.fontWeight = "700";
             bar.append(this.autonomousToggle);
@@ -300,6 +350,7 @@ export class ShotGallery {
                 manifest = await postJSON("/create", { library: name });
             }
             this.manifest = manifest;
+            await this.refreshAutonomous(false);
             if (this.selectedId && !(manifest.cards || []).some((card) => card.card_id === this.selectedId)) {
                 this.selectedId = "";
             }
@@ -309,6 +360,36 @@ export class ShotGallery {
             this.render();
             this.setStatus(String(error.message || error), true);
         }
+    }
+
+    async refreshAutonomous(render = true) {
+        if (!this.autonomousToggle || !Boolean(widgetValue(this.node, "autonomous"))) {
+            this.autonomousState = null;
+        } else {
+            const name = widgetValue(this.node, "library");
+            try {
+                this.autonomousState = await call(`/autonomous_state?library=${encodeURIComponent(name)}`);
+                const key = `sd-autonomous:${name}:${this.autonomousState?.context_hash}`;
+                let saved = null;
+                try { saved = localStorage.getItem(key); } catch (_) {}
+                this.verifiedSignature = saved || this.verifiedSignature || contextSignature(this.node);
+                this.contextVerified = Boolean(saved && saved === contextSignature(this.node));
+                if (saved && !this.contextVerified) this.contextChanged = true;
+            } catch (_) {
+                this.autonomousState = null;
+            }
+        }
+        if (render) this.render();
+    }
+
+    cardStatus(card) {
+        if (!this.autonomousToggle || !Boolean(widgetValue(this.node, "autonomous"))) {
+            return String(card.analysis_status || "PENDING");
+        }
+        const entry = this.autonomousState?.cards?.[card.card_id];
+        if (!entry) return "PENDING";
+        if (this.contextChanged) return "PENDING";
+        return entry.status || "PENDING";
     }
 
     pickFiles() {
@@ -383,11 +464,16 @@ export class ShotGallery {
         }
         const cards = manifest.cards || [];
         const active = cards.filter((card) => card.enabled !== false).length;
-        const analyzed = cards.filter((card) => (card.analysis_status || "PENDING") === "COMPLETE").length;
-        const pending = cards.length - analyzed;
+        const analyzed = cards.filter((card) => ["COMPLETE", "ANALYZED"].includes(this.cardStatus(card))).length;
+        const failed = cards.filter((card) => this.cardStatus(card) === "FAILED").length;
+        const review = cards.filter((card) => this.cardStatus(card) === "REVIEW").length;
+        const pending = cards.filter((card) => this.cardStatus(card) === "PENDING").length;
         this.setStatus(
             `${cards.length} photograph${cards.length === 1 ? "" : "s"} \u00b7 ${analyzed} analyzed`
+            + (failed ? ` \u00b7 ${failed} failed` : "")
+            + (review ? ` \u00b7 ${review} review` : "")
             + (pending ? ` \u00b7 ${pending} awaiting analysis` : "")
+            + (this.autonomousState?.context_hash && !this.contextVerified && !this.contextChanged ? " \u00b7 last run; context unverified" : "")
             + (active !== cards.length ? ` \u00b7 ${active} active` : "")
             + ` \u00b7 revision ${manifest.revision ?? 0}`
             + ` \u00b7 content ${manifest.content_revision ?? 0}`);
@@ -431,10 +517,10 @@ export class ShotGallery {
             "color:#7fc7ff", "background:rgba(10,16,22,0.84)", `border:1px solid ${BORDER}`,
             "border-radius:4px", "padding:0 4px", "line-height:15px",
         ].join(";"), card.code);
-        const statusText = String(card.analysis_status || "PENDING");
+        const statusText = this.cardStatus(card);
         const status = make("span", [
             "position:absolute", "left:4px", "bottom:4px", "font:10px ui-sans-serif,system-ui,sans-serif",
-            `color:${statusText === "COMPLETE" ? "#5fd18a" : MUTED}`,
+            `color:${AUTONOMOUS_COLORS[statusText] || (statusText === "COMPLETE" ? "#5fd18a" : MUTED)}`,
             "background:rgba(10,16,22,0.78)", "border-radius:3px", "padding:0 4px", "line-height:14px",
         ].join(";"), statusText);
         const remove = this.button("\u00d7", () => this.removeCard(card), "Delete this photograph");
@@ -463,8 +549,8 @@ export class ShotGallery {
         this.detail.style.color = COLOR;
         const head = make("div", "display:flex;gap:6px;align-items:center;margin-bottom:4px");
         head.append(make("span", "font:700 11px ui-sans-serif,system-ui,sans-serif;color:#7fc7ff", card.code));
-        head.append(make("span", `font:${SMALL};color:${card.analysis_status === "COMPLETE" ? "#5fd18a" : MUTED}`,
-            String(card.analysis_status || "PENDING")));
+        const status = this.cardStatus(card);
+        head.append(make("span", `font:${SMALL};color:${AUTONOMOUS_COLORS[status] || (status === "COMPLETE" ? "#5fd18a" : MUTED)}`, status));
         head.append(make("span", "flex:1 1 auto"));
         const include = this.button(card.enabled !== false ? "ON" : "OFF",
             () => this.setCardEnabled(card, card.enabled === false),
@@ -472,8 +558,21 @@ export class ShotGallery {
         include.style.color = card.enabled !== false ? "#5fd18a" : MUTED;
         include.style.padding = "2px 6px";
         head.append(include);
-        const text = make("div", "", this.description(card)
-            || "Description waiting for the Vision Director.");
+        const entry = this.autonomousState?.cards?.[card.card_id];
+        const analysis = entry?.analysis;
+        let detail = this.description(card) || "Description waiting for the Vision Director.";
+        if (this.autonomousToggle && Boolean(widgetValue(this.node, "autonomous")) && entry) {
+            if (analysis) {
+                const names = Object.fromEntries((this.autonomousState.characters || []).map((c) => [c.char_id, c.name || c.char_id]));
+                const subjects = (analysis.subjects || []).map((s) => `${names[s.char_id] || s.char_id || "Unknown"} — Picture ${s.picture ?? "?"} — ${s.identity_status}`).join("\n");
+                const camera = analysis.camera || {};
+                detail = [analysis.description, subjects && `Characters:\n${subjects}`,
+                    `Camera:\n${[camera.shot_size, camera.vertical_angle, camera.horizontal_view].filter(Boolean).join(" · ")}`,
+                    ...(analysis.subjects || []).map((s) => [s.posture, s.left_hand, s.right_hand, s.gaze_direction, s.emotion, s.speech_visibility].filter(Boolean).join(" · ")),
+                    analysis.environment?.location && `Environment: ${analysis.environment.location}`].filter(Boolean).join("\n\n");
+            } else detail = entry.reason ? `Reason: ${entry.reason}\nRepair attempts: ${entry.attempts || 0}` : "Waiting for analysis.";
+        }
+        const text = make("div", "", detail);
         this.detail.append(head, text);
     }
 }
