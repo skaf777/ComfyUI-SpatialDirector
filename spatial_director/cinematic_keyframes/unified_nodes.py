@@ -298,7 +298,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
             "gallery": signature,
             "images": images,
             "texts": [hashlib.sha256((value or "").encode("utf-8")).hexdigest()
-                      for value in (system_prompt, keyframe_skill, storyboard_input, scene_json)],
+                      for value in (system_prompt, keyframe_skill, storyboard_input,
+                                    "" if autonomous and enabled else scene_json)],
             "seed": seed,
             "connection": {
                 "provider": provider,
