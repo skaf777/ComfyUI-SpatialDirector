@@ -1,0 +1,180 @@
+"""Small director → H3 writer → existing Stage 1. No UI or network work on import."""
+import json
+import math
+import re
+from . import autonomous as stage, autonomous_analysis as analysis
+from . import autonomous_analysis_cache as cache, autonomous_catalog as catalog
+from . import director_cache as disk, vision_client as client, library
+
+HEADERS = ('subject_definitions:', 'summary:', 'retention_analysis:',
+           'detailed_description:', 'overall_soundscape:', 'non_diegetic_music:')
+
+
+def section(skill, tag):
+    left, right = '['+tag+']', '[/'+tag+']'
+    if skill.count(left) != 1 or skill.count(right) != 1:
+        raise ValueError('Expected exactly one ' + left)
+    body, sep, _ = skill.split(left)[1].partition(right)
+    if not sep or not body.strip():
+        raise ValueError('Empty or malformed ' + left)
+    return body.strip()
+
+
+def ready_catalog(manifest, refs, images, system_prompt, skill, settings):
+    # Identical input signature to Stage 2A, without encoding or sending images.
+    opts = disk.normalized_request_options(**settings)
+    opts.pop('api_key_scope', None)
+    context = dict(references=[dict(picture=i, sha256=cache.digest(disk.strict_tensor_signature(x)))
+                               for i,x in enumerate(images,1) if x is not None],
+                   bindings=analysis.normalize_bindings(refs.get('reference_bindings') or []),
+                   characters=sorted(refs.get('characters') or [],
+                                     key=lambda c:(str(c.get('char_id') or ''),str(c.get('name') or ''))),
+                   system_prompt_hash=disk.sha256_text(system_prompt),
+                   skill_hash=disk.sha256_text(analysis.skill_section(skill)),
+                   options=opts, schema=analysis.SCHEMA)
+    name = library.resolve_library_name(manifest['library_id'])
+    try:
+        cat = catalog.load(name,cache.digest(context))
+    except FileNotFoundError as e:
+        raise ValueError('No matching Stage 2A catalog. Check references, settings and analysis section. No analysis started.') from e
+    expected = {library.card_code(c):(c['card_id'],c['sha256']) for c in library.enabled_cards(manifest)}
+    actual = {c['code']:(c['card_id'],c['image_sha256']) for c in cat['cards']}
+    if not expected or actual != expected or len(actual)!=len(cat['cards']):
+        raise ValueError('Stage 2A gallery changed or incomplete')
+    return cat
+
+
+def timeline(rows,codes,duration):
+    if not isinstance(rows,list) or not rows:
+        raise ValueError('Empty rows')
+    limit = math.floor(duration*24+0.5)
+    shots,prev = [],-1
+    for i,r in enumerate(rows):
+        if not isinstance(r,dict) or set(r)!={'shot','frame','image'}:
+            raise ValueError(f'rows[{i}]: shot, frame, image required')
+        s,f,c=r['shot'],r['frame'],r['image']
+        if type(s)!=int or s<1 or s not in (len(shots),len(shots)+1):
+            raise ValueError(f'rows[{i}].shot: number shots from 1 without skips')
+        if type(f)!=int or not prev<f<limit or (i==0 and f!=0):
+            raise ValueError(f'rows[{i}].frame: start at zero, increasing, max {limit-1}')
+        if c=='MISSING':
+            raise ValueError(f'MISSING shot {s}, frame {f}')
+        if not isinstance(c,str) or c not in codes:
+            raise ValueError(f'rows[{i}].image: unknown gallery code')
+        if s>len(shots):
+            if shots:
+                shots[-1]['end_s']=f/24
+            shots.append(dict(shot_id=f'S{s:02}',start_s=f/24,end_s=duration,
+                              transition_in='CUT' if shots else 'START',keyframes=[]))
+        keys=shots[-1]['keyframes']
+        keys.append(dict(card_id=c,time_s=f/24,role='ACTION' if keys else 'START'))
+        prev=f
+    return dict(schema=stage.TIMELINE_SCHEMA,fps=24,duration_s=duration,shots=shots)
+
+
+def checked_prompt(text, count):
+    if not isinstance(text,str):
+        raise ValueError('Empty prompt')
+    lines=[x.strip() for x in text.strip().splitlines()]
+    pos=[i for i,x in enumerate(lines) if x in HEADERS]
+    if (tuple(lines[i] for i in pos)!=HEADERS or pos[0]!=0 or
+        any(not any(lines[a+1:b]) for a,b in zip(pos,pos[1:]+[len(lines)]))):
+        raise ValueError('Expected six complete H3 sections')
+    details='\n'.join(lines[pos[3]+1:pos[4]])
+    if re.findall(r'\[Shot (\d+)\]',details)!=[str(i+1) for i in range(count)]:
+        raise ValueError('H3 shot labels differ from timeline')
+    if '<Subject ' not in text or '<Picture ' not in text or '<Video ' in text or '<Audio ' in text:
+        raise ValueError('Expected Picture/Subject bindings only for this workflow')
+    tags = re.findall(r'</?d>', text)
+    if tags != ['<d>', '</d>'] * (len(tags) // 2):
+        raise ValueError('Unbalanced dialogue tags')
+    return text.strip()
+
+
+def request(url,body,key,timeout):
+    res=client._request_json(client.endpoint(url,'/chat/completions'),method='POST',
+                             payload=body,api_key=key,timeout=timeout)
+    choice=res['choices'][0]
+    if choice.get('finish_reason') not in ('stop','tool_calls'):
+        raise ValueError('Incomplete model output')
+    return choice['message']
+
+
+def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=lambda:None):
+    director=section(skill,'AUTONOMOUS_DIRECTOR')
+    writer=section(skill,'AUTONOMOUS_H3_PROMPTER')
+    url=settings['base_url'].strip().rstrip('/')
+    if settings['provider']!='DeepSeek' or url not in ('https://api.deepseek.com','https://api.deepseek.com/v1','https://api.deepseek.com/beta'):
+        raise ValueError('Photo rows requires the official DeepSeek endpoint')
+    cards={c['code']:c for c in cat['cards']}
+    duration=take['duration_s']
+    def obj(props):
+        return dict(type='object',properties=props,required=list(props),additionalProperties=False)
+    item=obj(dict(shot=dict(type='integer'),frame=dict(type='integer'),
+                  image=dict(type='string',enum=sorted(cards)+['MISSING'])))
+    fn=dict(name='timeline',description='Chronological photo assignments',strict=True,
+            parameters=obj(dict(rows=dict(type='array',items=item))))
+    def call(name,system,data,parse,**extra):
+        interrupted()
+        base='https://api.deepseek.com/beta' if name=='director' else url
+        messages=[dict(role='system',content=system),
+                  dict(role='user',content=json.dumps(data,ensure_ascii=False,separators=(',',':')))]
+        body,_=client.build_payload(settings['model'],messages,temperature=settings['temperature'],
+                    top_p=settings['top_p'],max_tokens=min(8192,settings['max_tokens']),
+                    provider='DeepSeek',thinking='OFF')
+        body.update(extra)
+        sig=cache.digest(['photo_rows_1',name,base,body,cat['catalog_hash'],settings['seed']])
+        path=cache.root().parent/'photo_rows_v1'/name/(sig+'.json')
+        with disk._key_lock('photo_rows:'+sig):
+            try:
+                entry=json.loads(path.read_text(encoding='utf-8'))
+                if entry['key']!=sig or entry['checksum']!=cache.digest(entry['value']):
+                    raise ValueError('Cache integrity error: '+str(path))
+                value=entry['value']
+                hit=True
+            except FileNotFoundError:
+                msg=send(base,body,api_key,settings['timeout'])
+                value=msg.get('tool_calls') if name=='director' else msg.get('content')
+                hit=False
+            raw[name]=dict(cache='HIT' if hit else 'MISS',response=value)
+            result=parse(value)
+            if not hit:
+                disk.atomic_write_json(path,dict(key=sig,value=value,checksum=cache.digest(value)))
+            return result
+    def parse(calls):
+        if not isinstance(calls,list) or len(calls)!=1 or calls[0]['function']['name']!='timeline':
+            raise ValueError('Expected one timeline call')
+        doc=json.loads(calls[0]['function']['arguments'])
+        if not isinstance(doc,dict) or set(doc)!={'rows'}:
+            raise ValueError('Expected rows only')
+        return doc['rows'],timeline(doc['rows'],cards,duration)
+    brief=[]
+    for c in cards.values():
+        card={k:c.get(k) for k in ('code','camera','description','relationships','quality_warnings')}
+        card['subjects']=[{k:s.get(k) for k in ('char_id','identity_status','action','posture',
+            'gaze_direction','speech_visibility','screen_position','left_hand','right_hand')} for s in c['subjects']]
+        brief.append(card)
+    rows,doc=call('director',director,dict(take=take,cards=brief,fps=24,last_frame=math.floor(duration*24+0.5)-1),
+        parse,tools=[dict(type='function',function=fn)],
+        tool_choice={'type':'function','function':{'name':'timeline'}})
+    stage._check_gallery(manifest)
+    selected=[dict(**r,time_s=r['frame']/24) for r in rows]
+    doc['prompt']=call('writer',writer,dict(take=take,timeline=selected,
+        photos={r['image']:cards[r['image']] for r in rows}),lambda x:checked_prompt(x,len(doc['shots'])))
+    interrupted()
+    doc={key:doc[key] for key in ("schema","fps","duration_s","prompt","shots")}
+    data=stage.build_autonomous_keyframe_data(doc,manifest,take)
+    report=['PHOTO ROWS / STAGE 1',*(k+' '+v['cache'] for k,v in raw.items())]
+    report.extend(f"S{r['shot']:02} | {r['frame']:03} | {r['frame']/24:.3f}s | {r['image']}" for r in rows)
+    return doc['prompt'],data,'\n'.join(report)
+
+
+def gallery_assignments(packet_text):
+    """UI only. Use immutable card UUIDs, keep repeated assignments."""
+    packet=json.loads(packet_text)
+    grouped={}
+    for g in packet['guides']:
+        grouped.setdefault(g['card_uuid'],[]).append({
+            'code':g['card_id'],'shot_id':g['shot_id'],'time_s':g['time_s'],
+            'frame':g['frame_index'],'role':g['role']})
+    return grouped

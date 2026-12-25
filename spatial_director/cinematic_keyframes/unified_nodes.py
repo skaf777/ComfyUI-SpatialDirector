@@ -336,6 +336,31 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 instance.send_sync('spatialdirector-autonomous-director', {
                     'node_id': node_id, 'library_id': str(library or '').strip(), 'bindings': bindings})
         director_event([])
+        if (autonomous and enabled and not str(autonomous_timeline or "").strip()
+                and "[PHOTO_ROWS_V1]" in (keyframe_skill or "")):
+            from . import photo_rows
+            rows_raw = {}
+            try:
+                rows_take = autonomous_module.parse_take_packet(storyboard_input)
+                rows_manifest = _runtime_manifest(str(library or "").strip(), True)
+                rows_options = dict(provider=provider, base_url=base_url, model=model,
+                    temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
+                    seed=seed, thinking=thinking, timeout=timeout, image_analysis_size=image_analysis_size,
+                    image_quality=image_quality, max_request_mb=max_request_mb)
+                rows_catalog = photo_rows.ready_catalog(rows_manifest,
+                    autonomous_analysis.reference_context(storyboard_input, rows_take),
+                    [kwargs.get(f"image_{i}") for i in range(1,10)], system_prompt, keyframe_skill, rows_options)
+                rows_prompt, rows_data, rows_text = photo_rows.run(
+                    rows_take, rows_manifest, rows_catalog, keyframe_skill, rows_options, api_key, rows_raw,
+                    interrupted=comfy.model_management.throw_exception_if_processing_interrupted)
+                assignments = photo_rows.gallery_assignments(rows_data)
+                director_event([dict(item, card_uuid=uuid) for uuid, items in assignments.items() for item in items])
+            except (ValueError, KeyError, TypeError, IndexError, OSError, store.LibraryError, vision_client.VisionClientError) as exc:
+                rows_prompt, rows_data = ExecutionBlocker(None), ExecutionBlocker(None)
+                rows_text = "PHOTO ROWS / BLOCKED\n" + vision_client.redact(str(exc), api_key)
+            return io.NodeOutput(rows_prompt, rows_data, rows_text,
+                vision_client.redact(json.dumps(rows_raw, ensure_ascii=False), api_key),
+                ui=ui.PreviewText(rows_text))
         if autonomous and enabled:
             take = autonomous_module.parse_take_packet(storyboard_input)
             manifest = _runtime_manifest(str(library or "").strip(), True)
