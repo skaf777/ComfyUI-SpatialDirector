@@ -96,7 +96,7 @@ def resolve_transport(card, text='', *, author_text=''):
     for key in ('pictures', 'audio'):
         values = data.get(key)
         if values is not None and (not isinstance(values, list) or
-                any(type(v) is not int or v < 1 or (key == 'pictures' and v > 9) for v in values) or
+                any(type(v) is not int or v < 1 for v in values) or
                 len(set(values)) != len(values)):
             raise ValueError(f'REFERENCE TRANSPORT: invalid or duplicate {key} ordinal')
         result[key] = sorted(values) if values is not None else None
@@ -254,6 +254,84 @@ def _anchor(registry, entity_id, binding):
             'edge_distance': gap if len(distances) == 1 else None}
 
 
+def _placeholder_references(spec):
+    """Appearance belongs to the take, independently of any shot evidence."""
+    pictures = spec['transport'].get('pictures')
+    for owner in spec.get('reference_owners', ()):
+        if owner.get('kind') != 'placeholder' or owner.get('picture') is None:
+            continue
+        picture = owner['picture']
+        if pictures is not None and picture not in pictures:
+            raise ValueError(f'PICTURE_TRANSPORT_CONFLICT: {owner["entity_id"]} needs Picture {picture}')
+        label = ' '.join((owner.get('label') or owner['entity_id']).split())
+        description = ' '.join((owner.get('description') or '').split()).rstrip('.')
+        if any(ch in label for ch in '<>[]'):
+            label = owner['entity_id']
+        if description and description != label and not any(ch in description for ch in '<>[]'):
+            label += ' (' + description + ')'
+        yield f'Use <Picture {picture}> for the appearance of {label} wherever visible.'
+
+
+def _environment_bindings(registry, sid):
+    """Join authored reference owners with opening-frame evidence by stable ID."""
+    from collections import defaultdict
+    rows = defaultdict(list)
+    for fact in registry.in_shot(sid):
+        rows[fact.subject_id, _enum(fact.predicate)].append(fact)
+    bindings = []
+    for entity in getattr(registry, 'entities', ()):
+        key = entity.source_id
+        states = rows[key, 'visibility']
+        if len(states) != 1 or entity.is_character or not entity.present or entity.picture is None:
+            continue
+        state = states[0].typed_value()
+        plane = state.category == 'P' and state.projection_status == 'in_frame'
+        raster = (state.category == 'V' and state.basis == 'raster_visible'
+                  and _enum(states[0].certainty) != 'unresolved')
+        if not (plane or raster):
+            continue
+        bounds = []
+        for fact in rows[key, 'projected_bounds' if plane else 'screen_bounds']:
+            value = fact.typed_value()
+            if plane and value.intersects_frame:
+                bounds.append((value.clipped_x_min, value.clipped_x_max, fact.fact_id))
+            elif raster and value.bounds_type == 'visible':
+                bounds.append((value.x_min, value.x_max, fact.fact_id))
+        if plane and len(bounds) != 1:
+            continue
+        span = ''
+        ids = [states[0].fact_id]
+        if len(bounds) == 1:
+            left, right, fid = bounds[0]
+            if left is None or right is None or not 0 <= left < right <= 1:
+                continue
+            if right <= Decimal('0.5'):
+                span = ' on the left'
+            elif left >= Decimal('0.5'):
+                span = ' on the right'
+            elif left == 0 and right == 1:
+                span = ' across the frame'
+            else:
+                span = ' across the centre'
+            ids.append(fid)
+        # Keep authored text on a single line and exclude prompt control tokens.
+        name = ' '.join((entity.description or entity.kind).split()).rstrip('.')
+        if not name or any(ch in name for ch in '<>[]'):
+            name = entity.kind
+        ref = f'<Picture {entity.picture}>'
+        if plane and entity.kind == 'placeholder':
+            sentence = (f'At shot opening{span}, use {ref} only where visible. '
+                        'Preserve foreground occlusions.')
+        elif plane:
+            sentence = (f'At shot opening{span}, use {ref} only where visible for this feature: '
+                        f'{name}. Preserve foreground occlusions.')
+        else:
+            sentence = f'At shot opening{span}, use {ref} for this visible feature: {name}.'
+        bindings.append(dict(entity_id=key, picture=entity.picture, fact_ids=ids,
+                             evidence='projection' if plane else 'raster', sentence=sentence))
+    return bindings
+
+
 def build_spec(registry, card, transport, codes):
     """Build from existing typed facts and RCS visibility-scope records, not LLM text."""
     identities = {x.label.casefold(): x for x in card.identities}
@@ -354,6 +432,13 @@ def build_spec(registry, card, transport, codes):
                       'visible':opening if known else [], 'scope_record':scope.record_id if scope else None,
                       'visibility_fact_ids':[f.fact_id for f in fs], 'anchors':anchors,
                       'absent_all_frames': absent})
+        environment = _environment_bindings(registry, sid)
+        if environment and transport.get('pictures') is not None:
+            missing = {item['picture'] for item in environment} - set(transport['pictures'])
+            if missing:
+                raise ValueError(f'PICTURE_TRANSPORT_CONFLICT: missing environment images {sorted(missing)}')
+        if environment:
+            shots[-1]['environment_bindings'] = environment
         if peripheral:
             shots[-1]['peripheral'] = peripheral
     return {'schema':'spatialdirector.h3_delivery/1','transport':transport,
@@ -364,9 +449,10 @@ def build_spec(registry, card, transport, codes):
             'shots':shots,'proxies':proxies,
             'reference_owners': [
                 {'entity_id': entity.source_id, 'label': entity.label,
-                 'picture': entity.picture, 'kind': entity.kind}
+                 'picture': entity.picture, 'kind': entity.kind,
+                 **({'description': entity.description} if entity.kind == 'placeholder' else {})}
                 for entity in getattr(registry, 'entities', ())
-                if entity.picture is not None and entity.label
+                if entity.picture is not None and (entity.label or entity.kind == 'placeholder')
             ]}
 
 
@@ -418,6 +504,27 @@ def _spec(context):
 
 def _add_once(body, sentence):
     return body if sentence in body else body.rstrip()+'\n'+sentence
+
+
+def restore_packet_picture_bindings(prompt, spec):
+    """Restore structured picture bindings when a performance prompt is corrected."""
+    if not spec:
+        return prompt
+    parts = _parts(prompt)
+    if parts is None:
+        return prompt
+    for sentence in _placeholder_references(spec):
+        parts['summary'] = _add_once(parts['summary'], sentence)
+    body = parts['detailed_description']
+    shots = {shot['number']: shot for shot in spec.get('shots', ())}
+    for number, start, end in reversed(_segments(body)):
+        segment = body[start:end]
+        trailing = segment[len(segment.rstrip()):]
+        for binding in shots.get(number, {}).get('environment_bindings', ()):
+            segment = _add_once(segment, binding['sentence'])
+        body = body[:start] + segment.rstrip() + trailing + body[end:]
+    parts['detailed_description'] = body
+    return _join_parts(parts)
 
 
 def _actor_clauses(segment, anchor):
@@ -1025,12 +1132,19 @@ def repair_delivery(prompt, context, *, correction_mode=False):
             parts['detailed_description']=detailed[:first.start()].rstrip()+'\n'+sentence+'\n'+detailed[first.start():]
             notes.append(('REFERENCE_PREVIS_MISSING',sentence,'detailed_description',None))
     _repair_audio_reference(parts, transport, notes)
+    for sentence in _placeholder_references(spec):
+        if sentence not in parts['summary']:
+            parts['summary'] = parts['summary'].rstrip() + ' ' + sentence
+            notes.append(('PLACEHOLDER_REFERENCE_MISSING', sentence, 'summary', None))
     body=parts['detailed_description']
     guards={s['number']:s for s in spec['shots']}
     for number,start,end in reversed(_segments(body)):
         segment=body[start:end]; original_segment=segment; guard=guards.get(number)
         if guard is None: continue
         added=[]
+        for binding in guard.get('environment_bindings', ()):
+            if binding['sentence'] not in segment:
+                added.append(('ENVIRONMENT_BINDING_MISSING', binding['sentence']))
         if guard['cast_sentence'] and guard['cast_sentence'] not in segment:
             state, match = _cast_declaration(segment, guard)
             if correction_mode and state == 'conflict':
@@ -1107,6 +1221,9 @@ def check_delivery(prompt, context, findings):
     if parts is None:
         return  # original structural gate reports this
     _check_h3_format(parts, context, spec, findings)
+    for sentence in _placeholder_references(spec):
+        if sentence not in parts['summary']:
+            findings.repairable('PLACEHOLDER_REFERENCE_MISSING', sentence, 'summary')
     t=spec['transport']; number=t['number']; used=set(map(int,VIDEO.findall(prompt)))
     if t['state']=='unknown':
         findings.unknown('REFERENCE_TRANSPORT_UNCONFIRMED: no downstream video assignment was declared')
@@ -1171,6 +1288,10 @@ def check_delivery(prompt, context, findings):
         g=guards.get(num)
         if not g: continue
         segment=body[start:end]
+        for binding in g.get('environment_bindings', ()):
+            if binding['sentence'] not in segment:
+                findings.repairable('ENVIRONMENT_BINDING_MISSING', binding['sentence'],
+                                    'detailed_description', num)
         if g['cast_scope'] == 'opening':
             findings.unknown(f'CAST_TIMELINE_UNVERIFIED: [Shot {num}] exact opening set only; later states remain semantic')
         if not g['cast_sentence']:

@@ -140,9 +140,14 @@ def _validate_value(fact: Fact, errors: list[str]) -> None:
         if value.distance_m < 0:
             errors.append(f'{fact.fact_id}: distance is negative')
     elif predicate == Predicate.DEPTH:
-        if value.centre_m <= 0:
-            errors.append(f'{fact.fact_id}: camera-space centre depth is not positive')
-        if value.near_m is not None and value.far_m is not None and value.near_m > value.far_m:
+        # Centre depth is signed: a visible object may cross the camera plane
+        # while its centre is behind it. Surface depths are separate evidence.
+        if not value.centre_m.is_finite():
+            errors.append(f'{fact.fact_id}: camera-space centre depth is not finite')
+        if any(number is not None and not number.is_finite()
+               for number in (value.near_m, value.far_m)):
+            errors.append(f'{fact.fact_id}: visible surface depth is not finite')
+        elif value.near_m is not None and value.far_m is not None and value.near_m > value.far_m:
             errors.append(f'{fact.fact_id}: inverted visible surface depth range')
     elif predicate == Predicate.RELATIVE_POSITION:
         if value.along_fraction is not None and _outside(value.along_fraction, Decimal('0'),

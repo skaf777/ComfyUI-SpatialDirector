@@ -759,9 +759,13 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
     jit_lut = jit_ids = None
     jit_error = None
     areas = [None] * authored_count if return_jit_data else None
+    owner_maps = [None] * authored_count if return_jit_data else None
+    if return_jit_data:
+        from . import h3_av_geometry as geo05
     if return_jit_data:
         try:
             jit_lut, jit_ids = surface_lookup(mesh, ranges)
+            owner_lookup = geo05.actor_lookup(analysis, jit_ids)
         except ValueError as error:
             jit_error = str(error)
     previous = OrderedDict()
@@ -803,12 +807,15 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
             def collect(surface, proxies):
                 try:
                     local.append(collect_areas(surface, jit_lut, jit_ids, proxies))
+                    owner_maps[index] = geo05.capture(surface, jit_lut, owner_lookup)
                 except ValueError as error:
                     local.append(str(error))
             kwargs['jit_collector'] = collect
         if return_spatial_masks:
             kwargs["wall_lut"] = wall_lut
             rgb, labels = render_frame(frame, frame_mesh, width, height, background, **kwargs)
+            if owner_maps is not None and owner_maps[index] is not None:
+                owner_maps[index] = geo05.store(owner_maps[index], labels)
             return index, rgb, labels, local[0] if local else None
         return index, render_frame(frame, frame_mesh, width, height, background, **kwargs), None, None
 
@@ -823,6 +830,7 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         batch[index] = batch[source]
         if areas is not None:
             areas[index] = areas[source]
+            owner_maps[index] = owner_maps[source]
         if codes is not None:
             codes[index] = codes[source]
     if output_count > authored_count:
@@ -847,5 +855,7 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
                             if not isinstance(value, list)), None)
             jit = invalid_packet(source_key, str(failure[1] or 'camera_unavailable'), failure[0]) if failure else make_packet(
                 analysis, areas, width, height, output_count, source_key)
+        if not jit_error and failure is None:
+            jit = geo05.attach(jit, owner_maps)
         return result, packet, jit
     return result, packet

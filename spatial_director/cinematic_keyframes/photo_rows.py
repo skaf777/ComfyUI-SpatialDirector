@@ -72,6 +72,18 @@ def timeline(rows,codes,duration):
     return dict(schema=stage.TIMELINE_SCHEMA,fps=24,duration_s=duration,shots=shots)
 
 
+
+def compact_photo_rows(rows):
+    result, removed = [], []
+    for row in rows:
+        previous = result[-1] if result else None
+        if (previous is not None and previous['shot'] == row['shot']
+                and previous['image'] == row['image'] and row['image'] != 'MISSING'):
+            removed.append(dict(row))
+        else:
+            result.append(dict(row))
+    return result, removed
+
 def checked_prompt(text, count):
     if not isinstance(text,str):
         raise ValueError('Empty prompt')
@@ -123,7 +135,7 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
                     top_p=settings['top_p'],max_tokens=min(8192,settings['max_tokens']),
                     provider='DeepSeek',thinking='OFF')
         body.update(extra)
-        sig=cache.digest(['photo_rows_1',name,base,body,cat['catalog_hash'],settings['seed']])
+        sig=cache.digest(['photo_rows_2',name,base,body,cat['catalog_hash'],settings['seed']])
         path=cache.root().parent/'photo_rows_v1'/name/(sig+'.json')
         with disk._key_lock('photo_rows:'+sig):
             try:
@@ -147,14 +159,16 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
         doc=json.loads(calls[0]['function']['arguments'])
         if not isinstance(doc,dict) or set(doc)!={'rows'}:
             raise ValueError('Expected rows only')
-        return doc['rows'],timeline(doc['rows'],cards,duration)
+        timeline(doc['rows'],cards,duration)  # Validate the complete director response first.
+        rows, removed = compact_photo_rows(doc['rows'])
+        return rows, removed, timeline(rows,cards,duration)
     brief=[]
     for c in cards.values():
         card={k:c.get(k) for k in ('code','camera','description','relationships','quality_warnings')}
         card['subjects']=[{k:s.get(k) for k in ('char_id','identity_status','action','posture',
             'gaze_direction','speech_visibility','screen_position','left_hand','right_hand')} for s in c['subjects']]
         brief.append(card)
-    rows,doc=call('director',director,dict(take=take,cards=brief,fps=24,last_frame=math.floor(duration*24+0.5)-1),
+    rows,removed,doc=call('director',director,dict(take=take,cards=brief,fps=24,last_frame=math.floor(duration*24+0.5)-1),
         parse,tools=[dict(type='function',function=fn)],
         tool_choice={'type':'function','function':{'name':'timeline'}})
     stage._check_gallery(manifest)
@@ -164,7 +178,10 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
     interrupted()
     doc={key:doc[key] for key in ("schema","fps","duration_s","prompt","shots")}
     data=stage.build_autonomous_keyframe_data(doc,manifest,take)
-    report=['PHOTO ROWS / STAGE 1',*(k+' '+v['cache'] for k,v in raw.items())]
+    report=['PHOTO ROWS / STAGE 1',*(k+' '+v['cache'] for k,v in raw.items()),
+            f'DIRECTOR KEYS: {len(rows)+len(removed)}', f'DUPLICATE KEYS REMOVED: {len(removed)}',
+            f'FINAL KEYS: {len(rows)}', f"UNIQUE PHOTOS: {len({r['image'] for r in rows})}",
+            f"SHOTS: {len(doc['shots'])}"]
     report.extend(f"S{r['shot']:02} | {r['frame']:03} | {r['frame']/24:.3f}s | {r['image']}" for r in rows)
     return doc['prompt'],data,'\n'.join(report)
 

@@ -1927,7 +1927,8 @@ def _limitations(scene, index):
     index.note(section, 'VISIBILITY | raster-confirmed pixels, depth-tested proxy bounds and '
                         'mathematical projections are three different evidence classes and are '
                         'labelled as such; none is promoted to another.')
-    index.note(section, 'DEPTH | cdepth is optical-axis depth, sdepth is the visible surface range; '
+    index.note(section, 'DEPTH | cdepth is signed centre depth along the optical axis '
+                        '(negative is behind the camera plane); sdepth is the visible surface range; '
                         'neither is a lens distance.')
     index.note(section, 'SAMPLING | composition facts describe the opening rendered frame; later '
                         'states appear only as resolved change records.')

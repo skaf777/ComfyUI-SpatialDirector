@@ -37,6 +37,12 @@ class PictureTransportRegression(unittest.TestCase):
         prompt = PROMPT.replace('from <Picture 3>.', 'from <Picture 3>, <Picture 4> and <Picture 5>.')
         self.assertFalse(fv.finalize_h3_prompt(prompt, p)[1].has_critical)
 
+    def test_picture_ordinals_above_nine_reach_final_context(self):
+        p = self.build((42,), (1, 2, 42))
+        ctx = fv.context_from_contract(p)
+        self.assertIn(42, ctx.pictures)
+        self.assertIn(42, ctx.environment_pictures)
+
     def test_legacy_parser_also_preserves_all_environment_references(self):
         p = self.build((3, 4, 5), explicit=False)
         ctx = fv.context_from_contract(p)

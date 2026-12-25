@@ -1064,12 +1064,19 @@ def _section_records(card, section) -> list[str]:
 
 def build_protected_packet(registry, card, packet, rcs_text: str) -> PlaceholderPacket:
     """Freeze the protected fragments from already resolved data."""
+    from .delivery_guard import _environment_bindings, _placeholder_references
     if sha256_text(rcs_text) != packet.rcs_sha256:
         raise PlaceholderError('the RCS text changed between parsing and packet construction')
     notes: set[str] = set()
     fragments: list[ProtectedFragment] = []
 
     layout_text, layout_facts = _world_layout(packet, registry, notes)
+    owners = [{'entity_id': entity.source_id, 'label': entity.label, 'kind': entity.kind,
+               'picture': entity.picture, 'description': entity.description}
+              for entity in registry.entities if entity.kind == 'placeholder' and entity.picture is not None]
+    references = tuple(_placeholder_references({'transport': {}, 'reference_owners': owners}))
+    if references:
+        layout_text += ' ' + ' '.join(references)
     if getattr(card, 'structured', False):
         from ..semantic_v2.prompt_contract import build_prompt_contract
         semantic = build_prompt_contract(registry, card)
@@ -1093,6 +1100,11 @@ def build_protected_packet(registry, card, packet, rcs_text: str) -> Placeholder
         camera_text, camera_facts = _camera_text(packet, registry, shot, notes)
         cast_text, cast_facts = _cast_text(packet, registry, shot, notes)
         composition_text, composition_facts = _composition_text(packet, registry, shot, notes)
+        bindings = _environment_bindings(registry, shot.shot_id)
+        if bindings:
+            composition_text += ' ' + ' '.join(item['sentence'] for item in bindings)
+            composition_facts = tuple(dict.fromkeys((*composition_facts,
+                                      *(fact_id for item in bindings for fact_id in item['fact_ids']))))
         number = f'{shot.shot_number:02d}'
         fragments.append(_fragment(f'{{{{SD:SHOT_{number}:CAMERA}}}}', 'SHOT', shot.shot_id,
                                    (), camera_facts, groups.get('CAMERA', []), camera_text))

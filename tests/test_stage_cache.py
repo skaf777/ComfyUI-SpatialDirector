@@ -274,8 +274,15 @@ print('JIT_DIGEST=' + out.args[10].digest)
 
     def test_incomplete_rcs_retries_without_render_after_restart(self):
         import spatial_director.resolved_cinematic_scene as rcs
+        real = rcs.serialize
+
+        def fail_full_state(registry, **kwargs):
+            if kwargs.get('analysis') is not None:
+                raise RuntimeError('export failed')
+            return real(registry, **kwargs)
+
         with patch.object(nodes, 'render_frames', wraps=nodes.render_frames) as render:
-            with patch.object(rcs, 'serialize', side_effect=RuntimeError('export failed')):
+            with patch.object(rcs, 'serialize', side_effect=fail_full_state):
                 self.execute()
             nodes.PREVIS_RESULT, nodes.PREVIS_BASE, nodes.PREVIS_DESCRIPTION = (ResultCache() for _ in range(3))
             result = self.execute()

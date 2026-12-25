@@ -29,23 +29,74 @@ export const OFF_RED = "#7a2f2f";
 const AUTONOMOUS_COLORS = { PENDING: MUTED, ANALYZING: "#e4ca58", REPAIRING: "#ed9f4d",
     ANALYZED: "#5fd18a", FAILED: "#e07a72", REVIEW: "#bd8be8" };
 
-function contextSignature(node) {
-    const visited = new Set();
-    const collect = (current) => {
+const ANALYSIS_INPUTS = new Set([
+    "system_prompt", "keyframe_skill", "storyboard_input",
+    "provider", "base_url", "model", "temperature", "top_p", "top_k", "max_tokens",
+    "seed", "thinking", "timeout", "image_analysis_size", "image_quality", "max_request_mb",
+    ...Array.from({ length: 9 }, (_, index) => "image_" + (index + 1)),
+]);
+
+function analysisText(value, input) {
+    if (typeof value !== "string") return value;
+    if (input === "keyframe_skill" && value.includes("[AUTONOMOUS_ANALYSIS]")) {
+        const matches = [...value.matchAll(/\[AUTONOMOUS_ANALYSIS\]([\s\S]*?)\[\/AUTONOMOUS_ANALYSIS\]/g)];
+        return matches.length === 1 ? matches[0][1].trim() : value;
+    }
+    if (input === "storyboard_input" && value.includes("[TAKE PACKET JSON]")) {
+        const match = value.match(/\[TAKE PACKET JSON\]([\s\S]*?)\[\/TAKE PACKET JSON\]/);
+        try {
+            const packet = JSON.parse(match[1]);
+            const characters = packet.characters ?? packet.resolved_spatial_scene?.characters ?? [];
+            const fields = ["char_id", "name", "picture", "picture_reference", "reference_bindings"];
+            const canonical = (item) => {
+                if (Array.isArray(item)) return item.map(canonical);
+                if (item && typeof item === "object") return Object.fromEntries(
+                    Object.keys(item).sort().map((key) => [key, canonical(item[key])]));
+                return item;
+            };
+            const identity = (Array.isArray(characters) ? characters : []).filter(
+                (character) => character && typeof character === "object" && !Array.isArray(character)
+            ).map((character) => Object.fromEntries(fields.filter((key) => key in character)
+                .map((key) => [key, canonical(character[key])])));
+            identity.sort((a, b) => String(a.char_id || "").localeCompare(String(b.char_id || ""))
+                || String(a.name || "").localeCompare(String(b.name || "")));
+            const bindings = Array.isArray(packet.reference_bindings) ? packet.reference_bindings : [];
+            const normalizedBindings = bindings.map(canonical).sort((a, b) =>
+                JSON.stringify(a).localeCompare(JSON.stringify(b)));
+            return JSON.stringify({ characters: identity, reference_bindings: normalizedBindings });
+        } catch (_) {
+            return value;
+        }
+    }
+    return value;
+}
+
+function contextSignature(node, analysisOnly = false) {
+    const collect = (current, input, visited) => {
         if (!current || visited.has(current.id)) return null;
         visited.add(current.id);
-        const values = (current.widgets || []).filter((entry) => entry.name !== "api_key" && entry.name !== "shot_gallery")
-            .map((entry) => [entry.name, entry.value]);
-        const links = (current.inputs || []).filter((input) => input.name !== "api_key").map((input) => {
-            const link = current.graph?.links?.[input.link];
-            return link ? [input.name, link.origin_slot, collect(current.graph.getNodeById(link.origin_id))] : null;
-        });
+        const root = current === node;
+        const values = (current.widgets || []).filter((entry) =>
+            entry.name !== "api_key" && entry.name !== "shot_gallery"
+            && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
+            .map((entry) => [entry.name, analysisOnly ? analysisText(entry.value, root ? entry.name : input) : entry.value]);
+        const links = (current.inputs || []).filter((entry) =>
+            entry.name !== "api_key" && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
+            .map((entry) => {
+                const link = current.graph?.links?.[entry.link];
+                return link ? [entry.name, link.origin_slot,
+                    collect(current.graph.getNodeById(link.origin_id), root ? entry.name : input, new Set(visited))] : null;
+            });
         return [current.comfyClass || current.type, values, links];
     };
-    const text = JSON.stringify(collect(node));
+    const text = JSON.stringify(collect(node, "", new Set()));
     let hash = 2166136261;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
     return (hash >>> 0).toString(16);
+}
+
+function analysisSignature(node) {
+    return contextSignature(node, true);
 }
 
 export function make(tag, css, text) {
@@ -184,8 +235,10 @@ export class ShotGallery {
             if (event.detail?.library_id !== widgetValue(this.node, "library")
                 || String(event.detail?.node_id) !== String(this.node.id)) return;
             if (event.detail.phase === "START") {
-                try { localStorage.setItem(`sd-autonomous:${event.detail.library_id}:${event.detail.context_hash}`, contextSignature(this.node)); } catch (_) {}
-                this.contextChanged = false;
+                const signature = analysisSignature(this.node);
+                const key = "sd-autonomous-analysis-v2:" + event.detail.library_id + ":" + event.detail.context_hash;
+                try { localStorage.setItem(key, signature); } catch (_) {}
+                this.startedContext = { library: event.detail.library_id, hash: event.detail.context_hash, signature };
             }
             clearTimeout(this.eventTimer);
             this.eventTimer = setTimeout(() => this.refreshAutonomous(), 100);
@@ -197,7 +250,8 @@ export class ShotGallery {
                 this.directorBindings = [];
                 this.render();
             }
-            if (this.verifiedSignature && this.verifiedSignature !== contextSignature(this.node) && !this.contextChanged) {
+            const baseline = this.verifiedSignature || this.unverifiedSignature;
+            if (baseline && baseline !== analysisSignature(this.node) && !this.contextChanged) {
                 this.contextVerified = false;
                 this.contextChanged = true;
                 this.render();
@@ -207,12 +261,25 @@ export class ShotGallery {
         node.onRemoved = (...args) => {
             clearInterval(this.contextTimer);
             clearTimeout(this.eventTimer);
+            clearTimeout(this.configureTimer);
             api.removeEventListener("spatialdirector-autonomous-analysis", this.onAutonomousEvent);
             api.removeEventListener("spatialdirector-autonomous-director", this.onDirectorEvent);
             return previousRemoval?.apply(node, args);
         };
         ensureGalleryId(node);
         this.root = this.build();
+        if (this.autonomousToggle) {
+            const previousConfigure = node.onConfigure;
+            node.onConfigure = (...args) => {
+                const result = previousConfigure?.apply(node, args);
+                clearTimeout(this.configureTimer);
+                this.configureTimer = setTimeout(() => {
+                    this.syncSwitch();
+                    this.refreshAutonomous();
+                }, 0);
+                return result;
+            };
+        }
         this.widget = node.addDOMWidget("shot_gallery", "SHOT_GALLERY", this.root, {
             serialize: false,
             hideOnZoom: false,
@@ -251,6 +318,7 @@ export class ShotGallery {
         bar.append(this.toggle);
         if (this.node.comfyClass === VISION_V2_NODE || this.node.type === VISION_V2_NODE) {
             this.autonomousToggle = this.button("AUTONOMOUS: OFF", () => {
+                if (!Boolean(widgetValue(this.node, "enabled"))) return;
                 setWidgetValue(this.node, "autonomous", !Boolean(widgetValue(this.node, "autonomous")));
                 this.syncSwitch();
                 this.refreshAutonomous();
@@ -329,17 +397,39 @@ export class ShotGallery {
         this.toggle.style.background = on ? ON_GREEN : OFF_RED;
         this.toggle.style.borderColor = on ? "#3fbf74" : "#c45a5a";
         if (this.autonomousToggle) {
-            const autonomous = Boolean(widgetValue(this.node, "autonomous"));
-            this.autonomousToggle.textContent = `AUTONOMOUS: ${autonomous ? "ON" : "OFF"}`;
-            this.autonomousToggle.style.background = autonomous ? ON_GREEN : OFF_RED;
-            this.autonomousToggle.style.borderColor = autonomous ? "#3fbf74" : "#c45a5a";
+            const properties = this.node.properties || (this.node.properties = {});
+            const key = "sdAutonomousBeforeDisabled";
+            let autonomous = Boolean(widgetValue(this.node, "autonomous"));
+            if (!on && autonomous) {
+                properties[key] = true;
+                setWidgetValue(this.node, "autonomous", false);
+                autonomous = false;
+            } else if (on && typeof properties[key] === "boolean") {
+                autonomous = properties[key];
+                delete properties[key];
+                if (Boolean(widgetValue(this.node, "autonomous")) !== autonomous) {
+                    setWidgetValue(this.node, "autonomous", autonomous);
+                }
+            }
+            this.autonomousToggle.textContent = "AUTONOMOUS: " + (autonomous ? "ON" : "OFF");
+            this.autonomousToggle.disabled = !on;
+            this.autonomousToggle.style.background = on ? (autonomous ? ON_GREEN : OFF_RED) : "#343a40";
+            this.autonomousToggle.style.borderColor = on ? (autonomous ? "#3fbf74" : "#c45a5a") : "#59636f";
+            this.autonomousToggle.style.opacity = on ? "1" : "0.35";
+            this.autonomousToggle.style.cursor = on ? "pointer" : "not-allowed";
         }
         return on;
     }
 
     toggleSwitch() {
-        setWidgetValue(this.node, "enabled", !Boolean(widgetValue(this.node, "enabled")));
+        const enabled = Boolean(widgetValue(this.node, "enabled"));
+        if (enabled && this.autonomousToggle) {
+            const properties = this.node.properties || (this.node.properties = {});
+            properties.sdAutonomousBeforeDisabled = Boolean(widgetValue(this.node, "autonomous"));
+        }
+        setWidgetValue(this.node, "enabled", !enabled);
         this.syncSwitch();
+        if (this.autonomousToggle) this.refreshAutonomous();
     }
 
     setStatus(text, isError) {
@@ -382,16 +472,44 @@ export class ShotGallery {
             this.autonomousState = null;
         } else {
             const name = widgetValue(this.node, "library");
+            const signature = analysisSignature(this.node);
             try {
-                this.autonomousState = await call(`/autonomous_state?library=${encodeURIComponent(name)}`);
-                const key = `sd-autonomous:${name}:${this.autonomousState?.context_hash}`;
+                const state = await call("/autonomous_state?library=" + encodeURIComponent(name));
+                if (name !== widgetValue(this.node, "library")) return;
+                this.autonomousState = state;
+                const current = analysisSignature(this.node);
+                const key = "sd-autonomous-analysis-v2:" + name + ":" + state?.context_hash;
                 let saved = null;
                 try { saved = localStorage.getItem(key); } catch (_) {}
-                this.verifiedSignature = saved || this.verifiedSignature || contextSignature(this.node);
-                this.contextVerified = Boolean(saved && saved === contextSignature(this.node));
-                if (saved && !this.contextVerified) this.contextChanged = true;
+                if (!saved && this.startedContext?.library === name && this.startedContext.hash === state?.context_hash) {
+                    saved = this.startedContext.signature;
+                }
+                if (state?.context_hash && saved && saved === current && signature === current) {
+                    this.verifiedSignature = current;
+                    this.unverifiedSignature = null;
+                    this.unverifiedContext = null;
+                    this.contextVerified = true;
+                    this.contextChanged = false;
+                    try { localStorage.setItem(key, current); } catch (_) {}
+                } else if (state?.context_hash && saved) {
+                    this.verifiedSignature = saved;
+                    this.unverifiedSignature = null;
+                    this.unverifiedContext = null;
+                    this.contextVerified = false;
+                    this.contextChanged = saved !== current;
+                } else {
+                    this.verifiedSignature = null;
+                    const context = state?.context_hash ? name + ":" + state.context_hash : null;
+                    if (context !== this.unverifiedContext) {
+                        this.unverifiedContext = context;
+                        this.unverifiedSignature = context ? signature : null;
+                    }
+                    this.contextVerified = false;
+                    this.contextChanged = Boolean(this.unverifiedSignature && this.unverifiedSignature !== current);
+                }
             } catch (_) {
                 this.autonomousState = null;
+                this.contextVerified = false;
             }
         }
         if (render) this.render();
@@ -740,6 +858,13 @@ export class TimelinePreview {
         this.node = node;
         this.source = options.source || "widgets";
         this.timeline = null;
+        this.previewEnabled = this.source === "execution";
+        this.segments = [];
+        this.images = new Map();
+        this.previewTime = 0;
+        this.pinned = false;
+        this.dragging = false;
+        this.raf = 0;
         this.root = this.build();
         this.widget = node.addDOMWidget("keyframe_timeline", "KEYFRAME_TIMELINE", this.root, {
             serialize: false,
@@ -748,12 +873,25 @@ export class TimelinePreview {
             setValue: () => {},
         });
         this.widget.serialize = false;
-        this.widget.computeLayoutSize = () => ({
-            minHeight: this.source === "execution" ? 190 : 150,
-            minWidth: 320,
-        });
-        this.root.style.setProperty("--comfy-widget-min-height",
-            this.source === "execution" ? "190px" : "150px");
+        this.layoutHeight = this.source === "execution" ? 224 : 150;
+        this.widget.computeLayoutSize = () => ({ minHeight: this.layoutHeight, minWidth: 320 });
+        this.root.style.setProperty("--comfy-widget-min-height", this.layoutHeight + "px");
+        if (this.source === "execution") {
+            this.resizeObserver = new ResizeObserver((entries) => {
+                const width = entries[0].contentRect.width;
+                if (Math.abs(width - (this.observedWidth || 0)) < 1) return;
+                this.observedWidth = width;
+                this.updatePreviewSize();
+            });
+            this.resizeObserver.observe(this.root);
+            const previousRemoval = node.onRemoved;
+            node.onRemoved = (...args) => {
+                this.resizeObserver.disconnect();
+                if (this.raf) cancelAnimationFrame(this.raf);
+                this.images.clear();
+                return previousRemoval?.apply(node, args);
+            };
+        }
         if (this.source === "widgets") this.refresh();
         else this.clear();
     }
@@ -765,13 +903,60 @@ export class TimelinePreview {
             "overflow:hidden",
         ].join(";"));
         this.header = make("div", `font:${SMALL};color:${MUTED};flex:0 0 auto;white-space:pre-wrap`, "");
+        this.preview = make("div", "position:relative;flex:0 0 auto;align-self:center;width:100%;max-width:640px;aspect-ratio:16/9;max-height:360px;background:#090c10;overflow:hidden;border-radius:5px");
+        this.previewImage = make("div", "position:absolute;inset:0;display:flex;align-items:center;justify-content:center");
+        this.previewInfo = make("div", "position:absolute;left:0;right:0;bottom:0;padding:4px 8px;background:#10151dcc;color:" + COLOR + ";font:" + SMALL + ";white-space:nowrap;overflow:hidden;text-overflow:ellipsis", "No applied photo");
+        this.preview.append(this.previewImage, this.previewInfo);
+        this.controls = make("div", "display:flex;align-items:center;justify-content:center;gap:6px;flex:0 0 auto");
+        const button = (label, title, action) => {
+            const element = make("button", "font:" + SMALL + ";color:" + COLOR + ";background:" + PANEL + ";border:1px solid " + BORDER + ";border-radius:4px;padding:2px 8px;cursor:pointer", label);
+            element.type = "button";
+            element.title = title;
+            element.addEventListener("click", (event) => { event.preventDefault(); action(); });
+            return element;
+        };
+        this.previousButton = button("◀", "Previous photo", () => this.stepPreview(-1));
+        this.nextButton = button("▶", "Next photo", () => this.stepPreview(1));
+        this.toggleButton = button("PREVIEW ON", "Toggle photo preview", () => {
+            this.previewEnabled = !this.previewEnabled;
+            this.preview.style.display = this.previewEnabled ? "block" : "none";
+            this.toggleButton.textContent = "PREVIEW " + (this.previewEnabled ? "ON" : "OFF");
+            this.updatePreviewSize();
+        });
+        this.controls.append(this.previousButton, this.nextButton, this.toggleButton);
+        if (this.source !== "execution") {
+            this.preview.style.display = "none";
+            this.controls.style.display = "none";
+        }
         this.track = make("div", [
             "position:relative", "flex:0 0 auto", "height:132px", "min-height:132px",
-            "border-radius:6px", "overflow-x:auto", "overflow-y:hidden",
+            "width:100%", "max-width:100%", "min-width:0", "box-sizing:border-box",
+            "border-radius:6px", "overflow:hidden",
             `background:${PANEL}`, `border:1px solid ${BORDER}`, "display:none",
         ].join(";"));
+        if (this.source === "execution") {
+            this.track.style.touchAction = "none";
+            this.track.addEventListener("pointerdown", (event) => {
+                if (event.button !== 0) return;
+                this.dragging = true;
+                this.pinned = true;
+                this.track.setPointerCapture(event.pointerId);
+                this.queuePlayhead(event.clientX);
+                event.preventDefault();
+            });
+            this.track.addEventListener("pointermove", (event) => {
+                if (this.dragging || !this.pinned) this.queuePlayhead(event.clientX);
+            });
+            const endDrag = () => { this.dragging = false; };
+            this.track.addEventListener("pointerup", endDrag);
+            this.track.addEventListener("pointercancel", endDrag);
+            this.track.addEventListener("lostpointercapture", endDrag);
+        }
         this.scaleNote = make("div", `font:${SMALL};color:${MUTED};flex:0 0 auto;white-space:pre-wrap`, "");
-        this.list = make("div", "flex:1 1 auto;overflow-y:auto;display:flex;flex-direction:column;gap:5px");
+        this.details = make("details", "flex:1 1 auto;min-height:0;overflow-y:auto");
+        this.detailsSummary = make("summary", `font:${SMALL};color:${MUTED};cursor:pointer`, "KEYFRAME DETAILS (0)");
+        this.list = make("div", "display:flex;flex-direction:column;gap:5px;padding-top:5px");
+        this.details.append(this.detailsSummary, this.list);
         const refresh = make("button", [
             `font:${SMALL}`, "color:inherit", `background:${PANEL}`, `border:1px solid ${BORDER}`,
             "border-radius:5px", "padding:2px 8px", "cursor:pointer", "align-self:flex-start",
@@ -780,15 +965,109 @@ export class TimelinePreview {
             event.preventDefault();
             this.refresh();
         });
-        root.append(this.header, this.track, this.scaleNote, this.list, refresh);
+        const rules = make("style", "", "@container (max-width: 100px) { .sd-timeline-detail { display:none } } @container (max-width: 65px) { .sd-timeline-thumb { display:none !important } }");
+        root.append(rules, this.header, this.preview, this.controls, this.track, this.scaleNote, this.details, refresh);
         return root;
+    }
+
+    updatePreviewSize() {
+        if (!this.widget || this.source !== "execution") return;
+        const width = Math.max(0, this.observedWidth || ((this.node.size?.[0] || 420) - 16));
+        const previewHeight = this.previewEnabled ? Math.min(width * 9 / 16, 360) : 0;
+        const height = 224 + Math.ceil(previewHeight);
+        const delta = height - this.layoutHeight;
+        if (!delta) return;
+        this.layoutHeight = height;
+        this.root.style.setProperty("--comfy-widget-min-height", height + "px");
+        if (this.node.size && this.node.setSize) {
+            this.node.setSize([this.node.size[0], Math.max(180, this.node.size[1] + delta)]);
+            this.node.setDirtyCanvas?.(true, true);
+        }
+    }
+
+    queuePlayhead(clientX) {
+        const rect = this.track.getBoundingClientRect();
+        if (!rect.width || !(this.duration > 0)) return;
+        this.pendingTime = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * this.duration;
+        if (this.raf) return;
+        this.raf = requestAnimationFrame(() => {
+            this.raf = 0;
+            this.showTime(this.pendingTime);
+        });
+    }
+
+    showTime(time) {
+        if (!(this.duration > 0)) return;
+        this.previewTime = Math.max(0, Math.min(this.duration, time));
+        if (this.playhead) this.playhead.style.left = "calc(" + (this.previewTime / this.duration * 100) + "% - " + (this.previewTime / this.duration * 2) + "px)";
+        const segment = this.segments.find((item) => this.previewTime >= item.start && this.previewTime < item.end)
+            || (this.previewTime === this.duration ? this.segments.findLast((item) => item.end === this.duration) : null);
+        const frame = this.fps > 0 && this.frameCount > 0
+            ? Math.min(Math.floor(this.previewTime * this.fps), this.frameCount - 1) : null;
+        if (!segment) {
+            this.previewImage.replaceChildren();
+            this.currentImage = null;
+            this.previewInfo.textContent = "No photo · " + this.previewTime.toFixed(3) + " s";
+            return;
+        }
+        const image = this.images.get(segment.identity);
+        if (image && image !== this.currentImage) {
+            this.previewImage.replaceChildren(image);
+            this.currentImage = image;
+        }
+        this.previewInfo.textContent = segment.code + " | " + (segment.shot || "shot n/a") + " | "
+            + this.previewTime.toFixed(3) + " s | " + (frame === null ? "Frame n/a" : "Frame " + String(frame).padStart(3, "0"));
+    }
+
+    stepPreview(direction) {
+        if (!this.segments.length) return;
+        let index = this.segments.findIndex((item) => this.previewTime >= item.start && this.previewTime < item.end);
+        if (index < 0 && this.previewTime === this.duration) index = this.segments.length - 1;
+        if (index < 0) index = direction > 0 ? -1 : this.segments.length;
+        const current = this.segments[index]?.identity;
+        let next = index + direction;
+        while (next >= 0 && next < this.segments.length && this.segments[next].identity === current) next += direction;
+        if (next < 0 || next >= this.segments.length) return;
+        this.pinned = true;
+        this.showTime(this.segments[next].start);
+    }
+
+    preparePreview(segments, libraryId, duration, fps, frameCount) {
+        this.segments = segments;
+        this.duration = duration;
+        this.fps = fps;
+        this.frameCount = Number.isFinite(frameCount) && frameCount > 0 ? Math.floor(frameCount)
+            : (fps > 0 ? Math.ceil(duration * fps) : 0);
+        this.images.clear();
+        this.currentImage = null;
+        this.previewImage.replaceChildren();
+        for (const segment of segments) {
+            if (this.images.has(segment.identity) || !libraryId || !segment.identity) continue;
+            const image = new Image();
+            image.style.cssText = "width:100%;height:100%;object-fit:contain;display:block";
+            image.alt = segment.code;
+            const query = new URLSearchParams({ library: libraryId, card: segment.identity });
+            image.src = api.apiURL(ROUTE + "/image?" + query.toString());
+            this.images.set(segment.identity, image);
+        }
+        this.pinned = false;
+        this.showTime(0);
     }
 
     clear(message) {
         this.track.style.display = "none";
         this.track.replaceChildren();
+        if (this.raf) cancelAnimationFrame(this.raf);
+        this.raf = 0;
+        this.segments = [];
+        this.duration = 0;
+        this.images.clear();
+        this.currentImage = null;
+        this.previewImage.replaceChildren();
+        this.previewInfo.textContent = "No applied photo";
         this.scaleNote.textContent = "";
         this.list.replaceChildren();
+        this.detailsSummary.textContent = "KEYFRAME DETAILS (0)";
         this.header.textContent = message || "Waiting for the Keyframe Control result\u2026";
     }
 
@@ -800,6 +1079,14 @@ export class TimelinePreview {
             return;
         }
         this.timeline = document;
+        if (this.raf) cancelAnimationFrame(this.raf);
+        this.raf = 0;
+        this.segments = [];
+        this.duration = 0;
+        this.images.clear();
+        this.currentImage = null;
+        this.previewImage.replaceChildren();
+        this.previewInfo.textContent = "No applied photo";
         this.track.replaceChildren();
         this.track.style.display = "none";
         this.scaleNote.textContent = "";
@@ -815,15 +1102,20 @@ export class TimelinePreview {
         }
 
         const guides = Array.isArray(document.guides) ? document.guides : [];
-        const selected = Number.isFinite(Number(document.selected_cards))
-            ? Number(document.selected_cards) : guides.length;
-        const applied = Number.isFinite(Number(document.applied_guides))
-            ? Number(document.applied_guides) : guides.filter((guide) => guide.status === "APPLIED").length;
-        const rejected = Number.isFinite(Number(document.rejected_guides))
-            ? Number(document.rejected_guides) : guides.filter((guide) => guide.status !== "APPLIED").length;
         const libraryId = String(document.library_id || "");
-        this.header.textContent = `${libraryId || "gallery n/a"} \u00b7 ${selected} selected \u00b7 `
-            + `${applied} applied` + (rejected ? ` \u00b7 ${rejected} rejected` : "");
+        const applied = guides.filter((guide) => guide.status === "APPLIED");
+        const shots = Array.isArray(document.shots) ? document.shots : [];
+        const take = document.take && typeof document.take === "object" ? document.take : {};
+        let duration = Number(take.duration_s);
+        const fps = Number(take.fps);
+        if (!(Number.isFinite(duration) && duration > 0) && Number(take.frame_count) > 0 && fps > 0) {
+            duration = Number(take.frame_count) / fps;
+        }
+        const photos = new Set(applied.map((guide) => guide.card_id || guide.code));
+        const shotCount = shots.length || new Set(applied.map((guide) => guide.shot_id).filter(Boolean)).size;
+        this.header.textContent = `${photos.size} PHOTOS · ${applied.length} KEYS · ${shotCount} SHOTS · `
+            + (duration > 0 ? `${duration.toFixed(2)}s` : "duration n/a");
+        this.detailsSummary.textContent = `KEYFRAME DETAILS (${guides.length})`;
 
         if (!guides.length) {
             this.list.append(make("div", `font:${SMALL};color:${MUTED}`,
@@ -838,62 +1130,91 @@ export class TimelinePreview {
             return String(left.code || "").localeCompare(String(right.code || ""));
         });
 
-        const take = document.take && typeof document.take === "object" ? document.take : {};
-        let duration = Number(take.duration_s);
-        if (!(Number.isFinite(duration) && duration > 0)) {
-            const frames = Number(take.frame_count);
-            const fps = Number(take.fps);
-            duration = (Number.isFinite(frames) && frames > 0 && Number.isFinite(fps) && fps > 0)
-                ? frames / fps : null;
-        }
-        const allTimes = ordered.every((guide) => Number.isFinite(Number(guide.start_s)));
-        const scaleable = Boolean(duration && allTimes);
-
+        const timeOf = (guide) => Number.isFinite(Number(guide.frame_index)) && fps > 0
+            ? Number(guide.frame_index) / fps : Number(guide.start_s);
+        const valid = applied.filter((guide) => Number.isFinite(timeOf(guide)))
+            .sort((a, b) => timeOf(a) - timeOf(b));
+        const scaleable = Number.isFinite(duration) && duration > 0;
         if (scaleable) {
             this.track.style.display = "block";
-            const line = make("div", [
-                "position:absolute", "left:10px", "right:10px", "top:78px", "height:2px",
-                `background:${BORDER}`,
-            ].join(";"));
-            const endLabel = make("div", [
-                "position:absolute", "right:8px", "top:112px", `font:${SMALL}`, `color:${MUTED}`,
-            ].join(";"), `${duration.toFixed(2)} s`);
-            const startLabel = make("div", [
-                "position:absolute", "left:8px", "top:112px", `font:${SMALL}`, `color:${MUTED}`,
-            ].join(";"), "0.00 s");
-            this.track.append(line, endLabel, startLabel);
-            for (const guide of ordered) {
-                const style = statusStyle(guide.status);
-                const percent = Math.min(100, Math.max(0,
-                    (Number(guide.start_s) / duration) * 100));
-                const marker = make("div", [
-                    "position:absolute", `left:${percent}%`, "top:4px", "width:76px",
-                    "transform:translateX(-50%)", "display:flex", "flex-direction:column",
-                    "align-items:center", "gap:2px", "pointer-events:auto",
-                ].join(";"));
-                marker.title = `${guide.code || guide.card_id || "?"} \u00b7 ${style.label}`
-                    + (guide.spatial ? ` \u00b7 spatial ${guide.spatial}` : "")
-                    + (guide.reason ? ` \u00b7 ${guide.reason}` : "");
-                const thumb = thumbnail(libraryId, guide.card_id || guide.code,
-                    { width: "52px", height: "38px" });
-                thumb.style.borderColor = style.border;
-                marker.append(thumb);
-                marker.append(make("span", [
-                    `font:700 10px ui-sans-serif,system-ui,sans-serif`, `color:${style.color}`,
-                    `background:${PANEL}`, `border:1px solid ${style.border}`, "border-radius:4px",
-                    "padding:0 4px", "line-height:14px", "white-space:nowrap",
-                ].join(";"), String(guide.code || guide.card_id || "?")));
-                marker.append(make("span", `font:10px ui-sans-serif,system-ui,sans-serif;color:${MUTED};white-space:nowrap`,
-                    formatSeconds(guide.start_s)));
-                marker.append(make("span", [
-                    "width:8px", "height:8px", "border-radius:50%", `background:${style.color}`,
-                    `border:1px solid ${style.border}`, "margin-top:1px",
-                ].join(";")));
-                this.track.append(marker);
+            const pct = (time) => Math.max(0, Math.min(100, time / duration * 100));
+            const shotTrack = make("div", "position:absolute;inset:0 0 auto;height:24px;overflow:hidden");
+            const clips = make("div", "position:absolute;top:24px;left:0;right:0;height:72px;overflow:hidden");
+            const ruler = make("div", `position:absolute;top:96px;left:0;right:0;bottom:0;border-top:1px solid ${BORDER};overflow:hidden`);
+            this.track.append(shotTrack, clips, ruler);
+            for (const shot of shots) {
+                const start = Number(shot.start_s), end = Number(shot.end_s);
+                if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+                const block = make("div", `position:absolute;left:${pct(start)}%;width:${pct(end)-pct(start)}%;height:100%;box-sizing:border-box;border-left:2px solid #dfe7ed;border-right:1px solid ${BORDER};background:#303c4b;overflow:hidden;white-space:nowrap;font:${SMALL};padding:4px`, String(shot.shot_id || "SHOT"));
+                block.title = `${shot.shot_id || "SHOT"} · ${start.toFixed(3)}–${end.toFixed(3)} s${start > 0 ? " · CUT" : ""}`;
+                shotTrack.append(block);
             }
+            const segments = [];
+            valid.forEach((guide, index) => {
+                const start = Math.max(0, Math.min(duration, timeOf(guide)));
+                const shot = shots.find((item) => item.shot_id === guide.shot_id);
+                const shotEnd = Number(shot?.end_s);
+                const end = Math.max(start, Math.min(duration, valid[index + 1] ? timeOf(valid[index + 1]) : duration,
+                    Number.isFinite(shotEnd) ? shotEnd : duration));
+                const code = String(guide.code || guide.card_id || "?");
+                const identity = guide.card_id || code;
+                const previous = segments.at(-1);
+                if (previous && previous.identity === identity && previous.shot === guide.shot_id && Math.abs(previous.end-start) < 1e-6) {
+                    previous.end = end;
+                    previous.keys.push(guide);
+                } else segments.push({start, end, code, identity, shot:guide.shot_id, keys:[guide], guide});
+            });
+            for (const segment of segments) {
+                let hash = 0;
+                for (const char of String(segment.identity)) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+                const hue = hash % 360;
+                const clip = make("div", `position:absolute;left:${pct(segment.start)}%;width:${pct(segment.end)-pct(segment.start)}%;height:72px;box-sizing:border-box;overflow:hidden;border:1px solid hsl(${hue} 55% 60%);background:hsl(${hue} 35% 23%);container-type:inline-size`);
+                clip.title = `${segment.code} · ${segment.shot || "shot n/a"} · ${segment.start.toFixed(3)}–${segment.end.toFixed(3)} s · frames ${segment.keys.map((g) => g.frame_index).join(", ")} (interval between keys)`;
+                const content = make("div", "height:100%;display:flex;align-items:center;gap:4px;overflow:hidden;min-width:0");
+                const thumb = thumbnail(libraryId, segment.guide.card_id || segment.code, {width:"52px",height:"48px"});
+                thumb.className = "sd-timeline-thumb";
+                const label = make("div", "min-width:0;overflow:hidden;white-space:nowrap;font:700 10px ui-sans-serif,system-ui,sans-serif", segment.code);
+                const detail = make("div", `font:${SMALL};white-space:nowrap`, `${segment.start.toFixed(3)}–${segment.end.toFixed(3)}s`);
+                detail.className = "sd-timeline-detail";
+                label.append(detail);
+                content.append(thumb, label);
+                clip.append(content);
+                for (const key of segment.keys) {
+                    const relative = segment.end > segment.start ? (timeOf(key)-segment.start)/(segment.end-segment.start)*100 : 0;
+                    const mark = make("div", `position:absolute;left:${Math.max(0,Math.min(100,relative))}%;bottom:0;width:2px;height:12px;background:white;pointer-events:none`);
+                    mark.title = `Frame ${key.frame_index}`;
+                    clip.append(mark);
+                }
+                clips.append(clip);
+            }
+            for (const shot of shots) {
+                const start = Number(shot.start_s);
+                if (start > 0 && start < duration) clips.append(make("div", `position:absolute;left:${pct(start)}%;top:0;bottom:0;width:2px;background:#fff;pointer-events:none`));
+            }
+            for (const guide of ordered.filter((g) => g.status !== "APPLIED" && Number.isFinite(timeOf(g)))) {
+                const mark = make("div", `position:absolute;left:${pct(timeOf(guide))}%;top:0;width:3px;height:100%;background:#ff5656`);
+                mark.title = `${guide.code || guide.card_id || "?"} · ${guide.status} · ${guide.reason || ""}`;
+                clips.append(mark);
+            }
+            for (let second = 0; second <= duration; second++) {
+                const tick = make("div", `position:absolute;left:${pct(second)}%;top:0;height:6px;border-left:1px solid ${MUTED}`);
+                ruler.append(tick);
+                if (second > 0 && second < duration) {
+                    tick.append(make("span", `position:absolute;top:7px;left:2px;font:10px ui-sans-serif,system-ui,sans-serif;color:${MUTED}`, String(second)));
+                }
+            }
+            ruler.append(make("div", `position:absolute;left:2px;bottom:2px;font:${SMALL};color:${MUTED}`, "0.000"),
+                make("div", `position:absolute;right:2px;bottom:2px;font:${SMALL};color:${MUTED}`, duration.toFixed(3)));
+            if (this.source === "execution") {
+                this.playhead = make("div", "position:absolute;left:0;top:0;bottom:0;width:2px;background:#ff4141;pointer-events:none;z-index:5");
+                const triangle = make("div", "position:absolute;top:0;left:-5px;width:0;height:0;border-left:6px solid transparent;border-right:6px solid transparent;border-top:9px solid #ff4141");
+                this.playhead.append(triangle);
+                this.track.append(this.playhead);
+                this.preparePreview(segments, libraryId, duration, fps, Number(take.frame_count));
+            }
+            this.scaleNote.textContent = "Segments show intervals between keys; they do not represent image influence.";
         } else {
-            this.scaleNote.textContent = "Duration or shot times are unavailable; positions are listed "
-                + "without a scaled timeline.";
+            this.scaleNote.textContent = "Duration unavailable; keyframes are listed without a scaled timeline.";
         }
 
         for (const guide of ordered) {

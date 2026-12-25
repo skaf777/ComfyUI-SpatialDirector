@@ -263,6 +263,7 @@ class SpatialDirectorRender(io.ComfyNode):
         try:
             from .resolved_cinematic_scene import RCS_VERSION
         except Exception:
+            logging.exception('SpatialDirector: failed to load RCS version')
             RCS_VERSION = 'unavailable'
         cache_key = hashlib.sha256(json.dumps(
             [cache_key, original_take, reference_metadata, RCS_VERSION, disk_cache.code_fingerprint()],
@@ -407,6 +408,7 @@ class SpatialDirectorRender(io.ComfyNode):
                             report_object_occlusion=report_object_occlusion,
                             ascii_spatial_map=True)
                     except Exception as exc:
+                        logging.exception('SpatialDirector: detailed spatial context failed')
                         spatial_blocks = None
                         warnings.warn('SpatialDirector: detailed spatial context unavailable: '
                                       f'{type(exc).__name__}: {exc}', RuntimeWarning)
@@ -429,6 +431,7 @@ class SpatialDirectorRender(io.ComfyNode):
             spatial_facts_json = dump_contract(contract_from_snapshot(registry_snapshot))
             registry_contract_ok = True
         except Exception as exc:
+            logging.exception('SpatialDirector: SPATIAL_FACTS_JSON construction failed')
             # The legacy outputs must keep working even when a scene cannot be expressed
             # as a complete structured contract.  The compiler rejects this payload
             # explicitly instead of receiving a silently partial registry.
@@ -441,7 +444,6 @@ class SpatialDirectorRender(io.ComfyNode):
                 separators=(',', ':'))
             registry = None
         resolved_cinematic_scene = ''
-        rcs_failed = False
         rcs_complete = False
         structured_context_ready = False
         if registry is None:
@@ -450,13 +452,18 @@ class SpatialDirectorRender(io.ComfyNode):
                                           prompt='', context=prepared['context'],
                                           report_object_occlusion=report_object_occlusion)
             except Exception:
-                pass
+                logging.exception('SpatialDirector RCS: registry-only rebuild failed')
+                raise RuntimeError('SpatialDirector RCS unavailable: registry rebuild failed')
+        if registry is None:
+            logging.error('SpatialDirector RCS: registry rebuild returned no registry')
+            raise RuntimeError('SpatialDirector RCS unavailable: registry rebuild returned no registry')
         if registry is not None and registry_snapshot is None:
             # SPATIAL_FACTS_JSON failed but the RCS still exports: form the one canonical
             # snapshot here so both outputs describe the same registry bytes.
             try:
                 registry_snapshot = canonical_snapshot(registry)
             except Exception:
+                logging.exception('SpatialDirector RCS: canonical registry snapshot failed')
                 registry_snapshot = None
         if registry is not None:
             try:
@@ -469,6 +476,8 @@ class SpatialDirectorRender(io.ComfyNode):
                                      peripheral_enabled=peripheral_vision,
                                      registry_snapshot=registry_snapshot)
                 resolved_cinematic_scene = rcs.text
+                if not isinstance(resolved_cinematic_scene, str) or not resolved_cinematic_scene.strip():
+                    raise ValueError('full-state RCS export returned empty text')
                 rcs_complete = rcs.context_status == 'COMPLETE'
                 if rcs_complete and registry_contract_ok and rcs.structured_context is not None:
                     spatial_facts_json = dump_contract(contract_with_context(
@@ -477,6 +486,7 @@ class SpatialDirectorRender(io.ComfyNode):
                 if rcs.diagnostics:
                     warnings.warn('SpatialDirector RCS: ' + ' '.join(rcs.diagnostics), RuntimeWarning)
             except Exception as exc:
+                logging.exception('SpatialDirector RCS: full-state export failed')
                 rcs_complete = False
                 structured_context_ready = False
                 first_error = f'{type(exc).__name__}: {exc}'
@@ -488,14 +498,16 @@ class SpatialDirectorRender(io.ComfyNode):
                                          reference_metadata=reference_metadata,
                                          storyboard_text=base['prompt'])
                     resolved_cinematic_scene = rcs.text
+                    if not isinstance(resolved_cinematic_scene, str) or not resolved_cinematic_scene.strip():
+                        raise ValueError('registry-only RCS export returned empty text')
                     warnings.warn('SpatialDirector RCS full-state export failed ('
                                   + first_error + '); exported the registry-only scene with '
                                   'CONTEXT STATUS: INCOMPLETE instead.', RuntimeWarning)
                 except Exception as fallback:
-                    rcs_failed = True
-                    warnings.warn(f'SpatialDirector RCS unavailable: {first_error}; '
-                                  f'registry-only fallback also failed: '
-                                  f'{type(fallback).__name__}: {fallback}', RuntimeWarning)
+                    logging.exception('SpatialDirector RCS: registry-only export failed')
+                    raise RuntimeError(f'SpatialDirector RCS unavailable: {first_error}; '
+                                       f'registry-only fallback also failed: '
+                                       f'{type(fallback).__name__}: {fallback}') from fallback
         if registry_contract_ok and not structured_context_ready:
             incomplete_contract = json.loads(spatial_facts_json)
             incomplete_contract['context_error'] = 'full resolved context could not be exported'
@@ -511,7 +523,7 @@ class SpatialDirectorRender(io.ComfyNode):
                                resolved_cinematic_scene,
                                base["masks"], base["jit"],
                                ui=ui.PreviewText(base["report"]))
-        if not rcs_failed and rcs_complete and _jit_matches(base["jit"], base["masks"], base["frames"], base_key):
+        if rcs_complete and _jit_matches(base["jit"], base["masks"], base["frames"], base_key):
             PREVIS_RESULT.put(cache_key, output)
             track_cache(disk_cache, ('result', cache_key))
             disk_cache.save('result', cache_key, output.args[4], output.args[9],
@@ -588,8 +600,9 @@ class SpatialDirectorDebugMap(io.ComfyNode):
 
 class SpatialDirectorExtension(ComfyExtension):
     async def get_node_list(self) -> list[type[io.ComfyNode]]:
+        from .jit_h3_node import SpatialDirectorJiTH3Adapter
         return [SpatialDirectorPacket, SpatialDirectorRender, SpatialDirectorH3SpatialBinding,
-                SpatialDirectorDebugMap, SpatialDirectorH3Compiler]
+                SpatialDirectorDebugMap, SpatialDirectorH3Compiler, SpatialDirectorJiTH3Adapter]
 
 
 async def comfy_entrypoint() -> SpatialDirectorExtension:

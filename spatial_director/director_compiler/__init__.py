@@ -128,6 +128,16 @@ def _resolve_sources(rcs_text: str, facts_text: str):
         card = parse_rcs(rcs_text, registry)
     _same_run(card, registry, rcs_text, require_context=False)
     scene = build_protected_scene(registry, card)
+    picture_delivery = None
+    if getattr(card, 'structured', False):
+        from .delivery_guard import _environment_bindings
+        owners = [{'entity_id': entity.source_id, 'label': entity.label, 'kind': entity.kind,
+                   'picture': entity.picture, 'description': entity.description}
+                  for entity in registry.entities if entity.kind == 'placeholder' and entity.picture is not None]
+        shots = [{'number': shot.number, 'environment_bindings': _environment_bindings(registry, shot.shot_id)}
+                 for shot in card.shots]
+        if owners or any(shot['environment_bindings'] for shot in shots):
+            picture_delivery = {'transport': {}, 'reference_owners': owners, 'shots': shots}
     packet = DirectorPacket(
         schema=PACKET_SCHEMA,
         registry_sha256=parsed.sha256,
@@ -154,7 +164,7 @@ def _resolve_sources(rcs_text: str, facts_text: str):
             ('protected_characters', _protected_characters(scene)),
             ('registry_characters', len(facts_text)),
         ),
-        trace=scene.trace)
+        trace=scene.trace, picture_delivery=picture_delivery)
     return registry, card, packet
 
 

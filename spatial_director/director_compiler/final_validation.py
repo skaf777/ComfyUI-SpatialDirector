@@ -434,7 +434,7 @@ def context_from_contract(contract) -> PromptContext:
         declared = json.loads(delivery_spec_json)['transport']['pictures']
         if declared is not None:
             if (not isinstance(declared, list) or
-                    any(type(n) is not int or not 1 <= n <= 9 for n in declared) or
+                    any(type(n) is not int or n < 1 for n in declared) or
                     len(set(declared)) != len(declared)):
                 raise FinalPromptError('REFERENCE_TRANSPORT_INVALID: invalid Picture declaration')
             absent = pictures - set(declared)

@@ -433,6 +433,7 @@ def build_protected_scene(registry, card: ResolvedSceneCard) -> ProtectedScene:
 def _build_structured_scene(registry, card):
     """Realize the existing semantic obligations without reading the RCS text."""
     from ..semantic_v2.prompt_contract import build_prompt_contract, validate_prompt_contract
+    from .delivery_guard import _environment_bindings, _placeholder_references
 
     semantic = build_prompt_contract(registry, card)
     failures = validate_prompt_contract(semantic, registry, card)
@@ -452,6 +453,12 @@ def _build_structured_scene(registry, card):
     staging = statements({'STAGING'}) or 'No character staging is resolved for this take.'
     world = statements({'WORLD_STRUCTURE', 'SPATIAL_RELATION'})
     world_text = (world + ' STAGING: ' + staging).strip()
+    owners = [{'entity_id': entity.source_id, 'label': entity.label, 'kind': entity.kind,
+               'picture': entity.picture, 'description': entity.description}
+              for entity in registry.entities if entity.kind == 'placeholder' and entity.picture is not None]
+    references = tuple(_placeholder_references({'transport': {}, 'reference_owners': owners}))
+    if references:
+        world_text += ' ' + ' '.join(references)
     intervals = {shot_id: (start, end) for shot_id, start, end in shot_bounds(card, registry)}
     shots = []
     for shot in card.shots:
@@ -464,8 +471,10 @@ def _build_structured_scene(registry, card):
             camera_text=statements({'CAMERA'}, shot.shot_id),
             cast_text=(statements({'IDENTITY', 'VISIBILITY'}, shot.shot_id) or
                        ('Character visibility is unresolved.' if subjects else 'No characters are present.')),
-            composition_text=(statements({'SCREEN_COMPOSITION', 'OCCLUSION', 'SPATIAL_RELATION'}, shot.shot_id)
-                              or 'No composition detail is resolved for this shot.'),
+            composition_text=((statements({'SCREEN_COMPOSITION', 'OCCLUSION', 'SPATIAL_RELATION'}, shot.shot_id)
+                               or 'No composition detail is resolved for this shot.') +
+                              ''.join(' ' + item['sentence'] for item in
+                                      _environment_bindings(registry, shot.shot_id))),
             changes_text=(statements({'TEMPORAL_CHANGE'}, shot.shot_id) or
                           'No resolved camera or character-composition change was recorded.'),
             visible_ids=confirmed, approximate_ids=approximate, character_states=states,

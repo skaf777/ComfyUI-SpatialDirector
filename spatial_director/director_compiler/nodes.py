@@ -280,6 +280,8 @@ class SpatialDirectorDirectorCompiler(io.ComfyNode):
             if looks_like_final_prompt(director_response):
                 # The Corrector returned the finished prompt instead of the structured answer:
                 # protect the formal H3 syntax and the speech contract, then stop.
+                from .delivery_guard import restore_packet_picture_bindings
+                director_response = restore_packet_picture_bindings(director_response, packet.picture_delivery)
                 capture = _final_gate_capture(director_response, packet)
                 try:
                     prompt, gate = finalize_h3_prompt(director_response, packet)

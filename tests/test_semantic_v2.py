@@ -278,6 +278,22 @@ class FactContractTests(unittest.TestCase):
 
 
 class PlannerValidatorTests(unittest.TestCase):
+    def test_signed_camera_centre_depth_and_nonfinite_values(self):
+        facts = []
+        for value in (Decimal('-0.19247'), Decimal('0'), Decimal('1.5')):
+            depth = F('f_0006', Predicate.DEPTH, 'table',
+                      DepthValue(value, d(.1), d(.3), 'foreground'), frame=CoordinateFrame.CAMERA)
+            self.assertFalse(validate(plan_facts(R([E('table', 'Work table')], facts + [depth]))).errors)
+        proxy = F('f_0006', Predicate.DEPTH, 'table',
+                  DepthValue(Decimal('-0.19247'), None, None, 'foreground'),
+                  frame=CoordinateFrame.CAMERA, certainty=Certainty.PROXY_CONFIRMED)
+        self.assertFalse(validate(plan_facts(R([E('table', 'Work table')], [proxy]))).errors)
+        for value in (Decimal('NaN'), Decimal('Infinity'), Decimal('-Infinity')):
+            depth = F('f_0006', Predicate.DEPTH, 'table',
+                      DepthValue(value, d(.1), d(.3), 'foreground'), frame=CoordinateFrame.CAMERA)
+            report = validate(plan_facts(R([E('table', 'Work table')], facts + [depth])))
+            self.assertTrue(any('not finite' in error for error in report.errors))
+
     def test_duplicate_fact_is_excluded_not_repeated(self):
         facts = basic_facts()
         # Use the public dataclass constructor so the duplicate keeps every typed field.

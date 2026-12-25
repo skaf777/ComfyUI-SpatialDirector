@@ -248,6 +248,7 @@ class DirectorPacket:
     diagnostics: tuple[str, ...] = ()
     stats: tuple[tuple[str, int], ...] = ()
     trace: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
+    picture_delivery: dict | None = None
 
     def entity_map(self) -> dict[str, SubjectBinding]:
         return {subject.entity_id: subject for subject in self.subjects}
@@ -285,6 +286,7 @@ class DirectorPacket:
             'diagnostics': list(self.diagnostics),
             'stats': [list(item) for item in self.stats],
             'trace': [[name, source, list(ids)] for name, source, ids in self.trace],
+            **({'picture_delivery': self.picture_delivery} if self.picture_delivery else {}),
         }
 
     @classmethod
@@ -320,6 +322,7 @@ class DirectorPacket:
                 stats=tuple((str(item[0]), int(item[1])) for item in data.get('stats') or ()),
                 trace=tuple((str(item[0]), str(item[1]), tuple(str(x) for x in item[2]))
                             for item in data.get('trace') or ()),
+                picture_delivery=data.get('picture_delivery'),
             )
         except (KeyError, TypeError, ValueError, InvalidOperation) as exc:
             raise DirectorError(f'director packet is malformed: {exc}') from exc

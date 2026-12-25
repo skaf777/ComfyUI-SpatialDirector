@@ -802,6 +802,11 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
             return False
         if motion and not motion.camera_clear(position, time_s):
             return False
+        # A shot's requested view describes its initial placement. A later body turn
+        # may deliberately take the face out of view; it must not move the camera.
+        turned = motion and (_dot(actual.forward, entity.forward) < 1.0 - 1e-8)
+        if turned:
+            continue
         if actual.is_rigid:
             angle = math.radians(actual.orientation_deg)
             allowed = _view_allowed(subject, position, target, (math.sin(angle), 0, math.cos(angle)))
@@ -817,11 +822,11 @@ def _trajectory_valid(keyframes, entity, entities, subject, times, check_face, m
 
 
 def _apply_correction(entity, keyframes, scale, lateral, height, fov_limit=None):
-    eye = keyframes[0].look_at_m
     corrected = []
     clamped = False
     max_fov = FOV_LIMITS[1] if fov_limit is None else fov_limit
     for key in keyframes:
+        eye = key.look_at_m
         offset = _sub(key.position_m, eye)
         distance = math.sqrt(_dot(offset, offset))
         if distance <= EPSILON:
@@ -1094,13 +1099,24 @@ def _subject_moves_during_shot(motion, char_id, shot):
     track = motion.timelines.get(char_id)
     if track is None:
         return False
-    return any(segment.end_s > shot.start_s + 1e-9 and segment.start_s < shot.end_s - 1e-9
-               for segment in track.segments)
+    segments = [segment for segment in track.segments
+                if segment.end_s > shot.start_s + 1e-9 and segment.start_s < shot.end_s - 1e-9]
+    times = {shot.start_s, shot.end_s}
+    for segment in segments:
+        start = max(shot.start_s, segment.start_s)
+        end = min(shot.end_s, segment.end_s)
+        times.update((start, (start + end) / 2, end))
+    positions = [next((item.center for item in motion.entities_at(t) if item.key == char_id), None)
+                 for t in sorted(times)]
+    return bool(positions and positions[0] is not None and
+                any(position is not None and _length(_sub(position, positions[0])) > 1e-8
+                    for position in positions[1:]))
 
 
 def _subject_follow_keyframes(shot, char_id, motion, duration_s):
-    """World keyframes that keep the authored view locked to a moving or turning subject."""
-    times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s]))
+    """Follow translation in the world basis established at the start of the shot."""
+    times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
+                       [key.time_s for key in shot.keyframes]))
     if not times:
         return None
     keyframes = []
@@ -1109,10 +1125,12 @@ def _subject_follow_keyframes(shot, char_id, motion, duration_s):
         entity = next((item for item in motion.entities_at(time_s) if item.key == char_id), None)
         if entity is None:
             return None
-        if entity.is_rigid and initial is not None:
+        if initial is not None:
             from copy import copy
             entity = copy(entity)
             entity.orientation_deg = initial.orientation_deg
+            entity.forward = initial.forward
+            entity.right = initial.right
         distance, angle, fov = _subject_keyframe_at(shot, time_s)
         position, look_at = subject_camera_keyframe(
             entity, shot.subject, SubjectKeyframe(time_s, distance, angle, fov, {}))
@@ -1152,8 +1170,10 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
                     followed = follow_ots(shot, keyframes, record, motion, duration_s, camera.aspect)
                     if followed is not None:
                         keyframes = followed
+                        record["authored_movement"] = record["movement"]
                         record["movement"] = "follow"
-                        record["note"] += " The camera follows the moving foreground and target."
+                        record["note"] += (" The camera follows translation; the shot-start OTS composition "
+                                           "is not re-solved after movement or turns.")
             if motion:
                 times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
                                    [key.time_s for key in keyframes]))
@@ -1195,19 +1215,22 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
                               "not in SCENE_JSON with a position and a size.")
         if not entity.present:
             notes.append(f"{shot.shot_id}: subject '{entity.label}' is not present in the take.")
+        if motion:
+            entity = next((e for e in motion.entities_at(shot.start_s) if e.key == char_id), entity)
         authored_world = []
         for key in shot.keyframes:
-            actual_entity = next((e for e in motion.entities_at(key.time_s) if e.key == char_id), entity) if motion else entity
-            position, look_at = subject_camera_keyframe(actual_entity, shot.subject, key)
+            position, look_at = subject_camera_keyframe(entity, shot.subject, key)
             authored_world.append(Keyframe(key.time_s, position, look_at, key.fov_y_deg))
         follow = _subject_follow_keyframes(shot, char_id, motion, duration_s) if motion and \
             _subject_moves_during_shot(motion, char_id, shot) else None
         if follow is not None:
             keyframes = follow
-            notes.append(f"{shot.shot_id}: the camera follows the subject's actual position and orientation.")
+            notes.append(f"{shot.shot_id}: the camera follows the subject's position in the shot-start world basis.")
         else:
             keyframes = authored_world
         times = _shot_times(shot, duration_s)
+        if times:
+            times = sorted(set(times + [shot.start_s]))
         status = "not_checked"
         note = None
         if times:

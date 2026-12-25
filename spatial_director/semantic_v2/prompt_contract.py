@@ -1534,7 +1534,7 @@ class _Builder:
 
     _PRESENCE = (
         ('V', 'visible raster', 'objects on screen', 'on screen'),
-        ('P', 'a reference plane', 'a reference plane', 'offscreen stand-in'),
+        ('P', 'a reference plane', 'a reference plane', 'projection only, raster visibility unconfirmed'),
         ('H', 'occluded', 'objects present but hidden', 'present, hidden'),
         ('B', 'behind the camera', 'objects behind the camera', 'present, not in view'),
         ('O', 'outside the frame', 'objects outside the frame', 'present, not in view'),
@@ -2373,7 +2373,7 @@ def build_contract_from_sources(rcs_text: str, facts_text: str, *,
     if card is None:
         card = parse_rcs(rcs_text, registry)
     delivery_spec_json = ''
-    if reference_transport is not None:
+    if reference_transport is not None or getattr(card, 'structured', False):
         from ..director_compiler.delivery_guard import resolve_transport, build_spec
         if not registry.speech_complete:
             raise ContractError('SPEECH_CONTRACT_INCOMPLETE: ' + '; '.join(registry.speech_unresolved))
