@@ -16,6 +16,7 @@ import copy
 import hashlib
 import json
 import logging
+import sys
 
 from comfy_api.latest import io, ui
 from comfy_execution.graph_utils import ExecutionBlocker
@@ -23,6 +24,7 @@ import comfy.model_management
 import comfy.utils
 
 from . import director_cache, autonomous as autonomous_module, autonomous_analysis
+from . import autonomous_director
 from . import library as store
 from . import vision_client, vision_director
 from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_data,
@@ -326,13 +328,22 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 temperature=0.7, top_p=0.95, top_k=0, max_tokens=8192, seed=0, thinking="AUTO",
                 timeout=180, image_analysis_size="1024 px", image_quality=90,
                 max_request_mb=0.0, autonomous=False, autonomous_timeline="", **kwargs) -> io.NodeOutput:
+        node_id = getattr(getattr(cls, 'hidden', None), 'unique_id', None)
+        server = sys.modules.get('server')
+        instance = getattr(getattr(server, 'PromptServer', None), 'instance', None)
+        def director_event(bindings):
+            if instance is not None:
+                instance.send_sync('spatialdirector-autonomous-director', {
+                    'node_id': node_id, 'library_id': str(library or '').strip(), 'bindings': bindings})
+        director_event([])
         if autonomous and enabled:
             take = autonomous_module.parse_take_packet(storyboard_input)
             manifest = _runtime_manifest(str(library or "").strip(), True)
             if not str(autonomous_timeline or "").strip():
                 progress = comfy.utils.ProgressBar(len(store.enabled_cards(manifest)))
                 try:
-                    text = autonomous_analysis.analyze(
+                    director_skill = autonomous_director.skill_section(keyframe_skill)
+                    result = autonomous_analysis.analyze(
                         manifest=manifest, take=autonomous_analysis.reference_context(storyboard_input, take),
                         images=[kwargs.get(f"image_{index}") for index in range(1, 10)],
                         system_prompt=system_prompt, keyframe_skill=keyframe_skill,
@@ -342,9 +353,31 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                         image_analysis_size=image_analysis_size, image_quality=image_quality,
                         max_request_mb=max_request_mb, progress=lambda index, total: progress.update_absolute(index, total),
                         interrupted=comfy.model_management.throw_exception_if_processing_interrupted,
-                        node_id=getattr(getattr(cls, 'hidden', None), 'unique_id', None))
+                        node_id=node_id, **({'return_catalog': True} if director_skill else {}))
+                    if not director_skill:
+                        text = result
+                    else:
+                        text, catalog, context_hash = result
+                        if catalog is not None:
+                            plan, raw, report, bindings = autonomous_director.run(
+                                storyboard_input=storyboard_input, manifest=manifest, catalog=catalog,
+                                context_hash=context_hash, skill=director_skill, provider=provider,
+                                base_url=base_url, model=model, api_key=api_key,
+                                temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
+                                seed=seed, thinking=thinking, timeout=timeout, max_request_mb=max_request_mb)
+                            director_event([b for b in bindings if not b['alternative']])
+                            text += '\n\n' + report
+                            return io.NodeOutput(json.dumps(plan, ensure_ascii=False), ExecutionBlocker(None),
+                                                 text, raw, ui=ui.PreviewText(text))
+                except autonomous_director.InvalidPlan as error:
+                    text = 'AUTONOMOUS — STAGE 2B\n' + vision_client.redact(str(error), api_key)
+                    return io.NodeOutput(ExecutionBlocker(None), ExecutionBlocker(None), text, error.raw,
+                                         ui=ui.PreviewText(text))
+                except (OSError, vision_client.VisionClientError, store.LibraryError) as error:
+                    text = 'AUTONOMOUS — STAGE 2B\nINVALID_PLAN\n' + vision_client.redact(str(error), api_key)
                 except ValueError as error:
-                    text = "AUTONOMOUS — STAGE 2A\nCATALOG INCOMPLETE\n" + vision_client.redact(str(error), api_key)
+                    stage = 'STAGE 2B\nINVALID_PLAN' if '[AUTONOMOUS_DIRECTOR]' in str(keyframe_skill or '') else 'STAGE 2A\nCATALOG INCOMPLETE'
+                    text = 'AUTONOMOUS — ' + stage + '\n' + vision_client.redact(str(error), api_key)
                     LOGGER.warning(text)
                 return io.NodeOutput(ExecutionBlocker(None), ExecutionBlocker(None), text,
                                      ExecutionBlocker(None), ui=ui.PreviewText(text))

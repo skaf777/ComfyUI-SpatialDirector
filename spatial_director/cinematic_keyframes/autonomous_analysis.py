@@ -203,7 +203,8 @@ def analyze(**kwargs):
 
 def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider, base_url, model,
             api_key, temperature, top_p, top_k, max_tokens, seed, thinking, timeout,
-            image_analysis_size, image_quality, max_request_mb, progress=None, interrupted=None, chat=None, node_id=None):
+            image_analysis_size, image_quality, max_request_mb, progress=None, interrupted=None, chat=None, node_id=None,
+            return_catalog=False):
     started = time.monotonic()
     section = skill_section(keyframe_skill)
     if not system_prompt.strip():
@@ -392,8 +393,9 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
     lines.extend(f'{status.title()} identities: {counts[status]}' for status in ('CONFIRMED', 'PROBABLE', 'AMBIGUOUS', 'UNKNOWN'))
     lines.append(f'Failed cards: {len(failures)}')
     lines.extend(failures)
+    catalog = None
     if not failures:
-        _, path = autonomous_catalog.save(name, context_hash, reference_data, result, stats)
+        catalog, path = autonomous_catalog.save(name, context_hash, reference_data, result, stats)
         lines.extend([f'Analysis context: {context_hash}', f'Catalog: {path}', 'CATALOG READY'])
     else:
         director_cache.atomic_write_json(cache.root() / 'errors' / (cache.digest([name, context_hash]) + '.json'),
@@ -401,4 +403,4 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
         lines.append('CATALOG INCOMPLETE')
     report = '\n'.join(lines)
     LOGGER.info('\n%s', report)
-    return report
+    return (report, catalog, context_hash) if return_catalog else report

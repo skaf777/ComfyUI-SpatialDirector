@@ -167,6 +167,16 @@ export class ShotGallery {
         this.node = node;
         this.manifest = null;
         this.autonomousState = null;
+        this.directorBindings = [];
+        this.directorSignature = "";
+        this.onDirectorEvent = (event) => {
+            if (event.detail?.library_id !== widgetValue(this.node, "library")
+                || String(event.detail?.node_id) !== String(this.node.id)) return;
+            this.directorBindings = event.detail.bindings || [];
+            this.directorSignature = contextSignature(this.node);
+            this.render();
+        };
+        api.addEventListener("spatialdirector-autonomous-director", this.onDirectorEvent);
         this.contextVerified = false;
         this.busy = false;
         this.selectedId = "";
@@ -183,6 +193,10 @@ export class ShotGallery {
         api.addEventListener("spatialdirector-autonomous-analysis", this.onAutonomousEvent);
         this.contextTimer = setInterval(() => {
             if (!this.node.graph) return;
+            if (this.directorBindings.length && this.directorSignature !== contextSignature(this.node)) {
+                this.directorBindings = [];
+                this.render();
+            }
             if (this.verifiedSignature && this.verifiedSignature !== contextSignature(this.node) && !this.contextChanged) {
                 this.contextVerified = false;
                 this.contextChanged = true;
@@ -194,6 +208,7 @@ export class ShotGallery {
             clearInterval(this.contextTimer);
             clearTimeout(this.eventTimer);
             api.removeEventListener("spatialdirector-autonomous-analysis", this.onAutonomousEvent);
+            api.removeEventListener("spatialdirector-autonomous-director", this.onDirectorEvent);
             return previousRemoval?.apply(node, args);
         };
         ensureGalleryId(node);
@@ -496,9 +511,10 @@ export class ShotGallery {
 
     cardElement(card, manifest) {
         const selected = card.card_id === this.selectedId;
+        const assignments = (this.directorBindings || []).filter((item) => item.card_uuid === card.card_id);
         const wrapper = make("div", [
             "position:relative", "display:flex", "flex-direction:column", "min-width:0",
-            `background:${PANEL}`, `border:1px solid ${selected ? "#4ea1ff" : (card.enabled !== false ? BORDER : "#20262e")}`,
+            `background:${PANEL}`, `border:1px solid ${assignments.length ? "#e9b64d" : selected ? "#4ea1ff" : (card.enabled !== false ? BORDER : "#20262e")}`,
             "border-radius:7px", "overflow:hidden", "cursor:pointer",
             `opacity:${card.enabled !== false ? "1" : "0.62"}`,
             selected ? "box-shadow:0 0 0 1px #4ea1ff inset" : "",
@@ -533,6 +549,12 @@ export class ShotGallery {
         remove.addEventListener("click", (event) => event.stopPropagation());
 
         thumbBox.append(code, status, remove);
+        if (assignments.length) {
+            const first = assignments[0];
+            const badge = make("span", "position:absolute;right:4px;bottom:4px;color:#ffe29a;background:#342b17;font:700 10px sans-serif;padding:2px 4px;border-radius:3px", `${first.shot_id} · ${Number(first.time_s).toFixed(2)}s · ${first.role}`);
+            badge.title = assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}`).join("\n");
+            thumbBox.append(badge);
+        }
         wrapper.append(thumbBox);
         return wrapper;
     }
@@ -572,7 +594,9 @@ export class ShotGallery {
                     analysis.environment?.location && `Environment: ${analysis.environment.location}`].filter(Boolean).join("\n\n");
             } else detail = entry.reason ? `Reason: ${entry.reason}\nRepair attempts: ${entry.attempts || 0}` : "Waiting for analysis.";
         }
-        const text = make("div", "", detail);
+        const assignments = (this.directorBindings || []).filter((item) => item.card_uuid === card.card_id);
+        if (assignments.length) detail += "\n\nDirector: " + assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}`).join("\n");
+        const text = make("div", "white-space:pre-wrap", detail);
         this.detail.append(head, text);
     }
 }

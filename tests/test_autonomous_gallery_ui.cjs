@@ -38,4 +38,12 @@ gallery.renderDetail();
 assert.match(gallery.detail.children[1].textContent, /A.*Picture 1.*CONFIRMED/s);
 gallery.contextChanged = true;
 assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'PENDING');
+gallery.directorBindings = [
+    {card_uuid:'1', shot_id:'S02', time_s:1.5, role:'START'},
+    {card_uuid:'1', shot_id:'S03', time_s:4, role:'ACTION'},
+];
+gallery.render();
+const badge = gallery.grid.children[0].children[0].children.find((item) => item.textContent.includes('S02'));
+assert.match(badge.textContent, /S02.*1\.50s.*START/);
+assert.match(gallery.detail.children[1].textContent, /S02.*START.*S03.*ACTION/s);
 console.log('Autonomous gallery status tests passed');

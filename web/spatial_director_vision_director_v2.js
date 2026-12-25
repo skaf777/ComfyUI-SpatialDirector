@@ -41,6 +41,7 @@ function wrapApiKeyMask(node) {
 
 function summarizeDiagnostics(text) {
     const raw = String(text || "");
+    if (raw.includes("AUTONOMOUS — STAGE 2B")) return raw;
     const match = (pattern) => {
         const found = raw.match(pattern);
         return found ? String(found[1] || "").trim() : "";
