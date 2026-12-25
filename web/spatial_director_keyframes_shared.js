@@ -921,7 +921,7 @@ export class TimelinePreview {
             this.previewEnabled = !this.previewEnabled;
             this.preview.style.display = this.previewEnabled ? "block" : "none";
             this.toggleButton.textContent = "PREVIEW " + (this.previewEnabled ? "ON" : "OFF");
-            this.updatePreviewSize();
+            this.updatePreviewSize(true);
         });
         this.controls.append(this.previousButton, this.nextButton, this.toggleButton);
         if (this.source !== "execution") {
@@ -970,7 +970,7 @@ export class TimelinePreview {
         return root;
     }
 
-    updatePreviewSize() {
+    updatePreviewSize(resizeNode = false) {
         if (!this.widget || this.source !== "execution") return;
         const width = Math.max(0, this.observedWidth || ((this.node.size?.[0] || 420) - 16));
         const previewHeight = this.previewEnabled ? Math.min(width * 9 / 16, 360) : 0;
@@ -979,7 +979,7 @@ export class TimelinePreview {
         if (!delta) return;
         this.layoutHeight = height;
         this.root.style.setProperty("--comfy-widget-min-height", height + "px");
-        if (this.node.size && this.node.setSize) {
+        if (resizeNode && this.node.size && this.node.setSize) {
             this.node.setSize([this.node.size[0], Math.max(180, this.node.size[1] + delta)]);
             this.node.setDirtyCanvas?.(true, true);
         }
