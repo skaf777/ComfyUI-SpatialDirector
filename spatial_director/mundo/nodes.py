@@ -17,7 +17,8 @@ class SpatialDirectorMundoPrevis(io.ComfyNode):
                     "jit_world_data", display_name="JIT_WORLD_DATA"
                 ),
                 io.Int.Input(
-                    "shot_index", default=0, min=0, tooltip="Zero-based shot. Uses its first 124 frames."
+                    "shot_index", display_name="Start at shot", default=0, min=0,
+                    tooltip="0 uses the full scene timeline. Later starting shots include all remaining shots."
                 ),
             ],
             outputs=[io.Image.Output(display_name="Mundo Previs"), MUNDO.Output(display_name="MUNDO_DATA")],

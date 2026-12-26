@@ -97,8 +97,9 @@ def condition_rows(payload, device):
 
 
 def encode(clip, vae, previs, data, prompt, pictures, encode_reference=None, *, frame_count=124):
-    if tuple(previs.shape) != (124, 480, 640, 3) or tuple(data["ids"].shape) != tuple(previs.shape[:3]):
-        raise ValueError("Connect the 124-frame Mundo Previs and matching MUNDO_DATA")
+    if (previs.ndim != 4 or not len(previs) or tuple(previs.shape[1:]) != (480, 640, 3)
+            or tuple(data["ids"].shape) != tuple(previs.shape[:3])):
+        raise ValueError("Connect the Mundo Previs frames and their matching MUNDO_DATA")
     plan = picture_plan(data["tracks"], pictures)
     prompt = remap_prompt(prompt, plan)
     previs = previs[:frame_count]
@@ -109,10 +110,15 @@ def encode(clip, vae, previs, data, prompt, pictures, encode_reference=None, *, 
         items.append(dict(type="image", data=frame))
         sources.append((e["role"], f"Picture {e['source']}", frame))
     system = Path(__file__).with_name("system_prompt.txt").read_text(encoding="utf-8")
-    if frame_count != 124:
+    if frame_count != 124 or len(previs) != 124:
         timeline = (f"The reference contains {len(previs)} frames and the target contains {frame_count} "
                     "frames at 24 fps. Follow the proxy during its recorded interval.")
         system = system.replace("Reference and target both contain 124 frames at 24 fps.", timeline)
+    cuts = [str(i) for i in data.get("cut_frames", ()) if 0 < i < len(previs)]
+    if cuts:
+        system = system.replace("Maintain one continuous shot without cuts, transitions, viewpoint resets or visible proxy geometry.",
+                                "Follow the reference camera cuts at zero-based frame indices "
+                                + ", ".join(cuts) + ". Preserve the shot order and keep proxy geometry invisible.")
     prefix = clip.tokenize(f"<|im_start|>system\n{system}<|im_end|>\n<|im_start|>user\n")
     user = clip.tokenize(prompt + "<|im_end|>\n", minimax_ref_items=items)
     tokens = {key: [prefix[key][0] + user[key][0]] for key in user}

@@ -8,11 +8,27 @@ from unittest.mock import MagicMock, patch
 import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
+from scene_fixtures import box, scene
 from spatial_director.mundo import conditioning, pipeline, sampling, weights
-from spatial_director.mundo.nodes import MundoH3Ref2VA
+from spatial_director.mundo.nodes import MundoH3Ref2VA, SpatialDirectorMundoPrevis
 
 
 class MundoTests(unittest.TestCase):
+    def test_previs_keeps_camera_cut_and_final_frame(self):
+        source = json.dumps(scene(objects=[box("prop", "Prop", (0, 0, 3), (2, 2, 1))]))
+        track = dict(track_id="prop", kind="object", picture_index=None, position=[0, 1, 3],
+                     size=[2, 2, 1], right=[1, 0, 0], forward=[0, 0, 1], present=True)
+        frames = [dict(frame_index=i, shot_index=int(i >= 2), character_poses=[], calibration={},
+                       position=(0, 1, 0), target=target, fov_y_deg=50)
+                  for i, target in enumerate(((0, 1, 4), (0, 1, 4), (4, 1, 0)))]
+        packet = SimpleNamespace(unpack=lambda: dict(status="ready", tracks=[track], frames=frames))
+        video, data = SpatialDirectorMundoPrevis.execute(source, packet).args
+        self.assertEqual(len(video), 3)
+        self.assertEqual(data["cut_frames"], [2])
+        self.assertEqual(tuple(data["ids"].shape), tuple(video.shape[:3]))
+        self.assertTrue(torch.equal(video[0], video[1]))
+        self.assertFalse(torch.equal(video[1], video[2]))
+
     def test_examples_send_packet_scene_json_to_mundo_and_render(self):
         examples = Path(__file__).resolve().parents[1] / "examples"
         for filename in ("H3_Base_Studio_Mundo_Switch.json", "Mundo_LAB03_Test.json"):
@@ -93,14 +109,16 @@ class MundoTests(unittest.TestCase):
         clip = MagicMock()
         clip.tokenize.return_value = {"qwen": [[1]]}
         clip.encode_from_tokens_scheduled.return_value = [[None, {}]]
-        video = torch.zeros(1).expand(124, 480, 640, 3)
         model = MagicMock()
-        for length, guide_length in ((22, 22), (141, 124)):
+        for source_length, length, guide_length in ((124, 22, 22), (124, 141, 124),
+                                                     (111, 124, 111), (240, 243, 240)):
+            video = torch.zeros(1).expand(source_length, 480, 640, 3)
+            cuts = [111] if source_length == 240 else []
             with (patch.object(pipeline.MiniMaxH3SigmaShift, "execute",
                                return_value=SimpleNamespace(result=[model])),
                   patch.object(conditioning, "posterior", return_value=torch.zeros(1, 24, 2, 30, 40)) as vae):
                 _, _, latent, sampler, _ = pipeline.prepare(
-                    model, clip, object(), video, {"ids": video[..., 0], "tracks": []},
+                    model, clip, object(), video, {"ids": video[..., 0], "tracks": [], "cut_frames": cuts},
                     "", {}, None, 0, width=320, height=224, length=length)
             v, a = latent["samples"].unbind()
             self.assertEqual(list(v.shape), [1, 24, (length - 5) // 17 * 5 + 2, 14, 20])
@@ -108,6 +126,8 @@ class MundoTests(unittest.TestCase):
             self.assertEqual(sampler.extra_options["audio_size"], a.numel())
             self.assertEqual(len(vae.call_args.args[1]), guide_length)
             self.assertIn(f"target contains {length} frames", clip.tokenize.call_args_list[-2].args[0])
+            if cuts:
+                self.assertIn("indices 111", clip.tokenize.call_args_list[-2].args[0])
             frames = clip.tokenize.call_args.kwargs["minimax_ref_items"][0]
             self.assertEqual(frames["timestamps"], [i / 24 for i in range(0, guide_length, 12)])
 

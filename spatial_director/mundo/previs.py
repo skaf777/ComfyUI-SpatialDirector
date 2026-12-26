@@ -52,10 +52,12 @@ def render_shot(scene_json, packet, shot_index):
     doc = packet.unpack()
     if doc["status"] != "ready":
         raise ValueError(f"JiT world data unavailable: {doc['diagnostics']}")
-    frames = [f for f in doc["frames"] if f["shot_index"] == shot_index]
-    if len(frames) < 124:
-        raise ValueError(f"Shot {shot_index} has {len(frames)} frames. Mundo needs 124 continuous frames.")
-    frames = frames[:124]
+    frames = doc["frames"]
+    if shot_index:
+        frames = [f for f in frames if f["shot_index"] >= shot_index]
+    if not frames:
+        raise ValueError(f"No Mundo previs frames available starting at shot {shot_index}.")
+    cuts = [i for i in range(1, len(frames)) if frames[i]["shot_index"] != frames[i-1]["shot_index"]]
     tracks = {t["track_id"]: t for t in doc["tracks"]}
     records = {entity_id(k, r): (k, r) for k, r in scene_records(scene)}
     if tracks.keys() != records.keys():
@@ -133,6 +135,7 @@ def render_shot(scene_json, packet, shot_index):
         owners=owners,
         tracks=bindings,
         shot_index=shot_index,
+        cut_frames=cuts,
         first_frame=frames[0]["frame_index"],
         fps=24,
     )
