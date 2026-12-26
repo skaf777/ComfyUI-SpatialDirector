@@ -210,7 +210,12 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
         measurement = opening(pose, entity, ids, depth_buffer, physical, direction)
         if measurement is not None:
             state[entity.key]['opening_coverage'] = measurement
-        if report_object_occlusion:
+        if report_object_occlusion and entity.kind == 'placeholder':
+            # Box-face samples can all hit a character even when the sides
+            # of the plane are clear. A sub-pixel plane remains unconfirmed.
+            state[entity.key]['reference_visibility'] = (measurement or {}).get('reference_visibility', 'unknown')
+            state[entity.key]['occluders'] = (measurement or {}).get('occluders', [])
+        elif report_object_occlusion:
             visibility = _visibility(pose, entity, entities, aspect)
             state[entity.key]['reference_visibility'] = visibility['state']
             state[entity.key]['occluders'] = [o['id'] for o in visibility['occluders']]
@@ -288,7 +293,8 @@ def _format_state(entity, state, labels=None):
     if 'projected_pixels' in state:
         label += f'; {"approximate proxy pixels" if state.get("visibility_basis") else "pixels"}={state["visible_pixels"]}/{state["projected_pixels"]} visible'
     if 'reference_visibility' in state:
-        label += f'; reference-visibility={state["reference_visibility"]} (bounds and mesh-ray sampling)'
+        method = 'plane depth test' if entity.kind == 'placeholder' else 'bounds and mesh-ray sampling'
+        label += f'; reference-visibility={state["reference_visibility"]} ({method})'
     if state.get('occluders'):
         names = [labels.get(key, key) if labels else key for key in state['occluders']]
         label += '; occluded by ' + ', '.join(_quoted(value) for value in names)

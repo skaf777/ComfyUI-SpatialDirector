@@ -1458,6 +1458,11 @@ def _offscreen(scene, index, shot, initial):
                 coverage = state.get('opening') or {}
                 bounds = coverage.get('bounds') or state.get('bounds')
                 fields.append('plane=approximate')
+                if scene.entities[key].kind == 'placeholder':
+                    fields.extend([scene.names.get(key), _picture_label(scene.entities[key]),
+                                   'visibility=' + semantic[key].typed_value().basis])
+                    if state.get('occluders'):
+                        fields.append('occluded_by=' + ','.join(scene.code(k) for k in state['occluders']))
                 if bounds and all(0 <= float(item) <= 1 for item in bounds):
                     fields.append(f'bbox={_bbox(bounds)}')
                 else:
@@ -1630,6 +1635,10 @@ def _changes(scene, index, shot, start, end):
             if value.toward:
                 fields.append('toward=' + str(value.toward).replace(' ', '_'))
         elif value.kind == 'visibility_change':
+            if fact.subject_id in scene.entities and scene.entities[fact.subject_id].kind == 'placeholder':
+                fields.extend([scene.code(fact.subject_id), _picture_label(scene.entities[fact.subject_id])])
+                if fact.object_id in scene.entities:
+                    fields.append('occluded_by=' + scene.names[fact.object_id])
             fields.extend(['screen_category', f'{value.before}→{value.after}'])
             if value.cause:
                 fields.append('cause=' + str(value.cause).replace(' ', '_'))

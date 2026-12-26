@@ -1598,6 +1598,12 @@ class _Builder:
                 continue
             names = _join([self._q(fact.subject_id)
                            for fact in sorted(others, key=lambda item: item.subject_id)])
+            if category == 'P' and any(f.typed_value().basis.startswith('proxy_') for f in others):
+                names = _join([self._q(f.subject_id) + ' (' +
+                               (f.typed_value().basis[6:].replace('_', ' ')
+                                if f.typed_value().basis.startswith('proxy_') else 'projection only') + ')'
+                               for f in sorted(others, key=lambda item: item.subject_id)])
+                meaning = 'depth test of reference planes where available'
             self._add(
                 Category.VISIBILITY, mode,
                 f'{shot.shot_id} {group_label}: {names} ({meaning}).',
@@ -1637,6 +1643,8 @@ class _Builder:
                             f'{_seconds(value.at_s)} s'
                             f'{f" ({value.cause})" if value.cause else ""}'
                             f'{f" {value.detail} edge" if value.detail else ""}')
+                    if fact.object_id and self.entities[subject].kind == 'placeholder':
+                        part += f', occluded by {self._q(fact.object_id)}'
                 elif kind == 'scale_change':
                     part = (f'{self._q(subject)} apparent height {value.before}->{value.after} by '
                             f'{_seconds(value.at_s)} s (apparent, not physical)')

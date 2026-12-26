@@ -319,16 +319,27 @@ def _environment_bindings(registry, sid):
         if not name or any(ch in name for ch in '<>[]'):
             name = entity.kind
         ref = f'<Picture {entity.picture}>'
+        evidence = 'projection' if plane else 'raster'
         if plane and entity.kind == 'placeholder':
-            sentence = (f'At shot opening{span}, use {ref} only where visible. '
-                        'Preserve foreground occlusions.')
+            label = ' '.join((entity.label or '').split()).rstrip('.')
+            if label and not any(ch in label for ch in '<>[]'):
+                name = label if name in (entity.kind, label) else f'{label} ({name})'
+            visibility = {'proxy_visible': 'visible',
+                          'proxy_partly_occluded': 'partly occluded',
+                          'proxy_fully_occluded': 'fully occluded'}.get(state.basis)
+            if visibility:
+                evidence = 'proxy'
+                sentence = f'At shot opening{span}, {name} {ref} is {visibility}.'
+            else:
+                sentence = (f'At shot opening{span}, use {ref} only where visible for {name}. '
+                            'Preserve foreground occlusions.')
         elif plane:
             sentence = (f'At shot opening{span}, use {ref} only where visible for this feature: '
                         f'{name}. Preserve foreground occlusions.')
         else:
             sentence = f'At shot opening{span}, use {ref} for this visible feature: {name}.'
         bindings.append(dict(entity_id=key, picture=entity.picture, fact_ids=ids,
-                             evidence='projection' if plane else 'raster', sentence=sentence))
+                             evidence=evidence, sentence=sentence))
     return bindings
 
 

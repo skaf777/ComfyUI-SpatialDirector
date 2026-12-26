@@ -163,6 +163,17 @@ def _screen_category(record) -> str:
     return 'UNRESOLVED'
 
 
+def _plane_category(raw):
+    """Visibility of a reference plane, distinct from physical/cast visibility."""
+    if not raw:
+        return 'UNRESOLVED'
+    if raw.get('status') != 'in_frame':
+        return raw.get('status', 'unresolved').upper()
+    state = raw.get('reference_visibility')
+    return ('PLANE_' + state.removesuffix('_sampled').upper()
+            if state and state != 'unknown' else 'PLANE_PROJECTED')
+
+
 def _moved_cause(previous, current, entities_before, entities_after) -> str:
     pose_before = (previous.get('position'), previous.get('target'), previous.get('fov_y_deg'))
     pose_after = (current.get('position'), current.get('target'), current.get('fov_y_deg'))
@@ -941,21 +952,33 @@ def build_registry(analysis, storage=None, peripheral=None, prompt='', context=N
             if previous_records is not None:
                 for key in sorted(set(previous_records) | set(current_records)):
                     entity = by_key.get(key)
-                    if entity is None or not entity.is_character:
+                    if entity is None:
                         continue
-                    before = _screen_category(previous_records.get(key))
-                    after = _screen_category(current_records.get(key))
+                    blocker = None
+                    if entity.kind == 'placeholder':
+                        before = _plane_category((states_by_pose.get(pose_key(previous)) or {}).get(key))
+                        current = (states_by_pose.get(pose_key(frame)) or {}).get(key) or {}
+                        after = _plane_category(current)
+                        blockers = current.get('occluders', ())
+                        if len(blockers) == 1:
+                            blocker = blockers[0]
+                    elif entity.is_character:
+                        before = _screen_category(previous_records.get(key))
+                        after = _screen_category(current_records.get(key))
+                    else:
+                        continue
                     if before == after:
                         continue
                     cause = _moved_cause(previous, frame, previous_entities, current_entities)
-                    detail = _exit_direction(current_records.get(key))
+                    detail = _exit_direction(current_records.get(key)) if entity.is_character else None
                     builder.add(Predicate.VISIBILITY_CHANGE, key,
                                 EventValue('visibility_change', when, None, before, after,
                                            cause, None, None, detail),
                                 frame=CoordinateFrame.SCREEN, scope=TemporalScope.INSTANT,
-                                source=Source.RENDERED,
-                                certainty=Certainty.RASTER_CONFIRMED if 'VISIBLE' in (before, after)
-                                else Certainty.PROJECTED,
+                                source=Source.RENDERED, object_id=blocker,
+                                certainty=(Certainty.RASTER_CONFIRMED if 'VISIBLE' in (before, after)
+                                           else Certainty.SAMPLED if entity.kind == 'placeholder'
+                                           else Certainty.PROJECTED),
                                 shot_id=shot.shot_id, start_s=when, end_s=when,
                                 measurement='frame-by-frame projection and occlusion state')
             # Character movement segments from resolved per-frame entities.

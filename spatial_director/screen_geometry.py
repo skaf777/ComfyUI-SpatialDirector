@@ -40,7 +40,18 @@ def opening(pose, entity, ids, depth, physical, direction=None):
           round(min(c[1] for c in corners), 3), round(max(c[0] for c in corners), 3),
           round(max(c[1] for c in corners), 3)]
     # Depth is inverse camera-space Z, the same parameter t used by these rays.
-    behind = mask & (ids > 0) & (depth > 0) & (depth < 1 / np.maximum(t, 1e-9) - 1e-6)
+    inverse_z = 1 / np.maximum(t, 1e-9)
+    behind = mask & (ids > 0) & (depth > 0) & (depth < inverse_z - 1e-6)
+    visibility = {}
+    if entity.kind == 'placeholder':
+        # A nonphysical landmark owns no ID pixels. Test its projected plane
+        # against the same inverse-depth buffer used for the through-plane rays.
+        blocked = mask & (depth > inverse_z + 1e-6)
+        count = np.count_nonzero(blocked)
+        visibility['reference_visibility'] = (
+            'visible_sampled' if not count else
+            'fully_occluded_sampled' if count == len(x) else 'partly_occluded_sampled')
+        visibility['occluders'] = [physical[int(i)-1].key for i in np.unique(ids[blocked]) if i > 0]
     observed = {}
     for value in np.unique(ids[behind]):
         select = behind & (ids == value)
@@ -53,7 +64,7 @@ def opening(pose, entity, ids, depth, physical, direction=None):
             'visible_frame_area_pct': round(100*mask.sum()/mask.size, 4),
             'frame_edges': [n for n, hit in [('left', mask[:, 0].any()), ('right', mask[:, -1].any()),
                                              ('top', mask[0].any()), ('bottom', mask[-1].any())] if hit],
-            'observed': observed}
+            'observed': observed, **visibility}
 
 
 def body_coverage(pose, entity, rendered, isolated, isolated_depth, direction=None):

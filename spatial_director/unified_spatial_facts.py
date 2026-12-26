@@ -423,6 +423,8 @@ def visibility_state(entity, raw, peripheral, report_object_occlusion, time_scop
     reason = peripheral.get('reason')
     if entity.is_character and not entity.present:
         category = 'N'
+    elif entity.kind == 'placeholder' and status == 'outside' and peripheral_category != 'PERIPHERAL':
+        category = 'O'
     elif entity.kind in ('opening', 'placeholder'):
         category = ('P' if raw.get('opening_coverage') or status == 'in_frame' else
                     'E' if peripheral_category == 'PERIPHERAL' else 'B' if behind else 'U')
@@ -447,9 +449,20 @@ def visibility_state(entity, raw, peripheral, report_object_occlusion, time_scop
              'occluded' if status == 'fully_occluded' else 'behind_camera' if behind else
              'outside_frame' if status == 'outside' else 'projected_unconfirmed'
              if raw.get('bounds_type') in ('approximate-projected', 'isolated') else 'unresolved')
+    occlusion = status if status in ('fully_occluded', 'partly_occluded') else None
+    if entity.kind == 'placeholder' and category == 'P' and report_object_occlusion:
+        # Preserve P (a nonphysical reference plane) even when entirely covered.
+        plane = raw.get('opening_coverage') or {}
+        tested = plane.get('reference_visibility')
+        if tested in ('visible_sampled', 'partly_occluded_sampled', 'fully_occluded_sampled'):
+            state = tested.removesuffix('_sampled')
+            basis = 'proxy_' + state
+            source = 'depth_tested_proxy'
+            occlusion = None if state == 'visible' else state
+            proxy = state != 'fully_occluded'
     value = {'present': bool(entity.present), 'projection_status': status, 'behind_camera': behind,
              'near_clip_or_unresolved': near_clip, 'raster_pixels': raster,
-             'depth_tested_proxy': proxy, 'occlusion_status': status if status in ('fully_occluded', 'partly_occluded') else None,
+             'depth_tested_proxy': proxy, 'occlusion_status': occlusion,
              'peripheral_category': peripheral_category, 'category': category, 'basis': basis}
     return SpatialFact((entity.key,), ('resolved entity and raster/proxy coverage',), 'camera and screen',
                        'visibility state', 'independent presence, projection and observation',
