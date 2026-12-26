@@ -7028,8 +7028,7 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1694,
-            1805
+            1540
           ]
         }
       ],
@@ -14391,7 +14390,7 @@
         "collapsed": false
       },
       "order": 247,
-      "mode": 0,
+      "mode": 2,
       "properties": {
         "cnr_id": "comfyui-workflow-encrypt",
         "ver": "1.0.0",
@@ -14666,7 +14665,8 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1148
+            1694,
+            1805
           ]
         }
       ],
@@ -16143,7 +16143,7 @@
           "name": "MODEL",
           "type": "MODEL",
           "links": [
-            1540
+            1148
           ]
         },
         {
@@ -17422,8 +17422,8 @@
         "pingpong": false,
         "save_output": false,
         "videopreview": {
-          "hidden": true,
-          "paused": true
+          "hidden": false,
+          "paused": false
         }
       },
       "widgets_values_named": {
@@ -17438,8 +17438,8 @@
         "pingpong": false,
         "save_output": false,
         "videopreview": {
-          "hidden": true,
-          "paused": true
+          "hidden": false,
+          "paused": false
         }
       },
       "color": "#333",
@@ -18301,7 +18301,7 @@
         "collapsed": false
       },
       "order": 283,
-      "mode": 0,
+      "mode": 2,
       "properties": {
         "cnr_id": "comfyui-videohelpersuite",
         "ver": "0a75c7958fe320efcb052f1d9f8451fd20c730a8",
@@ -24581,8 +24581,8 @@
     ],
     [
       1148,
-      548,
-      0,
+      614,
+      2,
       214,
       0,
       "MODEL"
@@ -25245,8 +25245,8 @@
     ],
     [
       1540,
-      614,
-      2,
+      214,
+      0,
       145,
       0,
       "MODEL"
@@ -25525,7 +25525,7 @@
     ],
     [
       1694,
-      214,
+      548,
       0,
       674,
       0,
@@ -26093,7 +26093,7 @@
     ],
     [
       1805,
-      214,
+      548,
       0,
       754,
       1,
