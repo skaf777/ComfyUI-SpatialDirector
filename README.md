@@ -13,6 +13,13 @@ a spatial report for a prompt compiler.
 
 Version 1.16.0. Versions follow Semantic Versioning.
 
+### Mundo for MiniMax H3
+
+Install [ComfyUI-RefPack-Studio](https://github.com/skaf777/ComfyUI-RefPack-Studio) alongside SpatialDirector. Put `mundo_lora.safetensors` in a registered ComfyUI LoRA directory and choose it in **MiniMax H3 Reference to Video AutoCache**. **SpatialDirector Mundo Previs** reads `SCENE_JSON` and `JIT_WORLD_DATA` from the same take. The selected shot needs 124 continuous frames at 24 fps.
+
+- [Mundo LAB-03 test](examples/Mundo_LAB03_Test.json) shows the direct AutoCache connections. Select your installed model files and supply the reference photos.
+- [H3 Base Studio with the three-way switch](examples/H3_Base_Studio_Mundo_Switch.json) uses the built-in **Branch** at **#751**. Choose **Mundo** there and set the LoRA strength on **#614**. **Clay** and **WorldRender** restore their respective first-pass routes. This Studio graph also uses its existing third-party node packs. Supply your own media, director instructions and provider settings.
+
 ## Requirements
 
 - ComfyUI with the V3 node API (`comfy_api.latest`); tested on 0.44.0.

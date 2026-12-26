@@ -42,7 +42,8 @@ function showConnectedSockets(node) {
         if (managed.has(name)) {
             const converted = typeof widget(node,name)?.type === "string" && widget(node,name).type.startsWith("converted-widget");
             if(converted && !slot.widget && !saved){saved={widget:undefined,pos:slot.pos,converted:true};sockets.set(slot,saved)}
-            const show = slot.link != null || state?.exposed.has(name) || converted;
+            const show = primary.includes(name) || slot.link != null || state?.exposed.has(name) || converted;
+            if (show && !slot.widget && !saved) sockets.set(slot, {widget:undefined, pos:slot.pos});
             if (show && slot.widget) { sockets.set(slot, {widget:slot.widget, pos:slot.pos}); slot.widget = undefined; }
             else if (!show && !slot.widget && saved) { slot.widget = saved.widget; slot.pos = saved.pos; sockets.delete(slot); }
             if (show && sockets.has(slot)) slot.pos = [10, (node.constructor.slot_start_y || 0) + (row + .7) * (globalThis.LiteGraph?.NODE_SLOT_HEIGHT || 20)];
@@ -197,7 +198,7 @@ export function registerRenderUI(type,data) {
     for(const name of ["onNodeCreated","onConfigure","onConnectionsChange","onMouseMove","onRemoved"]) {
         const previous=p[name];p[name]=function(...args){const result=previous?.apply(this,args);try{if(name==="onNodeCreated")install(this);else if(name==="onRemoved")dispose(this);else if(name==="onMouseMove"){const s=states.get(this),pos=args[1];if(s&&pos){const r=layout(this,this.size[0],s.panel.top||0).rows.find(a=>pos[0]>=a.x&&pos[0]<=a.x+a.w&&pos[1]>=a.y&&pos[1]<=a.y+a.h);s.panel.tooltip=tooltip(this,r)}}else if(states.has(this))relayout(this)}catch(e){dispose(this);console.error("SpatialDirector Render UI",e)}return result};
     }
-    const previousMenu=p.getExtraMenuOptions;p.getExtraMenuOptions=function(canvas,options,...args){const result=previousMenu?.call(this,canvas,options,...args);const s=states.get(this);if(s&&options){const choices=[...managed].filter(id=>widget(this,id)&&!linked(this,id)).map(id=>({content:`${s.exposed.has(id)?"Hide":"Show"} ${labels[id] || id} input`,callback:()=>{if(!s.exposed.delete(id))s.exposed.add(id);relayout(this)}}));options.push({content:"SpatialDirector inputs",submenu:{options:choices}})}return result};
+    const previousMenu=p.getExtraMenuOptions;p.getExtraMenuOptions=function(canvas,options,...args){const result=previousMenu?.call(this,canvas,options,...args);const s=states.get(this);if(s&&options){const choices=[...managed].filter(id=>!primary.includes(id)&&widget(this,id)&&!linked(this,id)).map(id=>({content:`${s.exposed.has(id)?"Hide":"Show"} ${labels[id] || id} input`,callback:()=>{if(!s.exposed.delete(id))s.exposed.add(id);relayout(this)}}));options.push({content:"SpatialDirector inputs",submenu:{options:choices}})}return result};
     const computeSize=p.computeSize;p.computeSize=function(...args){const size=computeSize.apply(this,args);size[0]=Math.max(320,size[0]);return size};
     const serialize=p.serialize;p.serialize=function(...args){return withSocketMetadata(this,()=>serialize.apply(this,args))};
 }

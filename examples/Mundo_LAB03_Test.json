@@ -1,0 +1,2037 @@
+{
+  "id": "6da19b84-ae97-52c5-8659-ca65ceaf4abc",
+  "revision": 3,
+  "last_node_id": 725,
+  "last_link_id": 34,
+  "nodes": [
+    {
+      "id": 532,
+      "type": "SpatialDirectorPacket",
+      "pos": [
+        0,
+        0
+      ],
+      "size": [
+        443,
+        215
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SpatialDirectorPacket"
+      },
+      "inputs": [
+        {
+          "name": "take_packet",
+          "type": "STRING",
+          "widget": {
+            "name": "take_packet"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PROMPT",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "SCENE_JSON",
+          "type": "STRING",
+          "links": [
+            1,
+            2
+          ]
+        },
+        {
+          "name": "SPATIAL_BRIEF",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "DURATION",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "name": "DIAGNOSTICS",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "STORYBOARD_INPUT",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "Разбор пакета SceneForge",
+      "widgets_values": [
+        "[SCENE LOCK]\n\nThe scene is the LAB-03 bioresearch laboratory shown in the multiple views of <Picture 5> and in <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9>: a rectangular compartment of pale grey segmented metal wall panels with exposed conduits, pipe runs, ventilation grilles and recessed light strips, a dark reflective steel-plate floor marked with yellow safety lines and drainage grilles, and a ceiling of white rectangular light panels around a large octagonal fixture with a central circular vent. The LAB-03 BIORESEARCH marking is lettered on the wall panelling. The reference images define the actual architecture, proportions, materials and lighting.\nA rectangular metal research workstation on a dark floor mat occupies the centre of the room, its plinth carrying storage compartments, a small cyan display and amber-lit strips. On its top stands a transparent cylindrical containment chamber with thick metal rings at top and bottom and cool cyan internal light, holding the dark bronze-green three-sided artefact with softly glowing green circular elements; the artefact is the visual focus at the centre of the workstation. A white articulated robotic manipulator is mounted at the chamber's western side, and a compact sample scanner and a small analysis terminal stand beside it. Instrument benches with cyan displays and microscopes, a glass-doored refrigerator of white bottles, tall cylindrical plant chambers lit from within, storage cabinets and black stools line the east and west walls. A wide octagonal open passage in the room's south side leads into the adjoining technical room, and the main laboratory door sits in the north wall.\n<Picture 1>: Niza. Long dark hair, white and polished-silver armour with cyan indicators, bare human face.\n<Picture 2>: Chara. Short chestnut hair, white armour with metallic purple inserts and violet-lit shoulder modules, bare human face.\n<Picture 3>: Irma. Dark curly hair in a high bun, white and turquoise armour with gold trim and black armoured gloves, bare human face.\n<Picture 4>: Tair. Tall and broad, short blond hair, white, black and gold segmented armour with a blue chest light, bare human face.\nInitial staging for this take: <Picture 1> Niza, <Picture 2> Chara, <Picture 3> Irma and <Picture 4> Tair stand close around the central workstation, each leaning on the table with a hand or with folded forearms and hands resting on its edge. On the north side, <Picture 4> Tair stands at the western end with his arms folded on the table edge, and <Picture 2> Chara stands at the eastern end with a hand on the edge and her head lowered toward the artefact. On the south side, <Picture 1> Niza stands at the western end with a hand on the edge and her gaze on the artefact, and <Picture 3> Irma stands at the eastern end with a hand on the edge, her head turned toward the robotic manipulator on the western side of the chamber. <Picture 2> Chara is directly opposite <Picture 3> Irma across the table, and <Picture 4> Tair is directly opposite <Picture 1> Niza. The glowing artefact at the centre of the table casts cyan-green light on the thoughtful faces of the group.\n\nWORLD SPATIAL RELATIONS\n\nComputed from the saved Blocking Map and the resolved state at the start of the take; where this subsection conflicts with spatial wording above, this subsection takes precedence.\n\nThe room is bounded by 10 wall segments, with walls inside each group parallel within 1.2° of the 10° angular tolerance. Walls 1, 4, 5, and 10 run east–west: Wall 1 forms the north side, Wall 10 forms the south side, and Wall 4 and Wall 5 are internal partitions. Walls 2, 3, 6, 7, 8, and 9 run north–south: Wall 2, Wall 6, and Wall 8 form the east side and Wall 3, Wall 7, and Wall 9 form the west side. The east–west walls and the north–south walls are perpendicular to each other.\n\nWall 1 (north), shown in <Picture 7>, carries the object \"Дисплей Настенный\" toward its west end (long axis east–west) and the object \"Тумба с оборудованием\" near its middle (long axis north–south), all standing against it. The main laboratory door is built into Wall 1 toward its east end.\n\nWall 2 (east), shown in <Picture 9>, carries the storage and instrument unit toward its north end (long axis north–south), a work table with wall monitor toward its north end (long axis north–south), the object \"Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые\" near its middle (long axis north–south), and the object \"Стол с оборудованием\" toward its south end (long axis north–south), all standing against it.\n\nWall 3 (west), shown in <Picture 8>, carries two tall plant chambers toward its north end, the object \"Микроскоп\" toward its north end, a work table with a wall monitors near its middle (long axis north–south), the object \"Рабочие мониторы\" near its middle, and the glass-fronted storage unit with plant toward its south end, all standing against it.\n\nWall 5 (internal partition) carries the tall plant chamber near its middle, standing against it.\n\nWall 6 (east) carries the tall plant chamber toward its north end, standing against it.\n\nWall 10 (south) carries the object \"Вмонтированные компьютерные консоли панели на стене\" toward its west end (long axis east–west), standing against it. The laboratory door is built into Wall 10 near its middle. The object \"Вмонтированные компьютерные консоли панели на стене\" is built into Wall 10 toward its east end.\n\nThe south open passage to technical room is a non-physical passage marker in the gap between Wall 4 (internal partition) and Wall 5 (internal partition), linking the central space with the further area bounded by Walls 6, 7, 8, 9, and 10.\n\nThe central research workstation has a 3.2 m by 1.5 m footprint and extends east–west. Its long sides face north and south, and its short ends face east and west. It is parallel to the north wall, the south wall, and the internal partitions and perpendicular to the east walls and the west walls. Its northern long side is about 2.8 m from Wall 1 (north), its eastern short end is about 2.3 m from Wall 2 (east), its southern long side is about 2.3 m from the south open passage to technical room, its western short end is about 2.5 m from Wall 3 (west). It stands clear of the walls in the central zone.\n\nThe elongated objects along the north wall and the south wall run east–west. The elongated objects along the east walls and the west walls run north–south. The object \"Тумба с оборудованием\" stands square to Wall 1 (north). The pieces that run parallel to a wall are perpendicular to the walls that cross it. Every wall-standing piece is within 0.2 m of the wall it serves.\n\nThe object \"Стул\" stands clear of the other furniture. It stands about 0.38 m from Wall 4 (internal partition). Its footprint is 0.36 m by 0.24 m and does not define a room axis.\n\nThe object \"Стул\" stands clear of the other furniture. It stands about 0.57 m from Wall 2 (east). Its footprint is 0.36 m by 0.24 m and does not define a room axis.\n\nOn the top surface of the central research workstation, 0.95 m high, from west to east, stand the white articulated robotic manipulator at the western end, the transparent cylindrical containment chamber at the centre, and the analysis terminal and the automated sample scanner in the eastern portion. The analysis terminal stands about 0.51 m south of the automated sample scanner, closer to the southern long side. The triangular alien artefact is enclosed inside the transparent cylindrical containment chamber.\n\nTair and Chara stand along the same northern long side of the central research workstation, with Tair near its western end and Chara near its eastern end, about 2.4 m apart. Tair's body is turned east and Chara's body is turned west; their bodies are turned toward each other along the central research workstation. Niza and Irma stand along the same southern long side of the central research workstation, with Niza near its western end and Irma near its eastern end, about 2.4 m apart. Niza's body is turned north and Irma's body is turned north, so they are parallel rather than turned toward each other. Northern and southern groups stand on opposite long sides of the central research workstation. For Chara, the central research workstation lies to the left of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the right of the body; Wall 2 (east) is about 2.7 m directly behind. For Niza, the central research workstation lies directly ahead, about 0.25 m away; Wall 4 (internal partition) is about 2.4 m behind and to the left; Wall 3 (west) is about 2.9 m to the left of the body; the south open passage to technical room is about 2.1 m directly behind. For Tair, the central research workstation lies to the right of the body, about 0.25 m away; Wall 1 (north) is about 2.5 m to the left of the body; Wall 3 (west) is about 2.8 m directly behind. For Irma, the central research workstation lies directly ahead, about 0.27 m away; Wall 5 (internal partition) is about 2.5 m behind and to the right; Wall 2 (east) is about 2.7 m to the right of the body; the south open passage to technical room is about 2.1 m directly behind. Only body orientation is taken from the resolved take state; head direction and gaze are not asserted.\n\n[TAKE PROMPT]\n\nFour characters are present: <Picture 1> Niza, <Picture 2> Chara, <Picture 3> Irma and <Picture 4> Tair. They stand close around the central workstation, each leaning on its edge. On the north side, <Picture 4> Tair stands at the western end with his arms folded and his folded forearms and hands resting on the table edge; <Picture 2> Chara stands at the eastern end with one hand on the edge, her head lowered and her gaze on the glowing artefact in the containment chamber. On the south side, <Picture 1> Niza stands at the western end with one hand on the table edge and her gaze on the artefact; <Picture 3> Irma stands at the eastern end with one hand on the edge, her head turned toward the white robotic manipulator at the western side of the chamber as she studies its joints. <Picture 2> Chara is directly opposite <Picture 3> Irma, and <Picture 4> Tair is directly opposite <Picture 1> Niza. The artefact glows at the centre of the table, its green-cyan light catching their thoughtful faces.\nAt the start of the take, <Picture 3> Irma finishes studying the manipulator's joints, then turns her head back toward the group across the table. She raises her free hand in a gesture toward the manipulator and begins to speak with animated technical excitement.\nSPEAKER: <Picture 3> — Irma.\nDIALOGUE | 1.2–9.8 s: \"In that case, the luminous rings inside the shaft may have been performing cross-sectional scans, much like a tomographic imaging system.\"\nADDRESSEE: <Picture 1> Niza, <Picture 2> Chara and <Picture 4> Tair, the group across the workstation.\n<Picture 3> Irma alone speaks this line, with synchronized lip movement, her gaze directed across the table toward the group. <Picture 1> Niza follows <Picture 3> Irma's gesture with her eyes; <Picture 2> Chara keeps her head lowered toward the artefact until the end of the line; <Picture 4> Tair keeps his arms folded on the table edge. All three are silent and do not articulate words during this line.\nWhen the line ends, <Picture 3> Irma lowers her raised hand, her suggestion finished. <Picture 2> Chara lifts her head and draws breath. <Picture 1> Niza and <Picture 4> Tair remain waiting at the table, silent, with their hands or folded forearms still resting on its edge.\n\n[TAKE PACKET JSON]\n\n{\n  \"schema\": \"sceneforge.take_packet/1\",\n  \"project_id\": \"proj-20261128-225802-2b052c\",\n  \"scene_id\": \"scene-01\",\n  \"shot_id\": \"shot-39\",\n  \"take_id\": \"shot-39-t1\",\n  \"duration_s\": 10,\n  \"blocking_map_revision\": 37,\n  \"blocking_map_saved_at\": \"2026-12-06T16:27:17.930Z\",\n  \"coordinate_system\": {\n    \"units\": \"meters\",\n    \"axes\": {\n      \"x\": \"right\",\n      \"y\": \"up\",\n      \"z\": \"down on plan\"\n    },\n    \"cardinal_directions\": {\n      \"positive_x\": \"east\",\n      \"negative_x\": \"west\",\n      \"positive_z\": \"south\",\n      \"negative_z\": \"north\",\n      \"positive_y\": \"up\"\n    },\n    \"facing\": \"0 = +z, 90 = +x, 180 = -z, 270 = -x\",\n    \"source\": \"interactive_blocking_map\"\n  },\n  \"geometry\": {\n    \"walls\": [\n      {\n        \"id\": \"obj_c84b593c228e\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -0.02499999999999991,\n          \"y\": 0,\n          \"z\": -3.61\n        },\n        \"size\": {\n          \"x\": 8.11,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"ref-20261203-152133-ef44ba\",\n        \"picture\": \"<Picture 7>\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_36515689916a\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": 4.015000000000001,\n          \"y\": 0,\n          \"z\": -0.44999999999999996\n        },\n        \"size\": {\n          \"x\": 6.320071202130559,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -90.27197159421299,\n        \"reference_ref_id\": \"ref-20261203-171459-64d0b5\",\n        \"picture\": \"<Picture 9>\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_1e181b2225b1\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -4.095000000000001,\n          \"y\": 0,\n          \"z\": 0.06500000000000017\n        },\n        \"size\": {\n          \"x\": 7.3500612242348025,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -90.23385902587327,\n        \"reference_ref_id\": \"ref-20261203-171454-d051b0\",\n        \"picture\": \"<Picture 8>\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_90b563a311c9\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -4.115,\n          \"y\": 0,\n          \"z\": 4.76\n        },\n        \"size\": {\n          \"x\": 2.0400245096566856,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -90.28085941468339,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_03084f081b0a\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": 4,\n          \"y\": 0,\n          \"z\": 4.16\n        },\n        \"size\": {\n          \"x\": 2.8999999999999995,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_5054f76cc26b\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -3.2,\n          \"y\": 0,\n          \"z\": 3.17\n        },\n        \"size\": {\n          \"x\": 1.6001249951175691,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -0.7161599454704091,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_eeb2c6fac8cb\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": 3.21,\n          \"y\": 0,\n          \"z\": 3.25\n        },\n        \"size\": {\n          \"x\": 1.5,\n          \"y\": 2.7,\n          \"z\": 0.17\n        },\n        \"orientation_deg\": 1.151518893963765,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_6fc60a542e5a\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -4.115,\n          \"y\": 0,\n          \"z\": 7.529999999999999\n        },\n        \"size\": {\n          \"x\": 3.5000142856851313,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": -89.83629821826581,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_a4a3e0494d81\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": -0.08500000000000019,\n          \"y\": 0,\n          \"z\": 9.265\n        },\n        \"size\": {\n          \"x\": 8.050055900427028,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": 0.21352365565448286,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_7166cda93cdc\",\n        \"name\": \"Стена\",\n        \"primitive_type\": \"wall\",\n        \"position\": {\n          \"x\": 3.9699999999999998,\n          \"y\": 0,\n          \"z\": 7.43\n        },\n        \"size\": {\n          \"x\": 3.640494471909002,\n          \"y\": 2.7,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": 89.05564959642037,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      }\n    ],\n    \"openings\": [],\n    \"placeholders\": [\n      {\n        \"id\": \"obj_d08e4aaf866b\",\n        \"name\": \"South open passage to technical room\",\n        \"primitive_type\": \"placeholder\",\n        \"position\": {\n          \"x\": 0.05,\n          \"y\": 1.2,\n          \"z\": 3.26\n        },\n        \"size\": {\n          \"x\": 4.79,\n          \"y\": 2.4,\n          \"z\": 0.38\n        },\n        \"orientation_deg\": 0,\n        \"description\": \"Wide octagonal open passage connecting LAB-03 to the adjacent technical room.\",\n        \"physical_obstacle\": false,\n        \"reference_ref_id\": \"ref-20261203-152125-2f4147\",\n        \"picture\": \"<Picture 6>\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"non_physical\"\n      }\n    ],\n    \"objects\": [\n      {\n        \"id\": \"obj_560224de0dfc\",\n        \"name\": \"Central research workstation\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 0.05,\n          \"y\": 0,\n          \"z\": 0\n        },\n        \"size\": {\n          \"x\": 3.2,\n          \"y\": 0.95,\n          \"z\": 1.5\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_552419b6d774\",\n        \"name\": \"Transparent cylindrical containment chamber\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 0,\n          \"y\": 1,\n          \"z\": 0\n        },\n        \"size\": {\n          \"x\": 0.55,\n          \"y\": 0.8,\n          \"z\": 0.55\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"stored\"\n      },\n      {\n        \"id\": \"obj_b5ce5f355f63\",\n        \"name\": \"Triangular alien artefact\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 0,\n          \"y\": 1.3,\n          \"z\": 0\n        },\n        \"size\": {\n          \"x\": 0.15,\n          \"y\": 0.15,\n          \"z\": 0.15\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"stored\"\n      },\n      {\n        \"id\": \"obj_4ad753062d80\",\n        \"name\": \"White articulated robotic manipulator\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -1.02,\n          \"y\": 1,\n          \"z\": -0.03\n        },\n        \"size\": {\n          \"x\": 0.45,\n          \"y\": 1.4,\n          \"z\": 0.45\n        },\n        \"orientation_deg\": 270,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"stored\"\n      },\n      {\n        \"id\": \"obj_5b0c7b8c8af0\",\n        \"name\": \"Automated sample scanner\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 1.08,\n          \"y\": 1,\n          \"z\": -0.06\n        },\n        \"size\": {\n          \"x\": 0.35,\n          \"y\": 0.3,\n          \"z\": 0.35\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"stored\"\n      },\n      {\n        \"id\": \"obj_15c32454ccd6\",\n        \"name\": \"Analysis terminal\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 1.03,\n          \"y\": 1,\n          \"z\": 0.45\n        },\n        \"size\": {\n          \"x\": 0.4,\n          \"y\": 0.28,\n          \"z\": 0.3\n        },\n        \"orientation_deg\": 180,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"open\"\n        },\n        \"occlusion_source\": \"stored\"\n      },\n      {\n        \"id\": \"obj_d4161e713e73\",\n        \"name\": \"Main laboratory door\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 2.29,\n          \"y\": 0,\n          \"z\": -3.46\n        },\n        \"size\": {\n          \"x\": 1.8,\n          \"y\": 2.3,\n          \"z\": 0.25\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_21d1876fe01b\",\n        \"name\": \"a work table with wall  monitor\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.64,\n          \"y\": 0,\n          \"z\": -2.37\n        },\n        \"size\": {\n          \"x\": 0.72,\n          \"y\": 1.9,\n          \"z\": 0.49\n        },\n        \"orientation_deg\": 90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_b286f5aabc99\",\n        \"name\": \"a work table with a wall  monitors\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.74,\n          \"y\": 0,\n          \"z\": -0.01\n        },\n        \"size\": {\n          \"x\": 3.8,\n          \"y\": 1.9,\n          \"z\": 0.47\n        },\n        \"orientation_deg\": 90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_19c1feac5b11\",\n        \"name\": \"Glass-fronted storage unit with plant\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.62,\n          \"y\": 0,\n          \"z\": 2.62\n        },\n        \"size\": {\n          \"x\": 0.71,\n          \"y\": 1.9,\n          \"z\": 0.69\n        },\n        \"orientation_deg\": 90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_5883f64f5855\",\n        \"name\": \"Storage and instrument unit\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.76,\n          \"y\": 0,\n          \"z\": -3.02\n        },\n        \"size\": {\n          \"x\": 0.41,\n          \"y\": 1.9,\n          \"z\": 0.3\n        },\n        \"orientation_deg\": 270,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_8bd625dcc8cd\",\n        \"name\": \"Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.74,\n          \"y\": 0,\n          \"z\": -0.79\n        },\n        \"size\": {\n          \"x\": 2.23,\n          \"y\": 2.3,\n          \"z\": 0.23\n        },\n        \"orientation_deg\": 270,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_2b73929677d2\",\n        \"name\": \"Tall plant chamber\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.66,\n          \"y\": 0,\n          \"z\": 2.82\n        },\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.7,\n          \"z\": 0.5\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_02e26400ec1c\",\n        \"name\": \"Tall plant chamber\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.75,\n          \"y\": 0,\n          \"z\": -2.99\n        },\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.7,\n          \"z\": 0.5\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_cfa2d2446129\",\n        \"name\": \"Вмонтированные компьютерные консоли панели на стене.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -2.6,\n          \"y\": 0.5,\n          \"z\": 8.98\n        },\n        \"size\": {\n          \"x\": 1.72,\n          \"y\": 1,\n          \"z\": 0.47\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_e63021c78bd0\",\n        \"name\": \"Tall plant chamber\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.07,\n          \"y\": 0,\n          \"z\": 2.79\n        },\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.7,\n          \"z\": 0.5\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_eb48a40f2191\",\n        \"name\": \"Дисплей Настенный.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -2.34,\n          \"y\": 0,\n          \"z\": -3.51\n        },\n        \"size\": {\n          \"x\": 1.52,\n          \"y\": 2.3,\n          \"z\": 0.06\n        },\n        \"orientation_deg\": 359.37,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_45415a0971eb\",\n        \"name\": \"Тумба с оборудованием.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -1.06,\n          \"y\": 0,\n          \"z\": -3.31\n        },\n        \"size\": {\n          \"x\": 0.4,\n          \"y\": 1.9,\n          \"z\": 0.23\n        },\n        \"orientation_deg\": 90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_48b478c87856\",\n        \"name\": \"Стол с оборудованием\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.66,\n          \"y\": 0,\n          \"z\": 1.22\n        },\n        \"size\": {\n          \"x\": 1.58,\n          \"y\": 1.9,\n          \"z\": 0.48\n        },\n        \"orientation_deg\": 90,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_9f63ea1b5d42\",\n        \"name\": \"Tall plant chamber\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.75,\n          \"y\": 0,\n          \"z\": -2.45\n        },\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.7,\n          \"z\": 0.5\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_044203fbb3ca\",\n        \"name\": \"Стул.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -2.98,\n          \"y\": 0,\n          \"z\": 2.6\n        },\n        \"size\": {\n          \"x\": 0.36,\n          \"y\": 1.7,\n          \"z\": 0.24\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_a40074cc0680\",\n        \"name\": \"Стул.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 3.18,\n          \"y\": 0,\n          \"z\": 1.15\n        },\n        \"size\": {\n          \"x\": 0.36,\n          \"y\": 1.7,\n          \"z\": 0.24\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_abd175dacd11\",\n        \"name\": \"Рабочие мониторы.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.69,\n          \"y\": 0,\n          \"z\": 1.05\n        },\n        \"size\": {\n          \"x\": 0.27,\n          \"y\": 1.7,\n          \"z\": 0.25\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_cba42214f9b8\",\n        \"name\": \"Микроскоп.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": -3.68,\n          \"y\": 0,\n          \"z\": -1.17\n        },\n        \"size\": {\n          \"x\": 0.27,\n          \"y\": 1.7,\n          \"z\": 0.25\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_48b3a4685143\",\n        \"name\": \"Вмонтированные компьютерные консоли панели на стене.\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 2.49,\n          \"y\": 0.5,\n          \"z\": 8.99\n        },\n        \"size\": {\n          \"x\": 1.72,\n          \"y\": 1,\n          \"z\": 0.47\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      },\n      {\n        \"id\": \"obj_9a51e1837297\",\n        \"name\": \"laboratory door\",\n        \"primitive_type\": \"box\",\n        \"position\": {\n          \"x\": 0.06,\n          \"y\": 0.5,\n          \"z\": 8.99\n        },\n        \"size\": {\n          \"x\": 1.72,\n          \"y\": 1,\n          \"z\": 0.47\n        },\n        \"orientation_deg\": 0,\n        \"reference_ref_id\": \"\",\n        \"picture\": \"\",\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"default_solid\"\n      }\n    ]\n  },\n  \"initial_character_placement\": [\n    {\n      \"object_id\": \"obj_f5d68443ef87\",\n      \"char_id\": \"chara\",\n      \"name\": \"Chara\",\n      \"height_m\": 1.68,\n      \"eye_height_m\": null,\n      \"position\": {\n        \"x\": 1.2,\n        \"y\": 0.84,\n        \"z\": -1\n      },\n      \"size\": {\n        \"x\": 0.5,\n        \"y\": 1.68,\n        \"z\": 0.4\n      },\n      \"orientation_deg\": 270.12,\n      \"reference_ref_id\": \"ref-20261128-230001-36f3bc\",\n      \"picture\": \"<Picture 2>\"\n    },\n    {\n      \"object_id\": \"obj_ffd69b9f2382\",\n      \"char_id\": \"niza\",\n      \"name\": \"Niza\",\n      \"height_m\": 1.68,\n      \"eye_height_m\": null,\n      \"position\": {\n        \"x\": -1.16,\n        \"y\": 0.84,\n        \"z\": 1\n      },\n      \"size\": {\n        \"x\": 0.5,\n        \"y\": 1.68,\n        \"z\": 0.4\n      },\n      \"orientation_deg\": 180,\n      \"reference_ref_id\": \"ref-20261128-225949-7037ae\",\n      \"picture\": \"<Picture 1>\"\n    },\n    {\n      \"object_id\": \"obj_8b14d5f7a7e0\",\n      \"char_id\": \"tair\",\n      \"name\": \"Tair\",\n      \"height_m\": 1.86,\n      \"eye_height_m\": null,\n      \"position\": {\n        \"x\": -1.2,\n        \"y\": 0.93,\n        \"z\": -1\n      },\n      \"size\": {\n        \"x\": 0.5,\n        \"y\": 1.86,\n        \"z\": 0.4\n      },\n      \"orientation_deg\": 90.33,\n      \"reference_ref_id\": \"ref-20261128-230025-fbb98d\",\n      \"picture\": \"<Picture 4>\"\n    },\n    {\n      \"object_id\": \"obj_674e74e74fdc\",\n      \"char_id\": \"irma\",\n      \"name\": \"Irma\",\n      \"height_m\": 1.7,\n      \"eye_height_m\": null,\n      \"position\": {\n        \"x\": 1.23,\n        \"y\": 0.85,\n        \"z\": 1.02\n      },\n      \"size\": {\n        \"x\": 0.5,\n        \"y\": 1.7,\n        \"z\": 0.4\n      },\n      \"orientation_deg\": 180,\n      \"reference_ref_id\": \"ref-20261128-230018-bdab30\",\n      \"picture\": \"<Picture 3>\"\n    }\n  ],\n  \"take_state\": {\n    \"coordinate_system\": {\n      \"units\": \"meters\",\n      \"origin\": \"center of the laboratory floor, at the base of the central research workstation\",\n      \"axes\": {\n        \"x\": \"right (east wall)\",\n        \"y\": \"up\",\n        \"z\": \"away from the north wall, toward the south wall\"\n      },\n      \"facing\": \"0 = facing +z (south, toward the table from the north side), 90 = +x (east), 180 = -z (north), 270 = -x (west)\"\n    },\n    \"state_start\": {\n      \"chara\": {\n        \"position\": {\n          \"x\": 1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"facing\": 0,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.58\n      },\n      \"niza\": {\n        \"position\": {\n          \"x\": -1.2,\n          \"y\": 0,\n          \"z\": 1\n        },\n        \"facing\": 180,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.58\n      },\n      \"tair\": {\n        \"position\": {\n          \"x\": -1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"facing\": 0,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.76\n      },\n      \"irma\": {\n        \"position\": {\n          \"x\": 1.2,\n          \"y\": 0,\n          \"z\": 1\n        },\n        \"facing\": 180,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.6\n      }\n    },\n    \"state_end\": {\n      \"chara\": {\n        \"position\": {\n          \"x\": 1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"facing\": 0,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.58\n      },\n      \"niza\": {\n        \"position\": {\n          \"x\": -1.2,\n          \"y\": 0,\n          \"z\": 1\n        },\n        \"facing\": 180,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.58\n      },\n      \"tair\": {\n        \"position\": {\n          \"x\": -1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"facing\": 0,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.76\n      },\n      \"irma\": {\n        \"position\": {\n          \"x\": 1.2,\n          \"y\": 0,\n          \"z\": 1\n        },\n        \"facing\": 180,\n        \"posture\": \"standing\",\n        \"eye_height_m\": 1.6\n      }\n    }\n  },\n  \"reference_bindings\": [\n    {\n      \"ref_id\": \"ref-20261128-225949-7037ae\",\n      \"name\": \"NIZA KRIT Character Sheet\",\n      \"category\": \"characters\",\n      \"picture\": \"<Picture 1>\",\n      \"char_id\": \"niza\",\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261128-230001-36f3bc\",\n      \"name\": \"ChatGPT Image 23 окт. 2026 г., 21_29_16\",\n      \"category\": \"characters\",\n      \"picture\": \"<Picture 2>\",\n      \"char_id\": \"chara\",\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261128-230018-bdab30\",\n      \"name\": \"Cyborg Turnaround Sheet with Glowing Armor\",\n      \"category\": \"characters\",\n      \"picture\": \"<Picture 3>\",\n      \"char_id\": \"irma\",\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261128-230025-fbb98d\",\n      \"name\": \"Photorealistic Sci-Fi Armor Turnaround Sheet\",\n      \"category\": \"characters\",\n      \"picture\": \"<Picture 4>\",\n      \"char_id\": \"tair\",\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261128-230051-df6d72\",\n      \"name\": \"ComfyUI_temp_udukm_00002_\",\n      \"category\": \"locations\",\n      \"picture\": \"<Picture 5>\",\n      \"char_id\": null,\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261203-152125-2f4147\",\n      \"name\": \"33ceef13-3a0f-48ff-9b8b-b4c0ce858b0e\",\n      \"category\": \"locations\",\n      \"picture\": \"<Picture 6>\",\n      \"char_id\": null,\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261203-152133-ef44ba\",\n      \"name\": \"ff0e8672-34af-461d-9196-c7c455652434\",\n      \"category\": \"locations\",\n      \"picture\": \"<Picture 7>\",\n      \"char_id\": null,\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261203-171454-d051b0\",\n      \"name\": \"Symmetrical Cyan HUD Laboratory\",\n      \"category\": \"locations\",\n      \"picture\": \"<Picture 8>\",\n      \"char_id\": null,\n      \"object_id\": null\n    },\n    {\n      \"ref_id\": \"ref-20261203-171459-64d0b5\",\n      \"name\": \"Futuristic Bioresearch Lab Wall\",\n      \"category\": \"locations\",\n      \"picture\": \"<Picture 9>\",\n      \"char_id\": null,\n      \"object_id\": null\n    }\n  ],\n  \"resolved_spatial_scene\": {\n    \"schema\": \"sceneforge.resolved_spatial_scene/1\",\n    \"scene_type\": \"INTERIOR\",\n    \"state_reference\": \"start_of_take\",\n    \"coordinate_system\": {\n      \"units\": \"meters\",\n      \"axes\": {\n        \"x\": \"horizontal (right, +x)\",\n        \"y\": \"height (up, +y)\",\n        \"z\": \"depth (+z is facing 0)\"\n      },\n      \"facing\": \"0 = +z, 90 = +x, 180 = -z, 270 = -x\",\n      \"cardinal_directions\": {\n        \"positive_x\": \"east\",\n        \"negative_x\": \"west\",\n        \"positive_z\": \"south\",\n        \"negative_z\": \"north\",\n        \"positive_y\": \"up\"\n      },\n      \"y_origin\": \"floor plane of the saved blocking map\",\n      \"position_semantics\": \"base (bottom-centre) coordinates for static objects and characters\",\n      \"source\": \"interactive_blocking_map\"\n    },\n    \"frame_check\": {\n      \"verified\": false,\n      \"verification_source\": null,\n      \"units_match\": true,\n      \"facing_convention_match\": true,\n      \"vertical_axis_match\": true,\n      \"numeric_anchors\": 2,\n      \"x_axis_samples\": 0,\n      \"z_axis_samples\": 0\n    },\n    \"geometry\": {\n      \"walls\": [\n        {\n          \"id\": \"obj_c84b593c228e\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -0.02499999999999991,\n            \"y\": 0,\n            \"z\": -3.61\n          },\n          \"size\": {\n            \"x\": 8.11,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -0.02499999999999991,\n            \"y\": 0,\n            \"z\": -3.61\n          },\n          \"reference_ref_id\": \"ref-20261203-152133-ef44ba\",\n          \"picture\": \"<Picture 7>\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_36515689916a\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 4.015000000000001,\n            \"y\": 0,\n            \"z\": -0.44999999999999996\n          },\n          \"size\": {\n            \"x\": 6.320071202130559,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -90.27197159421299,\n          \"source_position\": {\n            \"x\": 4.015000000000001,\n            \"y\": 0,\n            \"z\": -0.44999999999999996\n          },\n          \"reference_ref_id\": \"ref-20261203-171459-64d0b5\",\n          \"picture\": \"<Picture 9>\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_1e181b2225b1\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -4.095000000000001,\n            \"y\": 0,\n            \"z\": 0.06500000000000017\n          },\n          \"size\": {\n            \"x\": 7.3500612242348025,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -90.23385902587327,\n          \"source_position\": {\n            \"x\": -4.095000000000001,\n            \"y\": 0,\n            \"z\": 0.06500000000000017\n          },\n          \"reference_ref_id\": \"ref-20261203-171454-d051b0\",\n          \"picture\": \"<Picture 8>\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_90b563a311c9\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -4.115,\n            \"y\": 0,\n            \"z\": 4.76\n          },\n          \"size\": {\n            \"x\": 2.0400245096566856,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -90.28085941468339,\n          \"source_position\": {\n            \"x\": -4.115,\n            \"y\": 0,\n            \"z\": 4.76\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_03084f081b0a\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 4,\n            \"y\": 0,\n            \"z\": 4.16\n          },\n          \"size\": {\n            \"x\": 2.8999999999999995,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -90,\n          \"source_position\": {\n            \"x\": 4,\n            \"y\": 0,\n            \"z\": 4.16\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_5054f76cc26b\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.2,\n            \"y\": 0,\n            \"z\": 3.17\n          },\n          \"size\": {\n            \"x\": 1.6001249951175691,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -0.7161599454704091,\n          \"source_position\": {\n            \"x\": -3.2,\n            \"y\": 0,\n            \"z\": 3.17\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_eeb2c6fac8cb\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.21,\n            \"y\": 0,\n            \"z\": 3.25\n          },\n          \"size\": {\n            \"x\": 1.5,\n            \"y\": 2.7,\n            \"z\": 0.17\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": 1.151518893963765,\n          \"source_position\": {\n            \"x\": 3.21,\n            \"y\": 0,\n            \"z\": 3.25\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_6fc60a542e5a\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -4.115,\n            \"y\": 0,\n            \"z\": 7.529999999999999\n          },\n          \"size\": {\n            \"x\": 3.5000142856851313,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": -89.83629821826581,\n          \"source_position\": {\n            \"x\": -4.115,\n            \"y\": 0,\n            \"z\": 7.529999999999999\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_a4a3e0494d81\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -0.08500000000000019,\n            \"y\": 0,\n            \"z\": 9.265\n          },\n          \"size\": {\n            \"x\": 8.050055900427028,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": 0.21352365565448286,\n          \"source_position\": {\n            \"x\": -0.08500000000000019,\n            \"y\": 0,\n            \"z\": 9.265\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_7166cda93cdc\",\n          \"name\": \"Стена\",\n          \"primitive_type\": \"wall\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.9699999999999998,\n            \"y\": 0,\n            \"z\": 7.43\n          },\n          \"size\": {\n            \"x\": 3.640494471909002,\n            \"y\": 2.7,\n            \"z\": 0.15\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.7,\n          \"orientation_deg\": 89.05564959642037,\n          \"source_position\": {\n            \"x\": 3.9699999999999998,\n            \"y\": 0,\n            \"z\": 7.43\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        }\n      ],\n      \"openings\": [],\n      \"placeholders\": [\n        {\n          \"id\": \"obj_d08e4aaf866b\",\n          \"name\": \"South open passage to technical room\",\n          \"primitive_type\": \"placeholder\",\n          \"anchor\": \"center\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 0.05,\n            \"y\": 0,\n            \"z\": 3.26\n          },\n          \"size\": {\n            \"x\": 4.79,\n            \"y\": 2.4,\n            \"z\": 0.38\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.4,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 0.05,\n            \"y\": 1.2,\n            \"z\": 3.26\n          },\n          \"reference_ref_id\": \"ref-20261203-152125-2f4147\",\n          \"picture\": \"<Picture 6>\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"non_physical\",\n          \"description\": \"Wide octagonal open passage connecting LAB-03 to the adjacent technical room.\",\n          \"physical_obstacle\": false\n        }\n      ],\n      \"objects\": [\n        {\n          \"id\": \"obj_560224de0dfc\",\n          \"name\": \"Central research workstation\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 0.05,\n            \"y\": 0,\n            \"z\": 0\n          },\n          \"size\": {\n            \"x\": 3.2,\n            \"y\": 0.95,\n            \"z\": 1.5\n          },\n          \"base_y\": 0,\n          \"top_y\": 0.95,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 0.05,\n            \"y\": 0,\n            \"z\": 0\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_552419b6d774\",\n          \"name\": \"Transparent cylindrical containment chamber\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 0,\n            \"y\": 1,\n            \"z\": 0\n          },\n          \"size\": {\n            \"x\": 0.55,\n            \"y\": 0.8,\n            \"z\": 0.55\n          },\n          \"base_y\": 1,\n          \"top_y\": 1.8,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 0,\n            \"y\": 1,\n            \"z\": 0\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"stored\"\n        },\n        {\n          \"id\": \"obj_b5ce5f355f63\",\n          \"name\": \"Triangular alien artefact\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 0,\n            \"y\": 1.3,\n            \"z\": 0\n          },\n          \"size\": {\n            \"x\": 0.15,\n            \"y\": 0.15,\n            \"z\": 0.15\n          },\n          \"base_y\": 1.3,\n          \"top_y\": 1.45,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 0,\n            \"y\": 1.3,\n            \"z\": 0\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"stored\"\n        },\n        {\n          \"id\": \"obj_4ad753062d80\",\n          \"name\": \"White articulated robotic manipulator\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -1.02,\n            \"y\": 1,\n            \"z\": -0.03\n          },\n          \"size\": {\n            \"x\": 0.45,\n            \"y\": 1.4,\n            \"z\": 0.45\n          },\n          \"base_y\": 1,\n          \"top_y\": 2.4,\n          \"orientation_deg\": 270,\n          \"source_position\": {\n            \"x\": -1.02,\n            \"y\": 1,\n            \"z\": -0.03\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"stored\"\n        },\n        {\n          \"id\": \"obj_5b0c7b8c8af0\",\n          \"name\": \"Automated sample scanner\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 1.08,\n            \"y\": 1,\n            \"z\": -0.06\n          },\n          \"size\": {\n            \"x\": 0.35,\n            \"y\": 0.3,\n            \"z\": 0.35\n          },\n          \"base_y\": 1,\n          \"top_y\": 1.3,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 1.08,\n            \"y\": 1,\n            \"z\": -0.06\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"stored\"\n        },\n        {\n          \"id\": \"obj_15c32454ccd6\",\n          \"name\": \"Analysis terminal\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 1.03,\n            \"y\": 1,\n            \"z\": 0.45\n          },\n          \"size\": {\n            \"x\": 0.4,\n            \"y\": 0.28,\n            \"z\": 0.3\n          },\n          \"base_y\": 1,\n          \"top_y\": 1.28,\n          \"orientation_deg\": 180,\n          \"source_position\": {\n            \"x\": 1.03,\n            \"y\": 1,\n            \"z\": 0.45\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"open\"\n          },\n          \"occlusion_source\": \"stored\"\n        },\n        {\n          \"id\": \"obj_d4161e713e73\",\n          \"name\": \"Main laboratory door\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 2.29,\n            \"y\": 0,\n            \"z\": -3.46\n          },\n          \"size\": {\n            \"x\": 1.8,\n            \"y\": 2.3,\n            \"z\": 0.25\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.3,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 2.29,\n            \"y\": 0,\n            \"z\": -3.46\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_21d1876fe01b\",\n          \"name\": \"a work table with wall  monitor\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.64,\n            \"y\": 0,\n            \"z\": -2.37\n          },\n          \"size\": {\n            \"x\": 0.72,\n            \"y\": 1.9,\n            \"z\": 0.49\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 90,\n          \"source_position\": {\n            \"x\": 3.64,\n            \"y\": 0,\n            \"z\": -2.37\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_b286f5aabc99\",\n          \"name\": \"a work table with a wall  monitors\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.74,\n            \"y\": 0,\n            \"z\": -0.01\n          },\n          \"size\": {\n            \"x\": 3.8,\n            \"y\": 1.9,\n            \"z\": 0.47\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 90,\n          \"source_position\": {\n            \"x\": -3.74,\n            \"y\": 0,\n            \"z\": -0.01\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_19c1feac5b11\",\n          \"name\": \"Glass-fronted storage unit with plant\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.62,\n            \"y\": 0,\n            \"z\": 2.62\n          },\n          \"size\": {\n            \"x\": 0.71,\n            \"y\": 1.9,\n            \"z\": 0.69\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 90,\n          \"source_position\": {\n            \"x\": -3.62,\n            \"y\": 0,\n            \"z\": 2.62\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_5883f64f5855\",\n          \"name\": \"Storage and instrument unit\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.76,\n            \"y\": 0,\n            \"z\": -3.02\n          },\n          \"size\": {\n            \"x\": 0.41,\n            \"y\": 1.9,\n            \"z\": 0.3\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 270,\n          \"source_position\": {\n            \"x\": 3.76,\n            \"y\": 0,\n            \"z\": -3.02\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_8bd625dcc8cd\",\n          \"name\": \"Шкаф со стеклянными дверями холодильник, и на полочке стоят бутылочки белые.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.74,\n            \"y\": 0,\n            \"z\": -0.79\n          },\n          \"size\": {\n            \"x\": 2.23,\n            \"y\": 2.3,\n            \"z\": 0.23\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.3,\n          \"orientation_deg\": 270,\n          \"source_position\": {\n            \"x\": 3.74,\n            \"y\": 0,\n            \"z\": -0.79\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_2b73929677d2\",\n          \"name\": \"Tall plant chamber\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.66,\n            \"y\": 0,\n            \"z\": 2.82\n          },\n          \"size\": {\n            \"x\": 0.5,\n            \"y\": 1.7,\n            \"z\": 0.5\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 3.66,\n            \"y\": 0,\n            \"z\": 2.82\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_02e26400ec1c\",\n          \"name\": \"Tall plant chamber\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.75,\n            \"y\": 0,\n            \"z\": -2.99\n          },\n          \"size\": {\n            \"x\": 0.5,\n            \"y\": 1.7,\n            \"z\": 0.5\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -3.75,\n            \"y\": 0,\n            \"z\": -2.99\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_cfa2d2446129\",\n          \"name\": \"Вмонтированные компьютерные консоли панели на стене.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"center\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -2.6,\n            \"y\": 0,\n            \"z\": 8.98\n          },\n          \"size\": {\n            \"x\": 1.72,\n            \"y\": 1,\n            \"z\": 0.47\n          },\n          \"base_y\": 0,\n          \"top_y\": 1,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -2.6,\n            \"y\": 0.5,\n            \"z\": 8.98\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_e63021c78bd0\",\n          \"name\": \"Tall plant chamber\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.07,\n            \"y\": 0,\n            \"z\": 2.79\n          },\n          \"size\": {\n            \"x\": 0.5,\n            \"y\": 1.7,\n            \"z\": 0.5\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 3.07,\n            \"y\": 0,\n            \"z\": 2.79\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_eb48a40f2191\",\n          \"name\": \"Дисплей Настенный.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -2.34,\n            \"y\": 0,\n            \"z\": -3.51\n          },\n          \"size\": {\n            \"x\": 1.52,\n            \"y\": 2.3,\n            \"z\": 0.06\n          },\n          \"base_y\": 0,\n          \"top_y\": 2.3,\n          \"orientation_deg\": 359.37,\n          \"source_position\": {\n            \"x\": -2.34,\n            \"y\": 0,\n            \"z\": -3.51\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_45415a0971eb\",\n          \"name\": \"Тумба с оборудованием.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -1.06,\n            \"y\": 0,\n            \"z\": -3.31\n          },\n          \"size\": {\n            \"x\": 0.4,\n            \"y\": 1.9,\n            \"z\": 0.23\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 90,\n          \"source_position\": {\n            \"x\": -1.06,\n            \"y\": 0,\n            \"z\": -3.31\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_48b478c87856\",\n          \"name\": \"Стол с оборудованием\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.66,\n            \"y\": 0,\n            \"z\": 1.22\n          },\n          \"size\": {\n            \"x\": 1.58,\n            \"y\": 1.9,\n            \"z\": 0.48\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.9,\n          \"orientation_deg\": 90,\n          \"source_position\": {\n            \"x\": 3.66,\n            \"y\": 0,\n            \"z\": 1.22\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_9f63ea1b5d42\",\n          \"name\": \"Tall plant chamber\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.75,\n            \"y\": 0,\n            \"z\": -2.45\n          },\n          \"size\": {\n            \"x\": 0.5,\n            \"y\": 1.7,\n            \"z\": 0.5\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -3.75,\n            \"y\": 0,\n            \"z\": -2.45\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_044203fbb3ca\",\n          \"name\": \"Стул.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -2.98,\n            \"y\": 0,\n            \"z\": 2.6\n          },\n          \"size\": {\n            \"x\": 0.36,\n            \"y\": 1.7,\n            \"z\": 0.24\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -2.98,\n            \"y\": 0,\n            \"z\": 2.6\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_a40074cc0680\",\n          \"name\": \"Стул.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 3.18,\n            \"y\": 0,\n            \"z\": 1.15\n          },\n          \"size\": {\n            \"x\": 0.36,\n            \"y\": 1.7,\n            \"z\": 0.24\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 3.18,\n            \"y\": 0,\n            \"z\": 1.15\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_abd175dacd11\",\n          \"name\": \"Рабочие мониторы.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.69,\n            \"y\": 0,\n            \"z\": 1.05\n          },\n          \"size\": {\n            \"x\": 0.27,\n            \"y\": 1.7,\n            \"z\": 0.25\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -3.69,\n            \"y\": 0,\n            \"z\": 1.05\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_cba42214f9b8\",\n          \"name\": \"Микроскоп.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"base\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": -3.68,\n            \"y\": 0,\n            \"z\": -1.17\n          },\n          \"size\": {\n            \"x\": 0.27,\n            \"y\": 1.7,\n            \"z\": 0.25\n          },\n          \"base_y\": 0,\n          \"top_y\": 1.7,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": -3.68,\n            \"y\": 0,\n            \"z\": -1.17\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_48b3a4685143\",\n          \"name\": \"Вмонтированные компьютерные консоли панели на стене.\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"center\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 2.49,\n            \"y\": 0,\n            \"z\": 8.99\n          },\n          \"size\": {\n            \"x\": 1.72,\n            \"y\": 1,\n            \"z\": 0.47\n          },\n          \"base_y\": 0,\n          \"top_y\": 1,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 2.49,\n            \"y\": 0.5,\n            \"z\": 8.99\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        },\n        {\n          \"id\": \"obj_9a51e1837297\",\n          \"name\": \"laboratory door\",\n          \"primitive_type\": \"box\",\n          \"anchor\": \"center\",\n          \"anchor_source\": \"stored\",\n          \"position\": {\n            \"x\": 0.06,\n            \"y\": 0,\n            \"z\": 8.99\n          },\n          \"size\": {\n            \"x\": 1.72,\n            \"y\": 1,\n            \"z\": 0.47\n          },\n          \"base_y\": 0,\n          \"top_y\": 1,\n          \"orientation_deg\": 0,\n          \"source_position\": {\n            \"x\": 0.06,\n            \"y\": 0.5,\n            \"z\": 8.99\n          },\n          \"reference_ref_id\": \"\",\n          \"picture\": \"\",\n          \"occlusion_geometry\": {\n            \"mode\": \"solid\"\n          },\n          \"occlusion_source\": \"default_solid\"\n        }\n      ]\n    },\n    \"characters\": [\n      {\n        \"char_id\": \"chara\",\n        \"name\": \"Chara\",\n        \"object_id\": \"obj_f5d68443ef87\",\n        \"picture\": \"<Picture 2>\",\n        \"reference_ref_id\": \"ref-20261128-230001-36f3bc\",\n        \"subject_type\": \"HUMAN\",\n        \"height_m\": 1.68,\n        \"eye_height_m\": 1.58,\n        \"posture\": \"standing\",\n        \"anchor\": \"center\",\n        \"anchor_source\": \"stored\",\n        \"position\": {\n          \"x\": 1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"base_y\": 0,\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.68,\n          \"z\": 0.4\n        },\n        \"orientation_deg\": 270.12,\n        \"present_in_take\": true,\n        \"moves_during_take\": false,\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"character_mannequin\",\n        \"sync\": {\n          \"applied\": false,\n          \"orientation_applied\": false,\n          \"fallback\": \"blocking_map_initial_placement\",\n          \"reasons\": [\n            \"coordinate_frame_unverified\"\n          ],\n          \"delta\": null,\n          \"blocking_map\": {\n            \"position\": {\n              \"x\": 1.2,\n              \"y\": 0.84,\n              \"z\": -1\n            },\n            \"base_y\": 0,\n            \"vertical_anchor\": \"center\",\n            \"anchor_source\": \"stored\"\n          },\n          \"storyboard_initial\": {\n            \"x\": 1.2,\n            \"y\": 0,\n            \"z\": -1,\n            \"facing\": 0\n          },\n          \"storyboard_take_start\": {\n            \"x\": 1.2,\n            \"y\": 0,\n            \"z\": -1,\n            \"facing\": 0\n          }\n        },\n        \"physical_state_start\": {},\n        \"physical_state_end\": {}\n      },\n      {\n        \"char_id\": \"niza\",\n        \"name\": \"Niza\",\n        \"object_id\": \"obj_ffd69b9f2382\",\n        \"picture\": \"<Picture 1>\",\n        \"reference_ref_id\": \"ref-20261128-225949-7037ae\",\n        \"subject_type\": \"HUMAN\",\n        \"height_m\": 1.68,\n        \"eye_height_m\": 1.58,\n        \"posture\": \"standing\",\n        \"anchor\": \"center\",\n        \"anchor_source\": \"stored\",\n        \"position\": {\n          \"x\": -1.16,\n          \"y\": 0,\n          \"z\": 1\n        },\n        \"base_y\": 0,\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.68,\n          \"z\": 0.4\n        },\n        \"orientation_deg\": 180,\n        \"present_in_take\": true,\n        \"moves_during_take\": false,\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"character_mannequin\",\n        \"sync\": {\n          \"applied\": false,\n          \"orientation_applied\": false,\n          \"fallback\": \"blocking_map_initial_placement\",\n          \"reasons\": [\n            \"coordinate_frame_unverified\"\n          ],\n          \"delta\": null,\n          \"blocking_map\": {\n            \"position\": {\n              \"x\": -1.16,\n              \"y\": 0.84,\n              \"z\": 1\n            },\n            \"base_y\": 0,\n            \"vertical_anchor\": \"center\",\n            \"anchor_source\": \"stored\"\n          },\n          \"storyboard_initial\": {\n            \"x\": -1.2,\n            \"y\": 0,\n            \"z\": 1,\n            \"facing\": 180\n          },\n          \"storyboard_take_start\": {\n            \"x\": -1.2,\n            \"y\": 0,\n            \"z\": 1,\n            \"facing\": 180\n          }\n        },\n        \"physical_state_start\": {},\n        \"physical_state_end\": {}\n      },\n      {\n        \"char_id\": \"tair\",\n        \"name\": \"Tair\",\n        \"object_id\": \"obj_8b14d5f7a7e0\",\n        \"picture\": \"<Picture 4>\",\n        \"reference_ref_id\": \"ref-20261128-230025-fbb98d\",\n        \"subject_type\": \"HUMAN\",\n        \"height_m\": 1.86,\n        \"eye_height_m\": 1.76,\n        \"posture\": \"standing\",\n        \"anchor\": \"center\",\n        \"anchor_source\": \"stored\",\n        \"position\": {\n          \"x\": -1.2,\n          \"y\": 0,\n          \"z\": -1\n        },\n        \"base_y\": 0,\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.86,\n          \"z\": 0.4\n        },\n        \"orientation_deg\": 90.33,\n        \"present_in_take\": true,\n        \"moves_during_take\": false,\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"character_mannequin\",\n        \"sync\": {\n          \"applied\": false,\n          \"orientation_applied\": false,\n          \"fallback\": \"blocking_map_initial_placement\",\n          \"reasons\": [\n            \"coordinate_frame_unverified\"\n          ],\n          \"delta\": null,\n          \"blocking_map\": {\n            \"position\": {\n              \"x\": -1.2,\n              \"y\": 0.93,\n              \"z\": -1\n            },\n            \"base_y\": 0,\n            \"vertical_anchor\": \"center\",\n            \"anchor_source\": \"stored\"\n          },\n          \"storyboard_initial\": {\n            \"x\": -1.2,\n            \"y\": 0,\n            \"z\": -1,\n            \"facing\": 0\n          },\n          \"storyboard_take_start\": {\n            \"x\": -1.2,\n            \"y\": 0,\n            \"z\": -1,\n            \"facing\": 0\n          }\n        },\n        \"physical_state_start\": {},\n        \"physical_state_end\": {}\n      },\n      {\n        \"char_id\": \"irma\",\n        \"name\": \"Irma\",\n        \"object_id\": \"obj_674e74e74fdc\",\n        \"picture\": \"<Picture 3>\",\n        \"reference_ref_id\": \"ref-20261128-230018-bdab30\",\n        \"subject_type\": \"HUMAN\",\n        \"height_m\": 1.7,\n        \"eye_height_m\": 1.6,\n        \"posture\": \"standing\",\n        \"anchor\": \"center\",\n        \"anchor_source\": \"stored\",\n        \"position\": {\n          \"x\": 1.23,\n          \"y\": 0,\n          \"z\": 1.02\n        },\n        \"base_y\": 0,\n        \"size\": {\n          \"x\": 0.5,\n          \"y\": 1.7,\n          \"z\": 0.4\n        },\n        \"orientation_deg\": 180,\n        \"present_in_take\": true,\n        \"moves_during_take\": false,\n        \"occlusion_geometry\": {\n          \"mode\": \"solid\"\n        },\n        \"occlusion_source\": \"character_mannequin\",\n        \"sync\": {\n          \"applied\": false,\n          \"orientation_applied\": false,\n          \"fallback\": \"blocking_map_initial_placement\",\n          \"reasons\": [\n            \"coordinate_frame_unverified\"\n          ],\n          \"delta\": null,\n          \"blocking_map\": {\n            \"position\": {\n              \"x\": 1.23,\n              \"y\": 0.85,\n              \"z\": 1.02\n            },\n            \"base_y\": 0,\n            \"vertical_anchor\": \"center\",\n            \"anchor_source\": \"stored\"\n          },\n          \"storyboard_initial\": {\n            \"x\": 1.2,\n            \"y\": 0,\n            \"z\": 1,\n            \"facing\": 180\n          },\n          \"storyboard_take_start\": {\n            \"x\": 1.2,\n            \"y\": 0,\n            \"z\": 1,\n            \"facing\": 180\n          }\n        },\n        \"physical_state_start\": {},\n        \"physical_state_end\": {}\n      }\n    ],\n    \"movement_in_take\": [],\n    \"limitations\": [\n      \"Системы координат метрической карты и раскадровки не подтверждены: недостаточно числовых совпадений объектов для подтверждения осей (2). Перемещения персонажей из Storyboard не применялись.\",\n      \"Персонаж chara: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.\",\n      \"Персонаж niza: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.\",\n      \"Персонаж tair: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.\",\n      \"Персонаж irma: изменение дубля не применено (coordinate_frame_unverified). Использована сохранённая позиция карты.\"\n    ],\n    \"unknown_anchor_object_ids\": []\n  }\n}\n\n[/TAKE PACKET JSON]\n"
+      ]
+    },
+    {
+      "id": 722,
+      "type": "PrimitiveStringMultiline",
+      "title": "Раскадровка LAB-03",
+      "pos": [
+        0,
+        310
+      ],
+      "size": [
+        443,
+        150
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "STRING",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "links": [
+            30
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveStringMultiline"
+      },
+      "widgets_values": [
+        "Single continuous orbit around Irma across the central workstation.\n[CAMERA JSON]\n{\"schema\": \"spatialdirector.camera/1\", \"duration_s\": 5.166666666666667, \"aspect_ratio\": \"4:3\", \"shots\": [{\"shot_id\": \"irma_orbit\", \"mode\": \"metric\", \"start_s\": 0, \"end_s\": 5.166666666666667, \"keyframes\": [{\"time_s\": 0.0, \"position_m\": [2.0844758030326975, 1.85, -1.9599112574087885], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 0.4270833333333333, \"position_m\": [2.2179191635724957, 1.85, -1.9183695693779268], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 0.8541666666666666, \"position_m\": [2.3493545252315844, 1.85, -1.8708554870217178], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 1.28125, \"position_m\": [2.4785147385620854, 1.85, -1.817465585270286], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 1.7083333333333333, \"position_m\": [2.6051372784775717, 1.85, -1.7583083819729763], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.1354166666666665, \"position_m\": [2.728964777849437, 1.85, -1.6935041173299865], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.5625, \"position_m\": [2.849745550619441, 1.85, -1.623184509497686], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.9895833333333335, \"position_m\": [2.9672341033651715, 1.85, -1.5474924868643742], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 3.4166666666666665, \"position_m\": [3.081191634278637, 1.85, -1.4665818975406357], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 3.84375, \"position_m\": [3.1913865185437995, 1.85, -1.3806171966547751], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 4.270833333333333, \"position_m\": [3.297594779126482, 1.85, -1.2897731120889158], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 4.697916666666667, \"position_m\": [3.399600542019745, 1.85, -1.1942342893351707], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 5.125, \"position_m\": [3.4971964750194284, 1.85, -1.0941949161937452], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}]}]}\n[/CAMERA JSON]"
+      ]
+    },
+    {
+      "id": 723,
+      "type": "PrimitiveFloat",
+      "title": "Длительность LAB-03 (секунды)",
+      "pos": [
+        0,
+        560
+      ],
+      "size": [
+        443,
+        64
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "value",
+          "type": "FLOAT",
+          "widget": {
+            "name": "value"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "FLOAT",
+          "type": "FLOAT",
+          "links": [
+            31
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PrimitiveFloat"
+      },
+      "widgets_values": [
+        5.166666666666667
+      ]
+    },
+    {
+      "id": 556,
+      "type": "SpatialDirectorRender",
+      "pos": [
+        510,
+        0
+      ],
+      "size": [
+        456,
+        411
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SpatialDirectorRender"
+      },
+      "inputs": [
+        {
+          "name": "storyboard_result",
+          "type": "STRING",
+          "widget": {
+            "name": "storyboard_result"
+          },
+          "link": 30
+        },
+        {
+          "name": "scene_json",
+          "type": "STRING",
+          "widget": {
+            "name": "scene_json"
+          },
+          "link": 1
+        },
+        {
+          "name": "duration",
+          "type": "FLOAT",
+          "widget": {
+            "name": "duration"
+          },
+          "link": 31
+        }
+      ],
+      "outputs": [
+        {
+          "name": "PROMPT",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "CAMERA_JSON",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "SPATIAL_TEXT",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "DIAGNOSTICS",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "PREVIS_FRAMES",
+          "type": "IMAGE",
+          "links": []
+        },
+        {
+          "name": "COMPILER_INPUT",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "DEBUG_DATA",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "SPATIAL_FACTS_JSON",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "RESOLVED_CINEMATIC_SCENE",
+          "type": "STRING",
+          "links": []
+        },
+        {
+          "name": "SPATIAL_MASKS",
+          "type": "SPATIALDIRECTOR_SPATIAL_MASKS",
+          "links": []
+        },
+        {
+          "name": "JIT_WORLD_DATA",
+          "type": "SPATIALDIRECTOR_JIT_WORLD_DATA",
+          "links": [
+            3
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Single continuous orbit around Irma across the central workstation.\n[CAMERA JSON]\n{\"schema\": \"spatialdirector.camera/1\", \"duration_s\": 5.166666666666667, \"aspect_ratio\": \"4:3\", \"shots\": [{\"shot_id\": \"irma_orbit\", \"mode\": \"metric\", \"start_s\": 0, \"end_s\": 5.166666666666667, \"keyframes\": [{\"time_s\": 0.0, \"position_m\": [2.0844758030326975, 1.85, -1.9599112574087885], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 0.4270833333333333, \"position_m\": [2.2179191635724957, 1.85, -1.9183695693779268], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 0.8541666666666666, \"position_m\": [2.3493545252315844, 1.85, -1.8708554870217178], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 1.28125, \"position_m\": [2.4785147385620854, 1.85, -1.817465585270286], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 1.7083333333333333, \"position_m\": [2.6051372784775717, 1.85, -1.7583083819729763], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.1354166666666665, \"position_m\": [2.728964777849437, 1.85, -1.6935041173299865], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.5625, \"position_m\": [2.849745550619441, 1.85, -1.623184509497686], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 2.9895833333333335, \"position_m\": [2.9672341033651715, 1.85, -1.5474924868643742], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 3.4166666666666665, \"position_m\": [3.081191634278637, 1.85, -1.4665818975406357], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 3.84375, \"position_m\": [3.1913865185437995, 1.85, -1.3806171966547751], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 4.270833333333333, \"position_m\": [3.297594779126482, 1.85, -1.2897731120889158], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 4.697916666666667, \"position_m\": [3.399600542019745, 1.85, -1.1942342893351707], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}, {\"time_s\": 5.125, \"position_m\": [3.4971964750194284, 1.85, -1.0941949161937452], \"look_at_m\": [0.9099999999999999, 1.05, 0.76], \"fov_y_deg\": 56}]}]}\n[/CAMERA JSON]",
+        "",
+        5.166666666666667,
+        false,
+        true,
+        false,
+        false,
+        false,
+        false,
+        31.25,
+        false,
+        0,
+        0,
+        0,
+        0,
+        75,
+        1,
+        "",
+        "",
+        false,
+        0
+      ]
+    },
+    {
+      "id": 720,
+      "type": "SpatialDirectorMundoPrevis",
+      "pos": [
+        1010,
+        0
+      ],
+      "size": [
+        300,
+        120
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SpatialDirectorMundoPrevis"
+      },
+      "inputs": [
+        {
+          "name": "scene_json",
+          "type": "STRING",
+          "link": 2
+        },
+        {
+          "name": "jit_world_data",
+          "type": "SPATIALDIRECTOR_JIT_WORLD_DATA",
+          "link": 3
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Mundo Previs",
+          "type": "IMAGE",
+          "links": [
+            7,
+            27
+          ]
+        },
+        {
+          "name": "MUNDO_DATA",
+          "type": "MUNDO_DATA",
+          "links": [
+            8
+          ]
+        }
+      ],
+      "widgets_values": [
+        0
+      ]
+    },
+    {
+      "id": 100,
+      "type": "UNETLoader",
+      "pos": [
+        1000,
+        220
+      ],
+      "size": [
+        648,
+        99
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "UNETLoader"
+      },
+      "inputs": [
+        {
+          "label": "unet_name",
+          "name": "unet_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "unet_name"
+          },
+          "link": null
+        },
+        {
+          "label": "weight_dtype",
+          "name": "weight_dtype",
+          "type": "COMBO",
+          "widget": {
+            "name": "weight_dtype"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "MODEL",
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            4,
+            32
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MiniMax_H3\\minimax_h3_ref2va_int8_convrot.safetensors",
+        "default"
+      ]
+    },
+    {
+      "id": 33,
+      "type": "CLIPLoader",
+      "pos": [
+        1000,
+        405
+      ],
+      "size": [
+        648,
+        115
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "CLIPLoader"
+      },
+      "inputs": [
+        {
+          "label": "clip_name",
+          "name": "clip_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "clip_name"
+          },
+          "link": null
+        },
+        {
+          "label": "type",
+          "name": "type",
+          "type": "COMBO",
+          "widget": {
+            "name": "type"
+          },
+          "link": null
+        },
+        {
+          "label": "device",
+          "name": "device",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "device"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "CLIP",
+          "name": "CLIP",
+          "type": "CLIP",
+          "links": [
+            5
+          ]
+        }
+      ],
+      "widgets_values": [
+        "Minimax_H3_Clip\\qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors",
+        "minimax",
+        "default"
+      ]
+    },
+    {
+      "id": 4,
+      "type": "VAELoader",
+      "pos": [
+        1000,
+        590
+      ],
+      "size": [
+        648,
+        78
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "inputs": [
+        {
+          "label": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            6,
+            24
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MinimaxH3_VAE\\minimax_h3_video_vae_fp16.safetensors"
+      ]
+    },
+    {
+      "id": 5,
+      "type": "VAELoader",
+      "pos": [
+        3100,
+        840
+      ],
+      "size": [
+        648,
+        78
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAELoader"
+      },
+      "inputs": [
+        {
+          "label": "vae_name",
+          "name": "vae_name",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae_name"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "VAE",
+          "name": "VAE",
+          "type": "VAE",
+          "links": [
+            26
+          ]
+        }
+      ],
+      "widgets_values": [
+        "MinimaxH3_VAE\\minimax_h3_audio_vae_fp32.safetensors"
+      ]
+    },
+    {
+      "id": 721,
+      "type": "MiniMaxH3ReferenceToVideoAutoCache",
+      "pos": [
+        1740,
+        220
+      ],
+      "size": [
+        480,
+        870
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "MiniMaxH3ReferenceToVideoAutoCache"
+      },
+      "inputs": [
+        {
+          "name": "clip",
+          "type": "CLIP",
+          "link": 5
+        },
+        {
+          "name": "prompt",
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": null
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "name": "length",
+          "type": "INT",
+          "widget": {
+            "name": "length"
+          },
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": 6
+        },
+        {
+          "name": "audio_vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        },
+        {
+          "name": "ref_images",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "ref_images.ref_image_0",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_images.ref_image_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_images.ref_image_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 9
+        },
+        {
+          "name": "ref_images.ref_image_3",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_images.ref_image_4",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 10
+        },
+        {
+          "name": "ref_images.ref_image_5",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 11
+        },
+        {
+          "name": "ref_images.ref_image_6",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 12
+        },
+        {
+          "name": "ref_images.ref_image_7",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 13
+        },
+        {
+          "name": "ref_images.ref_image_8",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 14
+        },
+        {
+          "name": "ref_videos",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "ref_videos.ref_video_0",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": 7
+        },
+        {
+          "name": "ref_videos.ref_video_1",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_videos.ref_video_2",
+          "shape": 7,
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "ref_video_audios.ref_video_audio_0",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "ref_audios.ref_audio_0",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_audios.ref_audio_1",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "ref_audios.ref_audio_2",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "model",
+          "shape": 7,
+          "type": "MODEL",
+          "link": 4
+        },
+        {
+          "name": "mundo_data",
+          "type": "MUNDO_DATA",
+          "shape": 7,
+          "link": 8
+        },
+        {
+          "name": "native_sampler",
+          "type": "SAMPLER",
+          "link": 33
+        },
+        {
+          "name": "native_sigmas",
+          "type": "SIGMAS",
+          "link": 34
+        }
+      ],
+      "outputs": [
+        {
+          "name": "positive",
+          "type": "CONDITIONING",
+          "links": [
+            16
+          ]
+        },
+        {
+          "name": "latent",
+          "type": "LATENT",
+          "links": [
+            21
+          ]
+        },
+        {
+          "name": "MODEL",
+          "type": "MODEL",
+          "links": [
+            15
+          ]
+        },
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            19
+          ]
+        },
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            20
+          ]
+        }
+      ],
+      "widgets_values": [
+        "subject_definitions:\n<Video 1> supplies the camera, silhouettes, positions, geometry and timing. <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9> are context views of LAB-03. <Picture 6> shows the south passage. <Picture 3> supplies Irma's appearance and costume.\nsummary:\n[video editing + reference generation] A continuous camera orbit around Irma standing beyond the central laboratory workstation.\nretention_analysis:\nPreserve the layout, relative sizes and occlusions of <Video 1>. Use the photographs for materials, lighting and appearance. Keep the south passage open.\ndetailed_description:\n[Shot 1] The camera arcs past the workstation with Irma and the opening into the technical room beyond it. Follow the proxy camera throughout. The cast stands at the marked stations.\noverall_soundscape:\nQuiet laboratory ventilation. No speech.\nnon_diegetic_music:\nN/A",
+        640,
+        480,
+        124,
+        "match",
+        true,
+        "MUNDO",
+        0.4,
+        4,
+        2,
+        0,
+        "fixed",
+        "MinimaxH3_Loras\\motion_transfer\\mundo_lora.safetensors",
+        1.0
+      ],
+      "widgets_values_named": {
+        "prompt": "subject_definitions:\n<Video 1> supplies the camera, silhouettes, positions, geometry and timing. <Picture 5>, <Picture 6>, <Picture 7>, <Picture 8> and <Picture 9> are context views of LAB-03. <Picture 6> shows the south passage. <Picture 3> supplies Irma's appearance and costume.\nsummary:\n[video editing + reference generation] A continuous camera orbit around Irma standing beyond the central laboratory workstation.\nretention_analysis:\nPreserve the layout, relative sizes and occlusions of <Video 1>. Use the photographs for materials, lighting and appearance. Keep the south passage open.\ndetailed_description:\n[Shot 1] The camera arcs past the workstation with Irma and the opening into the technical room beyond it. Follow the proxy camera throughout. The cast stands at the marked stations.\noverall_soundscape:\nQuiet laboratory ventilation. No speech.\nnon_diegetic_music:\nN/A",
+        "width": 640,
+        "height": 480,
+        "length": 124,
+        "ref_image_size": "match",
+        "auto_cache": true,
+        "previs_mode": "MUNDO",
+        "previs_strength": 0.4,
+        "blur_factor": 4,
+        "smooth_radius": 2,
+        "noise_seed": 0,
+        "control_after_generate": "fixed",
+        "mundo_lora": "MinimaxH3_Loras\\motion_transfer\\mundo_lora.safetensors",
+        "mundo_strength": 1.0
+      },
+      "color": "#2D445B",
+      "bgcolor": "#2B3540"
+    },
+    {
+      "id": 29,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        790
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            9
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "3  /  Ирма",
+      "widgets_values": [
+        "Cyborg Turnaround Sheet with Glowing Armor.png",
+        "image"
+      ],
+      "color": "#293F55",
+      "bgcolor": "#283239"
+    },
+    {
+      "id": 133,
+      "type": "LoadImage",
+      "pos": [
+        340,
+        790
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            10
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "5  /  LAB-03",
+      "widgets_values": [
+        "ComfyUI_temp_rhtrs_00001_.png",
+        "image"
+      ],
+      "color": "#224A46",
+      "bgcolor": "#273B38"
+    },
+    {
+      "id": 134,
+      "type": "LoadImage",
+      "pos": [
+        680,
+        790
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            11
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "Picture 6 · Южный проход",
+      "widgets_values": [
+        "LAB-03 Bioresearch Observation Portal  (1).png",
+        "image"
+      ],
+      "color": "#224A46",
+      "bgcolor": "#273B38"
+    },
+    {
+      "id": 135,
+      "type": "LoadImage",
+      "pos": [
+        0,
+        1295
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            12
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "7  /  Вход",
+      "widgets_values": [
+        "Futuristic Biomedical Lab Entrance (1).png",
+        "image"
+      ],
+      "color": "#224A46",
+      "bgcolor": "#273B38"
+    },
+    {
+      "id": 136,
+      "type": "LoadImage",
+      "pos": [
+        340,
+        1295
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            13
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "8  /  Лаборатория",
+      "widgets_values": [
+        "Symmetrical Lumen Biosciences Lab.png",
+        "image"
+      ],
+      "color": "#224A46",
+      "bgcolor": "#273B38"
+    },
+    {
+      "id": 137,
+      "type": "LoadImage",
+      "pos": [
+        680,
+        1295
+      ],
+      "size": [
+        315,
+        445
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LoadImage"
+      },
+      "inputs": [
+        {
+          "label": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "label": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            14
+          ]
+        },
+        {
+          "label": "MASK",
+          "name": "MASK",
+          "type": "MASK",
+          "links": []
+        }
+      ],
+      "title": "9  /  Стена",
+      "widgets_values": [
+        "Futuristic Bioresearch Lab Wall (1).png",
+        "image"
+      ],
+      "color": "#224A46",
+      "bgcolor": "#273B38"
+    },
+    {
+      "id": 151,
+      "type": "RandomNoise",
+      "pos": [
+        2290,
+        295
+      ],
+      "size": [
+        306,
+        96
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "RandomNoise"
+      },
+      "inputs": [
+        {
+          "label": "noise_seed",
+          "name": "noise_seed",
+          "type": "INT",
+          "widget": {
+            "name": "noise_seed"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "NOISE",
+          "name": "NOISE",
+          "type": "NOISE",
+          "links": [
+            17
+          ]
+        }
+      ],
+      "widgets_values": [
+        42,
+        "fixed"
+      ],
+      "color": "#233",
+      "bgcolor": "#355"
+    },
+    {
+      "id": 145,
+      "type": "BasicGuider",
+      "pos": [
+        2290,
+        475
+      ],
+      "size": [
+        355,
+        75
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "BasicGuider"
+      },
+      "inputs": [
+        {
+          "label": "model",
+          "name": "model",
+          "type": "MODEL",
+          "link": 15
+        },
+        {
+          "label": "conditioning",
+          "name": "conditioning",
+          "type": "CONDITIONING",
+          "link": 16
+        }
+      ],
+      "outputs": [
+        {
+          "label": "GUIDER",
+          "name": "GUIDER",
+          "type": "GUIDER",
+          "links": [
+            18
+          ]
+        }
+      ]
+    },
+    {
+      "id": 150,
+      "type": "SamplerCustomAdvanced",
+      "pos": [
+        2720,
+        280
+      ],
+      "size": [
+        568,
+        432.44444444444446
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "SamplerCustomAdvanced"
+      },
+      "inputs": [
+        {
+          "label": "noise",
+          "name": "noise",
+          "type": "NOISE",
+          "link": 17
+        },
+        {
+          "label": "guider",
+          "name": "guider",
+          "type": "GUIDER",
+          "link": 18
+        },
+        {
+          "label": "sampler",
+          "name": "sampler",
+          "type": "SAMPLER",
+          "link": 19
+        },
+        {
+          "label": "sigmas",
+          "name": "sigmas",
+          "type": "SIGMAS",
+          "link": 20
+        },
+        {
+          "label": "latent_image",
+          "name": "latent_image",
+          "type": "LATENT",
+          "link": 21
+        }
+      ],
+      "outputs": [
+        {
+          "label": "output",
+          "name": "output",
+          "type": "LATENT",
+          "links": [
+            22
+          ]
+        },
+        {
+          "label": "denoised_output",
+          "name": "denoised_output",
+          "type": "LATENT",
+          "links": []
+        }
+      ],
+      "widgets_values": []
+    },
+    {
+      "id": 156,
+      "type": "LTXVSeparateAVLatent",
+      "pos": [
+        3390,
+        290
+      ],
+      "size": [
+        396,
+        80
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "LTXVSeparateAVLatent"
+      },
+      "inputs": [
+        {
+          "label": "av_latent",
+          "name": "av_latent",
+          "type": "LATENT",
+          "link": 22
+        }
+      ],
+      "outputs": [
+        {
+          "label": "video_latent",
+          "name": "video_latent",
+          "type": "LATENT",
+          "links": [
+            23
+          ]
+        },
+        {
+          "label": "audio_latent",
+          "name": "audio_latent",
+          "type": "LATENT",
+          "links": [
+            25
+          ]
+        }
+      ]
+    },
+    {
+      "id": 148,
+      "type": "VAEDecode",
+      "pos": [
+        3850,
+        250
+      ],
+      "size": [
+        293,
+        95
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAEDecode"
+      },
+      "inputs": [
+        {
+          "label": "samples",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 23
+        },
+        {
+          "label": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 24
+        }
+      ],
+      "outputs": [
+        {
+          "label": "IMAGE",
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            28
+          ]
+        }
+      ],
+      "title": "Декодирование видео",
+      "color": "#322",
+      "bgcolor": "#533"
+    },
+    {
+      "id": 159,
+      "type": "VAEDecodeAudio",
+      "pos": [
+        3850,
+        500
+      ],
+      "size": [
+        272,
+        78
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VAEDecodeAudio"
+      },
+      "inputs": [
+        {
+          "label": "samples",
+          "name": "samples",
+          "type": "LATENT",
+          "link": 25
+        },
+        {
+          "label": "vae",
+          "name": "vae",
+          "type": "VAE",
+          "link": 26
+        }
+      ],
+      "outputs": [
+        {
+          "label": "AUDIO",
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "links": [
+            29
+          ]
+        }
+      ]
+    },
+    {
+      "id": 539,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        1470,
+        -540
+      ],
+      "size": [
+        455,
+        592.6875
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 27
+        },
+        {
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": []
+        }
+      ],
+      "title": "Mundo · превиз",
+      "widgets_values": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "Mundo_previs",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 19,
+        "save_metadata": false,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": false
+      }
+    },
+    {
+      "id": 163,
+      "type": "VHS_VideoCombine",
+      "pos": [
+        4250,
+        230
+      ],
+      "size": [
+        1046,
+        918
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "properties": {
+        "Node name for S&R": "VHS_VideoCombine"
+      },
+      "inputs": [
+        {
+          "label": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 28
+        },
+        {
+          "label": "frame_rate",
+          "name": "frame_rate",
+          "type": "FLOAT",
+          "widget": {
+            "name": "frame_rate"
+          },
+          "link": null
+        },
+        {
+          "label": "loop_count",
+          "name": "loop_count",
+          "type": "INT",
+          "widget": {
+            "name": "loop_count"
+          },
+          "link": null
+        },
+        {
+          "label": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "label": "format",
+          "name": "format",
+          "type": "COMBO",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        },
+        {
+          "label": "pingpong",
+          "name": "pingpong",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "pingpong"
+          },
+          "link": null
+        },
+        {
+          "label": "save_output",
+          "name": "save_output",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "save_output"
+          },
+          "link": null
+        },
+        {
+          "label": "audio",
+          "name": "audio",
+          "shape": 7,
+          "type": "AUDIO",
+          "link": 29
+        },
+        {
+          "label": "meta_batch",
+          "name": "meta_batch",
+          "shape": 7,
+          "type": "VHS_BatchManager",
+          "link": null
+        },
+        {
+          "label": "vae",
+          "name": "vae",
+          "shape": 7,
+          "type": "VAE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "label": "Filenames",
+          "name": "Filenames",
+          "type": "VHS_FILENAMES",
+          "links": []
+        },
+        {
+          "label": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": []
+        }
+      ],
+      "title": "Mundo · результат",
+      "widgets_values": {
+        "frame_rate": 24,
+        "loop_count": 0,
+        "filename_prefix": "Mundo/LAB03",
+        "format": "video/h264-mp4",
+        "pix_fmt": "yuv420p",
+        "crf": 15,
+        "save_metadata": false,
+        "trim_to_audio": false,
+        "pingpong": false,
+        "save_output": true
+      }
+    },
+    {
+      "id": 724,
+      "type": "KSamplerSelect",
+      "title": "Обычный H3 · сэмплер",
+      "pos": [
+        1220,
+        815
+      ],
+      "size": [
+        325,
+        118
+      ],
+      "flags": {},
+      "mode": 0,
+      "order": 24,
+      "inputs": [
+        {
+          "name": "sampler_name",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "sampler_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SAMPLER",
+          "type": "SAMPLER",
+          "links": [
+            33
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "KSamplerSelect"
+      },
+      "widgets_values": [
+        "euler"
+      ]
+    },
+    {
+      "id": 725,
+      "type": "BasicScheduler",
+      "title": "Обычный H3 · расписание",
+      "pos": [
+        1220,
+        1010
+      ],
+      "size": [
+        325,
+        118
+      ],
+      "flags": {},
+      "mode": 0,
+      "order": 25,
+      "inputs": [
+        {
+          "name": "model",
+          "type": "MODEL",
+          "link": 32
+        },
+        {
+          "name": "scheduler",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "scheduler"
+          }
+        },
+        {
+          "name": "steps",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "steps"
+          }
+        },
+        {
+          "name": "denoise",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "denoise"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "SIGMAS",
+          "type": "SIGMAS",
+          "links": [
+            34
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "BasicScheduler"
+      },
+      "widgets_values": [
+        "simple",
+        8,
+        1.0
+      ]
+    }
+  ],
+  "links": [
+    [
+      1,
+      532,
+      1,
+      556,
+      1,
+      "STRING"
+    ],
+    [
+      2,
+      532,
+      1,
+      720,
+      0,
+      "STRING"
+    ],
+    [
+      3,
+      556,
+      10,
+      720,
+      1,
+      "SPATIALDIRECTOR_JIT_WORLD_DATA"
+    ],
+    [
+      4,
+      100,
+      0,
+      721,
+      27,
+      "MODEL"
+    ],
+    [
+      5,
+      33,
+      0,
+      721,
+      0,
+      "CLIP"
+    ],
+    [
+      6,
+      4,
+      0,
+      721,
+      5,
+      "VAE"
+    ],
+    [
+      7,
+      720,
+      0,
+      721,
+      18,
+      "IMAGE"
+    ],
+    [
+      8,
+      720,
+      1,
+      721,
+      28,
+      "MUNDO_DATA"
+    ],
+    [
+      9,
+      29,
+      0,
+      721,
+      10,
+      "IMAGE"
+    ],
+    [
+      10,
+      133,
+      0,
+      721,
+      12,
+      "IMAGE"
+    ],
+    [
+      11,
+      134,
+      0,
+      721,
+      13,
+      "IMAGE"
+    ],
+    [
+      12,
+      135,
+      0,
+      721,
+      14,
+      "IMAGE"
+    ],
+    [
+      13,
+      136,
+      0,
+      721,
+      15,
+      "IMAGE"
+    ],
+    [
+      14,
+      137,
+      0,
+      721,
+      16,
+      "IMAGE"
+    ],
+    [
+      15,
+      721,
+      2,
+      145,
+      0,
+      "MODEL"
+    ],
+    [
+      16,
+      721,
+      0,
+      145,
+      1,
+      "CONDITIONING"
+    ],
+    [
+      17,
+      151,
+      0,
+      150,
+      0,
+      "NOISE"
+    ],
+    [
+      18,
+      145,
+      0,
+      150,
+      1,
+      "GUIDER"
+    ],
+    [
+      19,
+      721,
+      3,
+      150,
+      2,
+      "SAMPLER"
+    ],
+    [
+      20,
+      721,
+      4,
+      150,
+      3,
+      "SIGMAS"
+    ],
+    [
+      21,
+      721,
+      1,
+      150,
+      4,
+      "LATENT"
+    ],
+    [
+      22,
+      150,
+      0,
+      156,
+      0,
+      "LATENT"
+    ],
+    [
+      23,
+      156,
+      0,
+      148,
+      0,
+      "LATENT"
+    ],
+    [
+      24,
+      4,
+      0,
+      148,
+      1,
+      "VAE"
+    ],
+    [
+      25,
+      156,
+      1,
+      159,
+      0,
+      "LATENT"
+    ],
+    [
+      26,
+      5,
+      0,
+      159,
+      1,
+      "VAE"
+    ],
+    [
+      27,
+      720,
+      0,
+      539,
+      0,
+      "IMAGE"
+    ],
+    [
+      28,
+      148,
+      0,
+      163,
+      0,
+      "IMAGE"
+    ],
+    [
+      29,
+      159,
+      0,
+      163,
+      7,
+      "AUDIO"
+    ],
+    [
+      30,
+      722,
+      0,
+      556,
+      0,
+      "STRING"
+    ],
+    [
+      31,
+      723,
+      0,
+      556,
+      2,
+      "FLOAT"
+    ],
+    [
+      32,
+      100,
+      0,
+      725,
+      0,
+      "MODEL"
+    ],
+    [
+      33,
+      724,
+      0,
+      721,
+      29,
+      "SAMPLER"
+    ],
+    [
+      34,
+      725,
+      0,
+      721,
+      30,
+      "SIGMAS"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

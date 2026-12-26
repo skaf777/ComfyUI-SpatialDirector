@@ -16,6 +16,7 @@ from .spatial_director.cinematic_keyframes.nodes import (SpatialDirectorCinemati
 from .spatial_director.cinematic_keyframes.unified_nodes import (SpatialDirectorKeyframeControlV2,
                                                                 SpatialDirectorVisionDirectorV2)
 from .spatial_director.cinematic_keyframes.server import register_routes
+from .spatial_director.mundo.nodes import MundoH3Ref2VA, SpatialDirectorMundoPrevis
 
 
 class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
@@ -25,7 +26,8 @@ class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
                 SpatialDirectorDirectorCompiler, SpatialDirectorShotLibrary,
                 SpatialDirectorVisionDirector,
                 SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl,
-                SpatialDirectorVisionDirectorV2, SpatialDirectorKeyframeControlV2]
+                SpatialDirectorVisionDirectorV2, SpatialDirectorKeyframeControlV2,
+                SpatialDirectorMundoPrevis, MundoH3Ref2VA]
 
 
 async def comfy_entrypoint():
