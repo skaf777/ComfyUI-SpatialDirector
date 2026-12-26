@@ -506,18 +506,25 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
     shots = []
     for shot in camera.shots:
         record = dict(placements.get(shot.shot_id) or {})
+        source = shot
+        if (shot.mode == "ots" and record.get("status") == "fallback"
+                and str(record.get("actual_composition") or "").endswith("_portrait")):
+            # The solver replaced this OTS with an ordinary portrait of the target: it has no
+            # foreground shoulder to protect, so it moves like any other single portrait.
+            shot = CameraShot(shot.shot_id, shot.start_s, shot.end_s, "subject_relative",
+                              shot.keyframes, {"char_id": record.get("target_id")}, shot.document)
         if not _eligible_shot(shot, record, duration_s):
             record["cinematic_motion_diagnostics"] = {"reason": "shot is not eligible", "strength": strength_fraction * 100}
             placements[shot.shot_id] = record
-            shots.append(shot)
+            shots.append(source)
             continue
         times = _shot_times(shot, duration_s)
         if len(times) < 2:
-            shots.append(shot)
+            shots.append(source)
             continue
         first_time, last_time = times[0], times[-1]
         if last_time <= first_time:
-            shots.append(shot)
+            shots.append(source)
             continue
         state = _build_state(shot, entities, aspect, motion, projection, first_time)
         if shot.mode == "ots":
@@ -590,7 +597,7 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
         if selected is None:
             record["cinematic_motion_diagnostics"] = {"reason": ", ".join(sorted(failures)) or "no valid trajectory", "strength": strength_fraction * 100}
             placements[shot.shot_id] = record
-            shots.append(shot)
+            shots.append(source)
             continue
         label = motion_label(selected["kind"], selected["direction"])
         meta = {
@@ -609,8 +616,8 @@ def apply_cinematic_motion(camera, entities, duration_s, motion=None, projection
         }
         record["cinematic_motion"] = meta
         placements[shot.shot_id] = record
-        shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode,
-                                selected["keys"], shot.subject, shot.document))
+        shots.append(CameraShot(source.shot_id, source.start_s, source.end_s, source.mode,
+                                selected["keys"], source.subject, source.document))
         notes.append(f"{shot.shot_id}: automatic cinematic camera motion {label}.")
     if placements != camera.placement:
         return Camera(camera.document, camera.schema, camera.duration_s, camera.aspect,
