@@ -1,0 +1,24 @@
+subject_definitions:
+<Subject 1> is Irma from <Picture 1>, a woman with dark curly hair in a high bun, a bare human face, white and turquoise armour with gold trim and black armoured gloves.
+<Subject 2> is the south side of the LAB-03 laboratory from <Picture 2>: a wide octagonal open passage in a pale grey metal wall, leading into a blue-lit technical room.
+<Video 1> is an untextured graybox guide for the camera position, framing, character placement and room geometry. The orange figure marks the position of <Subject 1>. Its colours, flat surfaces, block shapes and black outlines are placeholders.
+<Audio 1> is the voice-timbre reference for <Subject 1> (S1).
+
+summary:
+[reference generation + audio reference] One continuous 10.000-second shot from a fixed camera. Irma stands behind the end of a white laboratory workstation with the wide octagonal passage of <Picture 2> directly behind her. She turns her head toward the listeners beside the camera, gestures and speaks one line.
+
+retention_analysis:
+<Subject 1> (appears in Shot 1): fully_preserved - face, hairstyle, armour and gloves from <Picture 1>.
+<Subject 2> (appears in Shot 1): fully_preserved - the octagonal passage and the technical room beyond it stay behind Irma for the whole shot.
+<Video 1>: partially_preserved - camera position, framing, placement and scale are retained; placeholder colours, block shapes and outlines are replaced by finished surfaces.
+<Audio 1>: reference - preserves the assigned speaker's voice timbre without copying the audio signal.
+
+detailed_description:
+Photorealistic science-fiction laboratory footage in cool, clean light with small amber accents.
+[Shot 1] The camera is fixed and matches the framing of <Video 1> from the first frame to the last. Irma (<Subject 1>, <Picture 1>) is the only person in the frame, shown from the waist up slightly left of centre, her body facing the camera. The pale tabletop of the workstation crosses the lower foreground in front of her, with a small analysis terminal and a compact sample scanner standing on it at the lower right. Directly behind her, the wide octagonal passage from <Picture 2> stands open, its metal frame visible on both sides, and the blue-lit technical room recedes beyond it. This background does not change during the shot. At the start one gloved hand rests on the tabletop and her head is turned toward something outside the right edge of the frame. She turns her head back toward the listeners beside the camera and raises her free hand in a gesture toward the right edge of the frame, with animated technical excitement. At 00:01.200, <Subject 1> (S1) speaks, ending at 00:09.800: <d>[English] In that case, the luminous rings inside the shaft may have been performing cross-sectional scans, much like a tomographic imaging system.</d> Her lips and jaw move in sync with the words in the voice timbre of <Audio 1>. When the line ends she lowers her raised hand and stays silent until 00:10.000.
+
+overall_soundscape:
+No ambient sound is specified for this take; apart from Irma's single spoken line, no additional sound is defined.
+
+non_diegetic_music:
+N/A
