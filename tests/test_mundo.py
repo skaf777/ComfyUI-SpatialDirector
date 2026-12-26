@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,28 @@ from spatial_director.mundo.nodes import MundoH3Ref2VA
 
 
 class MundoTests(unittest.TestCase):
+    def test_examples_send_packet_scene_json_to_mundo_and_render(self):
+        examples = Path(__file__).resolve().parents[1] / "examples"
+        for filename in ("H3_Base_Studio_Mundo_Switch.json", "Mundo_LAB03_Test.json"):
+            with self.subTest(filename=filename):
+                graph = json.loads((examples / filename).read_text(encoding="utf-8"))
+                nodes = {n["id"]: n for n in graph["nodes"]}
+                links = {link[0]: link for link in graph["links"]}
+
+                def source(node, port):
+                    link = links[next(i["link"] for i in node["inputs"] if i["name"] == port)]
+                    upstream = nodes[link[1]]
+                    output = upstream["outputs"][link[2]]
+                    self.assertIn(link[0], output["links"])
+                    return upstream["id"], output["name"]
+
+                mundo = next(n for n in nodes.values() if n["type"] == "SpatialDirectorMundoPrevis")
+                packet, scene = source(mundo, "scene_json")
+                render, world = source(mundo, "jit_world_data")
+                self.assertEqual((nodes[packet]["type"], scene), ("SpatialDirectorPacket", "SCENE_JSON"))
+                self.assertEqual((nodes[render]["type"], world), ("SpatialDirectorRender", "JIT_WORLD_DATA"))
+                self.assertEqual(source(nodes[render], "scene_json"), (packet, scene))
+
     def test_posterior_uses_private_cpu_seed_and_fp16_roundtrip(self):
         mean = torch.full((1, 24, 2, 4, 4), 0.125)
         scale = torch.linspace(1.0, 3.0, 24)

@@ -14334,16 +14334,15 @@
         {
           "name": "PROMPT",
           "type": "STRING",
-          "links": [
-            1818
-          ]
+          "links": []
         },
         {
           "name": "SCENE_JSON",
           "type": "STRING",
           "links": [
             1174,
-            1444
+            1444,
+            1818
           ]
         },
         {
@@ -26167,7 +26166,7 @@
     [
       1818,
       532,
-      0,
+      1,
       759,
       0,
       "STRING"
