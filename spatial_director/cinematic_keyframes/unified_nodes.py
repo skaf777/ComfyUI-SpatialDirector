@@ -32,6 +32,7 @@ from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_d
 from .nodes import (CATEGORY, CONTROL_HEADER, _tensor_digest, _timeline,
                     run_keyframe_control)
 from .resolver import resolve
+from .storyboard_repair import merge_micro_shots
 from .validator import report as validation_report
 from .validator import validate  # noqa: F401 - re-exported for symmetry with nodes.py
 
@@ -593,8 +594,14 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
         combined = "\n\n".join(parts)
         if content_changed:
             combined += "\n\nSNAPSHOT GUARD\n" + "; ".join(change_reasons)
+        storyboard = resolved.clean_storyboard
+        if not effective_data_enabled:
+            # Keyframe bindings address shots by id, so the edit list is only repaired without them.
+            storyboard, repair_notes = merge_micro_shots(storyboard)
+            if repair_notes:
+                combined += "\n\nSTORYBOARD REPAIR\n" + "\n".join(repair_notes)
         return io.NodeOutput(
-            resolved.clean_storyboard,
+            storyboard,
             keyframe_data,
             combined,
             director_result.raw_response,
