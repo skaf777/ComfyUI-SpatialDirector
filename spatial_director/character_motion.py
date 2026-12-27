@@ -405,15 +405,16 @@ class CharacterMotion:
     """Validated take timeline of turns and obstacle-aware moves."""
 
     def __init__(self, entities, actions, duration_s, rigid_tracks=None):
+        self.skipped = []
         if not isinstance(actions, list):
-            raise ValueError('character_actions must be an array')
+            self.skipped.append('character_actions is not an array; it is ignored')
+            actions = []
         self.entities = entities
         self.rigid_tracks = rigid_tracks or {}
         self.duration_s = duration_s
         self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions else {}
         self.timelines = {}
         self.results = []
-        self.skipped = []
         by_id = {entity.key: entity for entity in entities}
         if len(by_id) != len(entities):
             raise ValueError('character_actions require unique entity IDs')
@@ -428,65 +429,88 @@ class CharacterMotion:
     # --- validation --------------------------------------------------------------------------------------------------
 
     def _read_commands(self, actions, duration_s):
+        """Read the storyboard's actions. One unusable action never invalidates the take:
+        it is repaired when its meaning is clear, otherwise dropped and reported."""
         commands = []
         by_char = {}
         for index, action in enumerate(actions):
-            where = f'character_actions[{index}]'
-            if not isinstance(action, dict):
-                raise ValueError(f'{where} must be an object')
-            char_id, kind = action.get('char_id'), action.get('action')
-            entity = self.by_id.get(char_id)
-            if entity is None or not entity.is_human or not entity.present:
-                # A storyboard may address a subject that this take cannot animate as a person.
-                # Drop that one action and report it; the rest of the take stays valid.
-                reason = ('unknown char_id' if entity is None else
-                          'subject is not present in the take' if not entity.present else
-                          'subject is scene environment, not a character')
-                self.skipped.append(f'{where} for {char_id!r} ignored: {reason}')
+            try:
+                command = self._read_command(index, action, duration_s)
+            except ValueError as error:
+                self.skipped.append(f'{error}; this action is ignored')
                 continue
-            start, end = action.get('start_s'), action.get('end_s')
-            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
-                   for v in (start, end)) or start < 0 or end <= start or end > duration_s:
-                raise ValueError(f'{where}: invalid time interval')
-            command = {'index': index, 'action': action, 'char_id': char_id, 'kind': kind,
-                       'start': float(start), 'end': float(end), 'target_id': None,
-                       'angle': None, 'goal': None, 'distance': None}
-            if kind == 'turn':
-                angle = action.get('angle_deg')
-                if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
-                    raise ValueError(f'{where}: angle_deg must be finite')
-                command['angle'] = float(angle) % 360.0
-            elif kind == 'face_target':
-                target = self.by_id.get(action.get('target_id'))
-                if target is None or not target.present or target is entity:
-                    raise ValueError(f'{where}: target is missing, absent or self')
-                command['target_id'] = target.key
-            elif kind == 'move_to':
-                try:
-                    command['goal'] = _goal_point(action.get('position_m'))
-                except ValueError as error:
-                    raise ValueError(f'{where}: {error}') from None
-            elif kind == 'approach':
-                target = self.by_id.get(action.get('target_id'))
-                if target is None or not target.present or target is entity:
-                    raise ValueError(f'{where}: target is missing, absent or self')
-                distance = action.get('distance_m')
-                if (isinstance(distance, bool) or not isinstance(distance, (int, float))
-                        or not math.isfinite(distance) or distance < 0):
-                    raise ValueError(f'{where}: distance_m must be a nonnegative finite number')
-                command['target_id'] = target.key
-                command['distance'] = float(distance)
-            else:
-                raise ValueError(f'{where}: unsupported action {kind!r}')
-            commands.append(command)
-            by_char.setdefault(char_id, []).append(command)
+            if command is not None:
+                commands.append(command)
+                by_char.setdefault(command['char_id'], []).append(command)
+        kept = []
         for char_id, entries in by_char.items():
-            previous_end = -math.inf
-            for command in sorted(entries, key=lambda item: item['start']):
+            previous_end = 0.0
+            for command in sorted(entries, key=lambda item: (item['start'], item['index'])):
                 if command['start'] < previous_end - TIME_EPSILON:
-                    raise ValueError(f"character_actions[{command['index']}]: overlapping actions for {char_id}")
+                    # A person performs one action at a time: a simultaneous action waits for the previous one.
+                    length = command['end'] - command['start']
+                    start, end = previous_end, min(previous_end + length, duration_s)
+                    if end - start < 0.05:
+                        self.skipped.append(f"character_actions[{command['index']}] for {char_id!r} ignored: "
+                                            'no time is left in the take after the preceding action')
+                        continue
+                    self.skipped.append(f"character_actions[{command['index']}] for {char_id!r} overlaps the preceding "
+                                        f'action; it is performed at {start:g}-{end:g} s instead')
+                    command['start'], command['end'] = start, end
                 previous_end = command['end']
-        return commands
+                kept.append(command)
+        kept.sort(key=lambda item: item['index'])
+        return kept
+
+    def _read_command(self, index, action, duration_s):
+        where = f'character_actions[{index}]'
+        if not isinstance(action, dict):
+            raise ValueError(f'{where} is not an object')
+        char_id, kind = action.get('char_id'), action.get('action')
+        entity = self.by_id.get(char_id)
+        if entity is None or not entity.is_human or not entity.present:
+            reason = ('unknown char_id' if entity is None else
+                      'subject is not present in the take' if not entity.present else
+                      'subject is scene environment, not a character')
+            raise ValueError(f'{where} for {char_id!r}: {reason}')
+        start, end = action.get('start_s'), action.get('end_s')
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in (start, end)):
+            raise ValueError(f'{where}: start_s and end_s must be numbers')
+        # Times outside the take are brought back inside it.
+        start, end = max(0.0, float(start)), min(float(end), float(duration_s))
+        if end <= start:
+            raise ValueError(f'{where}: its time interval lies outside the take')
+        command = {'index': index, 'action': action, 'char_id': char_id, 'kind': kind,
+                   'start': start, 'end': end, 'target_id': None,
+                   'angle': None, 'goal': None, 'distance': None}
+        if kind == 'turn':
+            angle = action.get('angle_deg')
+            if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
+                raise ValueError(f'{where}: angle_deg must be finite')
+            command['angle'] = float(angle) % 360.0
+        elif kind == 'face_target':
+            target = self.by_id.get(action.get('target_id'))
+            if target is None or not target.present or target is entity:
+                raise ValueError(f'{where}: target is missing, absent or self')
+            command['target_id'] = target.key
+        elif kind == 'move_to':
+            try:
+                command['goal'] = _goal_point(action.get('position_m'))
+            except ValueError as error:
+                raise ValueError(f'{where}: {error}') from None
+        elif kind == 'approach':
+            target = self.by_id.get(action.get('target_id'))
+            if target is None or not target.present or target is entity:
+                raise ValueError(f'{where}: target is missing, absent or self')
+            distance = action.get('distance_m')
+            if (isinstance(distance, bool) or not isinstance(distance, (int, float))
+                    or not math.isfinite(distance) or distance < 0):
+                raise ValueError(f'{where}: distance_m must be a nonnegative finite number')
+            command['target_id'] = target.key
+            command['distance'] = float(distance)
+        else:
+            raise ValueError(f'{where}: unsupported action {kind!r}')
+        return command
 
     # --- route planning ----------------------------------------------------------------------------------------------
 

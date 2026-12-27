@@ -79,6 +79,44 @@ def _shortest(current, target):
     return current + ((target - current + 180.0) % 360.0 - 180.0)
 
 
+def _read_rigid_command(index, action, entity, by_id, duration):
+    where = f"character_actions[{index}]"
+    start, end = action.get("start_s"), action.get("end_s")
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in (start, end)):
+        raise ValueError(f"{where}: start_s and end_s must be numbers")
+    # Times outside the take are brought back inside it.
+    start, end = max(0.0, float(start)), min(float(end), float(duration))
+    if end <= start:
+        raise ValueError(f"{where}: its time interval lies outside the take")
+    kind = action.get("action")
+    command = {"where": where, "kind": kind, "start": start, "end": end, "order": index}
+    if kind == "turn":
+        angle = action.get("angle_deg")
+        if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
+            raise ValueError(f"{where}: angle_deg must be finite")
+        command["angle"] = float(angle)
+    elif kind in ("face_target", "approach"):
+        target = by_id.get(action.get("target_id"))
+        if target is None or not target.present or target is entity:
+            raise ValueError(f"{where}: target is missing, absent or self")
+        command["target"] = tuple(float(value) for value in target.center)
+        if kind == "approach":
+            distance = action.get("distance_m")
+            if (isinstance(distance, bool) or not isinstance(distance, (int, float))
+                    or not math.isfinite(distance) or distance < 0):
+                raise ValueError(f"{where}: distance_m must be a nonnegative finite number")
+            command["distance"] = float(distance)
+    elif kind == "move_to":
+        point = action.get("position_m")
+        if (not isinstance(point, (list, tuple)) or len(point) not in (2, 3)
+                or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in point)):
+            raise ValueError(f"{where}: position_m must be [x, z] or [x, y, z] metres")
+        command["point"] = tuple(float(value) for value in point)
+    else:
+        raise ValueError(f"{where}: unsupported action {kind!r}")
+    return command
+
+
 def rigid_actions_to_tracks(entities, document, duration):
     """Let character_actions drive OBJECT subjects exactly as they drive people.
 
@@ -110,38 +148,10 @@ def rigid_actions_to_tracks(entities, document, duration):
         yaw0, pitch0, roll = float(entity.orientation_deg), float(entity.pitch_deg), float(entity.roll_deg)
         commands = []
         for index, action in entries:
-            where = f"character_actions[{index}]"
-            start, end = action.get("start_s"), action.get("end_s")
-            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
-                   for v in (start, end)) or start < 0 or end <= start or end > duration:
-                raise ValueError(f"{where}: invalid time interval")
-            kind = action.get("action")
-            command = {"where": where, "kind": kind, "start": float(start), "end": float(end), "order": index}
-            if kind == "turn":
-                angle = action.get("angle_deg")
-                if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
-                    raise ValueError(f"{where}: angle_deg must be finite")
-                command["angle"] = float(angle)
-            elif kind in ("face_target", "approach"):
-                target = by_id.get(action.get("target_id"))
-                if target is None or not target.present or target is entity:
-                    raise ValueError(f"{where}: target is missing, absent or self")
-                command["target"] = tuple(float(value) for value in target.center)
-                if kind == "approach":
-                    distance = action.get("distance_m")
-                    if (isinstance(distance, bool) or not isinstance(distance, (int, float))
-                            or not math.isfinite(distance) or distance < 0):
-                        raise ValueError(f"{where}: distance_m must be a nonnegative finite number")
-                    command["distance"] = float(distance)
-            elif kind == "move_to":
-                point = action.get("position_m")
-                if (not isinstance(point, (list, tuple)) or len(point) not in (2, 3)
-                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in point)):
-                    raise ValueError(f"{where}: position_m must be [x, z] or [x, y, z] metres")
-                command["point"] = tuple(float(value) for value in point)
-            else:
-                raise ValueError(f"{where}: unsupported action {kind!r}")
-            commands.append(command)
+            try:
+                commands.append(_read_rigid_command(index, action, entity, by_id, duration))
+            except ValueError as error:
+                notes.append(f"{error}; this action is ignored")
         commands.sort(key=lambda item: (item["start"], item["order"]))
 
         # Position and orientation are independent channels: a subject may travel and turn at
@@ -222,18 +232,61 @@ def rigid_actions_to_tracks(entities, document, duration):
     return notes
 
 
+def _repair_track(entity, raw, duration, notes):
+    """Bring an authored track into the form RigidTrack requires; None when nothing usable remains."""
+    keys = raw.get("keyframes")
+    scene_pose = (tuple(float(value) for value in entity.center), float(entity.orientation_deg),
+                  float(entity.pitch_deg), float(entity.roll_deg))
+    finite = lambda v: not isinstance(v, bool) and isinstance(v, (int, float)) and math.isfinite(v)
+    rows = {}
+    angles = list(scene_pose[1:])
+    for key in keys if isinstance(keys, list) else ():
+        if not isinstance(key, dict) or not finite(key.get("time_s")):
+            continue
+        point = key.get("center_m")
+        if not isinstance(point, (list, tuple)) or len(point) != 3 or not all(finite(v) for v in point):
+            continue
+        t = float(key["time_s"])
+        if t < 0 or t > duration:
+            continue
+        rows[round(t, 6)] = (tuple(float(v) for v in point), key)
+    cleaned = []
+    for t in sorted(rows):
+        point, key = rows[t]
+        angles = [float(key[name]) if finite(key.get(name)) else angles[i]
+                  for i, name in enumerate(("yaw_deg", "pitch_deg", "roll_deg"))]
+        cleaned.append((t, point, *angles))
+    if not cleaned:
+        notes.append(f"object_tracks entry for {entity.key!r} ignored: it has no usable keyframes")
+        return None
+    # The scene's Blocking Map pose is the authority for the first moment of the take.
+    first = cleaned[0]
+    differs = (any(abs(a - b) > .001 for a, b in zip(first[1], scene_pose[0]))
+               or any(abs((a - b + 180) % 360 - 180) > .01 for a, b in zip(first[2:], scene_pose[1:])))
+    if first[0] > 1e-9:
+        cleaned.insert(0, (0.0, *scene_pose))
+    elif differs:
+        cleaned[0] = (0.0, *scene_pose)
+        notes.append(f"object_tracks for {entity.key!r}: the first keyframe was set to the pose given by SCENE_JSON")
+    return {"char_id": entity.key, "keyframes": [
+        {"time_s": t, "center_m": list(c), "yaw_deg": y, "pitch_deg": p, "roll_deg": r} for t, c, y, p, r in cleaned]}
+
+
 class CombinedMotion:
     def __init__(self, entities, actions, raw_tracks, duration):
         from .character_motion import CharacterMotion
+        skipped_tracks = []
         if not isinstance(raw_tracks, list):
-            raise ValueError("object_tracks must be an array")
+            skipped_tracks.append("object_tracks is not an array; it is ignored")
+            raw_tracks = []
         self.entities = entities
         self.rigid = {}
-        skipped_tracks = []
+        self.clean_tracks = []
         by_id = {entity.key: entity for entity in self.entities}
         for raw in raw_tracks:
             if not isinstance(raw, dict):
-                raise ValueError("object_tracks entry must be an object")
+                skipped_tracks.append("an object_tracks entry is not an object; it is ignored")
+                continue
             key = raw.get("char_id")
             entity = by_id.get(key)
             if entity is None or not entity.is_rigid or not entity.present or key in self.rigid:
@@ -243,7 +296,13 @@ class CombinedMotion:
                           'subject is not an OBJECT' if not entity.is_rigid else 'duplicate track')
                 skipped_tracks.append(f'object_tracks entry for {key!r} ignored: {reason}')
                 continue
-            self.rigid[key] = RigidTrack(entity, raw, duration)
+            try:
+                repaired = _repair_track(entity, raw, duration, skipped_tracks)
+                if repaired is not None:
+                    self.rigid[key] = RigidTrack(entity, repaired, duration)
+                    self.clean_tracks.append(repaired)
+            except ValueError as error:
+                skipped_tracks.append(f"object_tracks entry for {key!r} ignored: {error}")
         self.human = CharacterMotion(entities, actions, duration, rigid_tracks=self.rigid)
         self.results = self.human.results
         self.skipped = skipped_tracks + list(self.human.skipped)

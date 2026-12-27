@@ -1293,6 +1293,8 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
         compiled_notes = rigid_actions_to_tracks(initial_entities, camera.document, duration_s)
         if "object_tracks" in camera.document:
             motion = CombinedMotion(initial_entities, camera.document.get("character_actions", []), camera.document["object_tracks"], duration_s)
+            # Later stages read the tracks from the camera document: give them only the usable ones.
+            camera.document["object_tracks"] = motion.clean_tracks
         else:
             motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
     except (ValueError, TypeError) as error:
