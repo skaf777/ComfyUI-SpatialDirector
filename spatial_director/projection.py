@@ -1010,6 +1010,36 @@ def _metric_visibility_ok(keyframes, times, targets, entities, aspect, motion=No
     return True
 
 
+def _escape_moving_objects(keyframes, path_times, sample_path_times, times, targets, sample_times, sample_targets,
+                           entities, collision_entities, aspect, motion):
+    """Move the camera path outside large moving objects, still aimed at the authored points.
+
+    A vessel can be far larger than the few metres of the ordinary metric search, so the reach
+    is the size of the moving objects themselves. Rooms without them are not affected.
+    """
+    moving = getattr(motion, "rigid", None)
+    if not moving:
+        return None
+    reach = 2 * max(_length(track.entity.half) for track in moving.values())
+    distances = [METRIC_MAX_SHIFT]
+    while distances[-1] < reach:
+        distances.append(distances[-1] * 1.25)
+    directions = [direction for direction, distance in _metric_offsets() if distance == METRIC_STEP]
+    for distance in distances:
+        for direction in directions:
+            offset = _scale(direction, distance)
+            track = [Keyframe(key.time_s, _add(key.position_m, offset), key.look_at_m, key.fov_y_deg)
+                     for key in keyframes]
+            if any(_length(_sub(key.look_at_m, key.position_m)) <= NEAR_CLIP for key in track):
+                continue
+            if (_metric_positions_clear(track, sample_path_times, collision_entities, motion)
+                    and _metric_visibility_ok(track, sample_times, sample_targets, entities, aspect, motion)
+                    and _metric_positions_clear(track, path_times, collision_entities, motion)
+                    and _metric_visibility_ok(track, times, targets, entities, aspect, motion)):
+                return track
+    return None
+
+
 def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
     times = _shot_times(shot, duration_s)
     authored = shot.keyframes
@@ -1070,6 +1100,14 @@ def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
                 "in-frame characters checked with sampled visibility at each rendered frame; "
                 "shift minimized over sampled directions.")
         return candidate, "corrected", note
+    if not clear:
+        escaped = _escape_moving_objects(authored, path_times, sample_path_times, times, targets, sample_times,
+                                         sample_targets, entities, collision_entities, aspect, motion)
+        if escaped is not None:
+            offset = _sub(escaped[0].position_m, authored[0].position_m)
+            note = (f"{shot.shot_id}: the authored metric camera crosses a moving object; its path was moved outside "
+                    f"({_metres(offset)}); the look-at points, fov and path shape are preserved.")
+            return escaped, "corrected", note
     note = (f"{shot.shot_id}: no metric camera placement found within {METRIC_MAX_SHIFT:g} m "
             "by the sampled translation search; authored camera retained, collision or visibility remains unresolved.")
     return authored, "no_placement", note
@@ -1176,8 +1214,8 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
                 times = sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
                                    [key.time_s for key in keyframes]))
                 if not _metric_positions_clear(keyframes, times, motion.collision_entities(), motion):
-                    raise CameraError(f'{shot.shot_id}: OTS camera intersects a moving character; '
-                                      'no safe placement found.')
+                    record["note"] += (" The camera path crosses a moving subject and no clear placement was "
+                                       "found; the camera is kept.")
             placement[shot.shot_id] = record
             notes.append(record["note"])
             shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
@@ -1185,20 +1223,15 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
             continue
         if shot.mode == "metric":
             keyframes, status, note = _prepare_metric(shot, entities, camera.aspect, duration_s, motion) if motion else _prepare_metric(shot, entities, camera.aspect, duration_s)
-            if motion and status == 'no_placement' and not _metric_positions_clear(
-                    keyframes, sorted(set(_shot_times(shot, duration_s) + [shot.start_s, shot.end_s] +
-                                          [key.time_s for key in keyframes])),
-                    motion.collision_entities(), motion):
-                raise CameraError(f'{shot.shot_id}: no camera placement outside moving characters.')
             placement[shot.shot_id] = {"status": status, "note": note, "authored": shot.keyframes}
             if note:
                 notes.append(note)
             if status == "corrected":
-                # The correction is a single translation of the entire authored track.
-                # Apply it to every original keyframe, including unsorted or duplicate times.
-                shift = _sub(keyframes[0].position_m, shot.keyframes[0].position_m)
-                for raw in shot.document["keyframes"]:
-                    for field in ("position_m", "look_at_m"):
+                # The correction is one translation of the camera path and one of its targets.
+                # Apply them to every original keyframe, including unsorted or duplicate times.
+                for field in ("position_m", "look_at_m"):
+                    shift = _sub(getattr(keyframes[0], field), getattr(shot.keyframes[0], field))
+                    for raw in shot.document["keyframes"]:
                         raw[field] = [raw[field][i] + shift[i] for i in range(3)]
             shots.append(CameraShot(shot.shot_id, shot.start_s, shot.end_s, shot.mode, keyframes,
                                     shot.subject, shot.document))
@@ -1236,10 +1269,6 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
             if not _trajectory_valid(keyframes, entity, entities, shot.subject, times, check_face, motion):
                 found = _search_correction(shot, entity, entities, keyframes, times, check_face, motion, fov_limit) if motion else _search_correction(shot, entity, entities, keyframes, times, check_face, fov_limit=fov_limit)
                 if found is None:
-                    if motion and not _metric_positions_clear(keyframes,
-                            sorted(set(times + [key.time_s for key in keyframes])),
-                            motion.collision_entities(), motion):
-                        raise CameraError(f'{shot.shot_id}: no camera placement outside moving characters.')
                     status = "no_placement"
                     note = (f"{shot.shot_id}: no camera placement keeps the face visible and the camera "
                             "outside geometry; the authored camera is kept unchanged.")

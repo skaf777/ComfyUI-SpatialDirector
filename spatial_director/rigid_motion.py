@@ -272,6 +272,35 @@ def _repair_track(entity, raw, duration, notes):
         {"time_s": t, "center_m": list(c), "yaw_deg": y, "pitch_deg": p, "roll_deg": r} for t, c, y, p, r in cleaned]}
 
 
+HULL_STEP_DEG = 2.0  # a turning hull is swept in steps no larger than this
+
+
+def _hull_crossed(track, start_s, end_s, camera_a, camera_b, margin):
+    """Does the camera path between two times touch the object's real oriented box?
+
+    The path is measured in the object's own axes, so its travel and turn are both included.
+    A bounding sphere is not used: around a long hull it is mostly empty space.
+    """
+    first, last = track.values_at(start_s), track.values_at(end_s)
+    turn = max(abs(y - x) for x, y in zip(first[1:], last[1:]))
+    steps = max(1, math.ceil(turn / HULL_STEP_DEG))
+    hull = SimpleNamespace(center=(0.0, 0.0, 0.0), right=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0),
+                           forward=(0.0, 0.0, 1.0), half=tuple(value + margin for value in track.entity.half))
+    previous = None
+    for index in range(steps + 1):
+        f = index / steps
+        entity = track.entity_at(start_s + (end_s - start_s) * f)
+        offset = tuple(a + (b - a) * f - c for a, b, c in zip(camera_a, camera_b, entity.center))
+        local = tuple(sum(x * y for x, y in zip(offset, axis))
+                      for axis in (entity.right, entity.up, entity.forward))
+        if previous is not None:
+            hit = _ray_box(previous, tuple(b - a for a, b in zip(previous, local)), hull)
+            if hit is not None and hit <= 1.0:
+                return True
+        previous = local
+    return False
+
+
 class CombinedMotion:
     def __init__(self, entities, actions, raw_tracks, duration):
         from .character_motion import CharacterMotion
@@ -340,13 +369,6 @@ class CombinedMotion:
                 for a, b in zip(times, times[1:]):
                     camera_a = tuple(p0[i] + (p1[i]-p0[i])*(a-t0)/(t1-t0) for i in range(3))
                     camera_b = tuple(p0[i] + (p1[i]-p0[i])*(b-t0)/(t1-t0) for i in range(3))
-                    c0, c1 = track.entity_at(a).center, track.entity_at(b).center
-                    start = tuple(camera_a[i]-c0[i] for i in range(3))
-                    delta = tuple((camera_b[i]-c1[i])-start[i] for i in range(3))
-                    length = sum(x*x for x in delta)
-                    f = max(0.0, min(1.0, -sum(start[i]*delta[i] for i in range(3))/length)) if length else 0.0
-                    distance = math.sqrt(sum((start[i]+f*delta[i])**2 for i in range(3)))
-                    radius = math.sqrt(sum(x*x for x in track.entity.half)) + margin
-                    if distance < radius:
+                    if _hull_crossed(track, a, b, camera_a, camera_b, margin):
                         return False
         return True
