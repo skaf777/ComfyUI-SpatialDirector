@@ -153,6 +153,78 @@ def _fallback(shot, target, entities, aspect, duration):
     raise CameraError(f"SpatialDirector Render: {shot.shot_id}: OTS and a visible frontal/three-quarter fallback are impossible; adjust the scene.")
 
 
+def _unit(vector):
+    length = _length(vector)
+    return _scale(vector, 1 / length) if length > 1e-9 else None
+
+
+def _pair_camera(shot, foreground, target, entities, aspect, sides, framing):
+    """Two characters in one frame from their bounding volumes alone.
+
+    The shoulder search below needs a humanoid body. Any other character (a vessel, an
+    animal, a prop that plays a part) is framed here by the same idea: the camera stands
+    behind and beside the near character and aims past it at the far one.
+    """
+    axis = _unit(_sub(target.center, foreground.center))
+    if axis is None:
+        return None
+    up = (0., 1., 0.)
+    right = _unit((up[1] * axis[2] - up[2] * axis[1], up[2] * axis[0] - up[0] * axis[2], up[0] * axis[1] - up[1] * axis[0]))
+    if right is None:
+        right = (1., 0., 0.)
+    near_radius = max(_length(foreground.half), 1e-3)
+    far_radius = max(_length(target.half), 1e-3)
+    tight = {"medium": 1.0, "medium_closeup": .8, "closeup": .65}.get(framing, .8)
+    others = [entity for entity in entities
+              if entity.key not in (foreground.key, target.key) and entity.kind not in ('opening', 'placeholder')]
+
+    def angle(aim, ray, distance):
+        return math.acos(max(-1., min(1., sum(a * b for a, b in zip(aim, ray)) / distance)))
+
+    best = None
+    for side in sides:
+        sign = 1 if side == 'left' else -1
+        for back in (3.0, 4.0, 5.5, 7.5, 10.0):
+            for lateral in (1.2, 1.8, 2.6):
+                for height in (.5, 1.0, 1.6):
+                    position = _add(foreground.center, _add(_scale(axis, -back * tight * near_radius),
+                                    _add(_scale(right, sign * lateral * near_radius), _scale(up, height * near_radius))))
+                    if not _camera_clear(position, entities):
+                        continue
+                    to_near, to_far = _sub(foreground.center, position), _sub(target.center, position)
+                    near_distance, far_distance = _length(to_near), _length(to_far)
+                    if near_distance <= near_radius or far_distance <= far_radius:
+                        continue
+                    # The near character must not cover the far one, and nothing else may cover either.
+                    hit = _ray_box(position, to_far, foreground)
+                    if hit is not None and hit < 1:
+                        continue
+                    blocked = False
+                    for entity in others:
+                        for ray in (to_near, to_far):
+                            other_hit = _ray_box(position, ray, entity)
+                            if other_hit is not None and other_hit < 1 - 1e-4:
+                                blocked = True
+                    if blocked:
+                        continue
+                    near_size = math.asin(min(1., near_radius / near_distance))
+                    far_size = math.asin(min(1., far_radius / far_distance))
+                    for weight in (.5, .65, .8):
+                        look = _add(_scale(foreground.center, 1 - weight), _scale(target.center, weight))
+                        aim = _unit(_sub(look, position))
+                        if aim is None:
+                            continue
+                        half = max(angle(aim, to_near, near_distance) + near_size,
+                                   angle(aim, to_far, far_distance) + far_size)
+                        fov = math.degrees(2 * half) * 1.12
+                        if not 12. <= fov <= 80.:
+                            continue
+                        score = abs(fov - 42.) + 2. * lateral + (0 if weight == .65 else 1)
+                        if best is None or score < best[0]:
+                            best = (score, side, position, fov, look)
+    return best
+
+
 def shot_proxy(shot, subject):
     return CameraShot(shot.shot_id, shot.start_s, shot.end_s, 'subject_relative', [], subject)
 
@@ -165,6 +237,19 @@ def solve_ots(shot, characters, entities, aspect, duration):
         raise CameraError(f"SpatialDirector Render: {shot.shot_id}: OTS characters '{fg_id}' and '{target_id}' must be present in SCENE_JSON with position and size.")
     sides = ('left', 'right') if raw.get('side', 'auto') == 'auto' else (raw['side'],)
     framing, movement = raw.get('framing', 'medium_closeup'), raw.get('movement', 'static')
+    if not (fg.is_human and target.is_human):
+        best = _pair_camera(shot, fg, target, entities, aspect, sides, framing)
+        if best is not None:
+            _, side, position, fov, look = best
+            note = (f"{shot.shot_id}: two characters framed from behind {fg_id} toward {target_id}, {side} side; "
+                    f"camera at ({position[0]:.3f}, {position[1]:.3f}, {position[2]:.3f}) m.")
+            return [Keyframe(shot.start_s, position, look, fov)], {
+                "status": "ok", "note": note, "authored": [], "foreground_id": fg_id, "target_id": target_id,
+                "side": side, "actual_composition": "ots", "movement": "static"}
+        keys, view = _fallback(shot, target, entities, aspect, duration)
+        return keys, {"status": "fallback", "note": f"{shot.shot_id}: two-character framing unavailable; using {view} view of {target_id}.",
+                      "authored": [], "foreground_id": fg_id, "target_id": target_id, "side": None,
+                      "actual_composition": view + '_portrait', "movement": "static"}
     f = head_layout(fg)
     snap = anchors(fg)
     target_points = face_landmarks(target)

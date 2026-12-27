@@ -1159,8 +1159,6 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
             ots_characters = {entity.key: entity for entity in ots_entities if entity.is_character}
             for role in ("foreground_id", "target_id"):
                 key = shot.document.get(role)
-                if key in ots_characters and ots_characters[key].is_rigid:
-                    raise CameraError(f"{shot.shot_id}: OTS {role} {key!r} is an OBJECT; use metric or subject_relative")
             keyframes, record = solve_ots(shot, ots_characters, ots_entities, camera.aspect, duration_s)
             if motion:
                 fg_id = shot.document['foreground_id'].strip()
