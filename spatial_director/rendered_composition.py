@@ -219,6 +219,12 @@ def _frame_state(frame, entities, physical, full, pieces, background, aspect, bu
             visibility = _visibility(pose, entity, entities, aspect)
             state[entity.key]['reference_visibility'] = visibility['state']
             state[entity.key]['occluders'] = [o['id'] for o in visibility['occluders']]
+    for entity in entities:
+        if entity.key not in state:
+            # A rigid subject absent from the take has no mesh, so nothing above reported it.
+            state[entity.key] = {'status': 'not present in the take'}
+            if entity.is_character:
+                state[entity.key]['world_facing'] = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360
     return state
 
 

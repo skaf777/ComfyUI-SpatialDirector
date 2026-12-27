@@ -1081,7 +1081,7 @@ def _cast(scene, index, shot):
         if fact.predicate != Predicate.VISIBILITY:
             continue
         entity = scene.entities.get(fact.subject_id)
-        if entity is None or not entity.is_character:
+        if entity is None or not entity.is_character or fact.subject_id not in number:
             continue
         visibility[fact.subject_id] = fact
     if not visibility:
