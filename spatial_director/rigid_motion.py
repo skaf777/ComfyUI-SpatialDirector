@@ -106,71 +106,111 @@ def rigid_actions_to_tracks(entities, document, duration):
     built = []
     for key, entries in grouped.items():
         entity = by_id[key]
-        center = tuple(float(value) for value in entity.center)
-        yaw, pitch, roll = float(entity.orientation_deg), float(entity.pitch_deg), float(entity.roll_deg)
-        keys = [(0.0, center, yaw, pitch, roll)]
-        for index, action in sorted(entries, key=lambda item: (item[1].get("start_s") if isinstance(item[1].get("start_s"), (int, float)) else 0)):
+        center0 = tuple(float(value) for value in entity.center)
+        yaw0, pitch0, roll = float(entity.orientation_deg), float(entity.pitch_deg), float(entity.roll_deg)
+        commands = []
+        for index, action in entries:
             where = f"character_actions[{index}]"
             start, end = action.get("start_s"), action.get("end_s")
             if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
                    for v in (start, end)) or start < 0 or end <= start or end > duration:
                 raise ValueError(f"{where}: invalid time interval")
-            start, end = float(start), float(end)
-            if start < keys[-1][0] - 1e-6:
-                raise ValueError(f"{where}: overlapping actions for {key}")
             kind = action.get("action")
-            goal = None
-            heading = None
+            command = {"where": where, "kind": kind, "start": float(start), "end": float(end), "order": index}
             if kind == "turn":
                 angle = action.get("angle_deg")
                 if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
                     raise ValueError(f"{where}: angle_deg must be finite")
-                heading = (float(angle), pitch)
+                command["angle"] = float(angle)
             elif kind in ("face_target", "approach"):
                 target = by_id.get(action.get("target_id"))
                 if target is None or not target.present or target is entity:
                     raise ValueError(f"{where}: target is missing, absent or self")
-                offset = tuple(float(a) - b for a, b in zip(target.center, center))
-                length = math.sqrt(sum(value * value for value in offset))
-                if kind == "face_target":
-                    if length > 1e-9:
-                        heading = (math.degrees(math.atan2(offset[0], offset[2])), pitch)
-                else:
+                command["target"] = tuple(float(value) for value in target.center)
+                if kind == "approach":
                     distance = action.get("distance_m")
                     if (isinstance(distance, bool) or not isinstance(distance, (int, float))
                             or not math.isfinite(distance) or distance < 0):
                         raise ValueError(f"{where}: distance_m must be a nonnegative finite number")
-                    if length > float(distance) + 1e-9:
-                        scale = (length - float(distance)) / length
-                        goal = tuple(c + o * scale for c, o in zip(center, offset))
+                    command["distance"] = float(distance)
             elif kind == "move_to":
                 point = action.get("position_m")
                 if (not isinstance(point, (list, tuple)) or len(point) not in (2, 3)
                         or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in point)):
                     raise ValueError(f"{where}: position_m must be [x, z] or [x, y, z] metres")
-                goal = ((float(point[0]), center[1], float(point[1])) if len(point) == 2
-                        else tuple(float(value) for value in point))
+                command["point"] = tuple(float(value) for value in point)
             else:
                 raise ValueError(f"{where}: unsupported action {kind!r}")
-            if start > keys[-1][0] + 1e-6:
-                keys.append((start, center, yaw, pitch, roll))
-            else:
-                start = keys[-1][0]
-            if goal is not None:
-                travel = tuple(g - c for g, c in zip(goal, center))
+            commands.append(command)
+        commands.sort(key=lambda item: (item["start"], item["order"]))
+
+        # Position and orientation are independent channels: a subject may travel and turn at
+        # the same time. Inside one channel a later action takes over from wherever the
+        # subject is at that moment.
+        def value_at(segments, t, initial):
+            value = initial
+            for start, end, origin, goal in segments:
+                if t < start:
+                    break
+                f = 1.0 if t >= end else (t - start) / (end - start)
+                value = tuple(a + (b - a) * f for a, b in zip(origin, goal))
+            return value
+
+        def take_over(segments, start, end, goal, initial):
+            origin = value_at(segments, start, initial)
+            for i, (s0, e0, a, b) in enumerate(segments):
+                if e0 > start:
+                    segments[i] = (s0, start, a, value_at([(s0, e0, a, b)], start, a))
+            segments[:] = [segment for segment in segments if segment[1] > segment[0]]
+            if end > start:
+                segments.append((start, end, origin, goal))
+            return origin
+
+        moves, turns = [], []
+        for command in commands:
+            start, end = command["start"], command["end"]
+            if command["kind"] in ("move_to", "approach"):
+                here = value_at(moves, start, center0)
+                if command["kind"] == "move_to":
+                    point = command["point"]
+                    goal = (point[0], here[1], point[1]) if len(point) == 2 else point
+                else:
+                    offset = tuple(a - b for a, b in zip(command["target"], here))
+                    length = math.sqrt(sum(value * value for value in offset))
+                    if length <= command["distance"] + 1e-9:
+                        continue
+                    scale = (length - command["distance"]) / length
+                    goal = tuple(c + o * scale for c, o in zip(here, offset))
+                travel = tuple(g - c for g, c in zip(goal, here))
                 length = math.sqrt(sum(value * value for value in travel))
-                if length > 1e-9:
-                    # Like a walking character, the subject turns toward its direction of travel.
-                    new_yaw = _shortest(yaw, math.degrees(math.atan2(travel[0], travel[2])))
-                    new_pitch = math.degrees(math.asin(max(-1.0, min(1.0, travel[1] / length))))
-                    turn_time = min((end - start) / 2, max(abs(new_yaw - yaw), abs(new_pitch - pitch)) / TURN_RATE_DEG_S)
-                    if turn_time > 1e-3:
-                        part = turn_time / (end - start)
-                        keys.append((start + turn_time, tuple(c + t * part for c, t in zip(center, travel)), new_yaw, new_pitch, roll))
-                    center, yaw, pitch = goal, new_yaw, new_pitch
-            elif heading is not None:
-                yaw = _shortest(yaw, heading[0])
-            keys.append((end, center, yaw, pitch, roll))
+                if length <= 1e-9:
+                    continue
+                take_over(moves, start, end, goal, center0)
+                # Like a walking character, the subject turns toward its direction of travel.
+                yaw, pitch = value_at(turns, start, (yaw0, pitch0))
+                new_yaw = _shortest(yaw, math.degrees(math.atan2(travel[0], travel[2])))
+                new_pitch = math.degrees(math.asin(max(-1.0, min(1.0, travel[1] / length))))
+                turn_time = min((end - start) / 2, max(abs(new_yaw - yaw), abs(new_pitch - pitch)) / TURN_RATE_DEG_S)
+                if turn_time > 1e-3:
+                    take_over(turns, start, start + turn_time, (new_yaw, new_pitch), (yaw0, pitch0))
+            else:
+                yaw, pitch = value_at(turns, start, (yaw0, pitch0))
+                if command["kind"] == "turn":
+                    target_yaw = command["angle"]
+                else:
+                    here = value_at(moves, end, center0)
+                    offset = tuple(a - b for a, b in zip(command["target"], here))
+                    if math.hypot(offset[0], offset[2]) <= 1e-9:
+                        continue
+                    target_yaw = math.degrees(math.atan2(offset[0], offset[2]))
+                take_over(turns, start, end, (_shortest(yaw, target_yaw), pitch), (yaw0, pitch0))
+        times = sorted({0.0} | {round(t, 6) for segment in moves + turns for t in segment[:2]})
+        keys = []
+        for t in times:
+            if keys and t - keys[-1][0] < 1e-4:
+                continue
+            yaw, pitch = value_at(turns, t, (yaw0, pitch0))
+            keys.append((t, value_at(moves, t, center0), yaw, pitch, roll))
         if len(keys) > 1:
             built.append({"char_id": key, "keyframes": [
                 {"time_s": t, "center_m": [round(value, 6) for value in c], "yaw_deg": y, "pitch_deg": p, "roll_deg": r}
