@@ -178,6 +178,54 @@ def _requested_frames(analysis):
             yield frame
 
 
+def frame_groups(analysis):
+    """Consecutive requested frames sharing one pose and one character state."""
+    return [list(group) for _, group in groupby(
+        _requested_frames(analysis),
+        key=lambda frame: (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature')))]
+
+
+def frame_states(context, frame):
+    """Both report states of one frame, plus the buffers and statuses the caller keeps."""
+    from .unified_spatial_facts import frame_depth_measurements
+    pose = pose_from_frame(frame)
+    entities, physical, full, pieces = context.geometry(frame)
+    buffers = _buffers(pose, full, context.background)
+    depth_facts = frame_depth_measurements(pose, physical, buffers, 'sampled pose; frame membership stored separately')
+    saved = (tuple(zlib.compress(value.tobytes(), 1) for value in buffers)
+             if context.saved_buffers is not None else None)
+    peripheral_status = {} if context.peripheral_status is not None else None
+    composition = _frame_state(frame, entities, physical, full,
+                               pieces, context.background, WIDTH / HEIGHT, buffers,
+                               context.isolated_cache, context.report_object_occlusion, peripheral_status, depth_facts)
+    shot = _shot_state(frame, entities, physical, full,
+                       context.landmarks, context.background, buffers,
+                       context.report_object_occlusion, composition, context.strict_visibility)
+    extras = (context.frame_extras(frame, entities, physical, buffers, composition, shot, depth_facts)
+              if context.frame_extras is not None else None)
+    attach_depth_state(composition, depth_facts)
+    return (composition, shot, extras), saved, peripheral_status
+
+
+def _all_states(analysis, context, groups):
+    """Frame states in request order, from worker processes when a pool is active."""
+    from .frame_pool import active_pool
+    pool = active_pool()
+    if pool is None or not pool.usable(len(groups)):
+        yield from ordered_map(lambda group: frame_states(context, group[0]), groups, context.workers)
+        return
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    payload = {'analysis': analysis, 'ray_mode': session.mode if session is not None else None,
+               'context': {'report_object_occlusion': context.report_object_occlusion,
+                           'strict_visibility': context.strict_visibility,
+                           'frame_extras': context.frame_extras,
+                           # Only their presence matters to a worker: they request the extra results.
+                           'saved_buffers': {} if context.saved_buffers is not None else None,
+                           'peripheral_status': {} if context.peripheral_status is not None else None}}
+    yield from pool.map('states', payload, len(groups), lambda index: frame_states(context, groups[index][0]))
+
+
 def descriptions(analysis, context, report_object_occlusion=True, full_spatial_context=True, strict_visibility=True, compact_camera=False, state_observer=None):
     """Build both reports, optionally exposing their shared structured frame results.
 
@@ -199,34 +247,13 @@ def descriptions(analysis, context, report_object_occlusion=True, full_spatial_c
             active[i] = False
             results[i] = done.value
 
-    def calculate(group):
-        frame = group[0]
-        pose = pose_from_frame(frame)
-        entities, physical, full, pieces = context.geometry(frame)
-        buffers = _buffers(pose, full, context.background)
-        from .unified_spatial_facts import frame_depth_measurements
-        depth_facts = frame_depth_measurements(pose, physical, buffers, 'sampled pose; frame membership stored separately')
-        key = (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))
-        if context.saved_buffers is not None:
-            context.saved_buffers[key] = tuple(zlib.compress(value.tobytes(), 1) for value in buffers)
-        peripheral_status = {} if context.peripheral_status is not None else None
-        composition = _frame_state(frame, entities, physical, full,
-                                   pieces, context.background, WIDTH / HEIGHT, buffers,
-                                   context.isolated_cache, context.report_object_occlusion, peripheral_status, depth_facts)
-        if peripheral_status is not None:
-            context.peripheral_status[key] = peripheral_status
-        shot = _shot_state(frame, entities, physical, full,
-                           context.landmarks, context.background, buffers,
-                           context.report_object_occlusion, composition, strict_visibility)
-        extras = (context.frame_extras(frame, entities, physical, buffers, composition, shot, depth_facts)
-                  if context.frame_extras is not None else None)
-        attach_depth_state(composition, depth_facts)
-        return group, (composition, shot, extras)
-
-    frames = _requested_frames(analysis) if all(active) else ()
-    groups = (list(group) for _, group in groupby(
-        frames, key=lambda frame: (frame['position'], frame['target'], frame['fov_y_deg'], frame.get('character_signature'))))
-    for group, states in ordered_map(calculate, groups, context.workers):
+    groups = frame_groups(analysis) if all(active) else []
+    for group, (states, saved, status) in zip(groups, _all_states(analysis, context, groups)):
+        key = (group[0]['position'], group[0]['target'], group[0]['fov_y_deg'], group[0].get('character_signature'))
+        if saved is not None:
+            context.saved_buffers[key] = saved
+        if status is not None:
+            context.peripheral_status[key] = status
         for frame in group:
             if state_observer is not None:
                 if context.frame_extras is None:

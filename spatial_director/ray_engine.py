@@ -219,7 +219,7 @@ class RaySession:
         return [entity for entity in entities
                 if entity.key != exclude_key and self._is_occluder(entity)]
 
-    def _hits_matrix(self, origin, directions, entities, exclude_key=None):
+    def _hits_matrix(self, origin, directions, entities, exclude_key=None, allow_cuda=True):
         """Hit distances for every ray and every ordered occluder.
 
         One oriented-box batch rejects non-candidates for every solid object, then only
@@ -239,7 +239,7 @@ class RaySession:
         if any(mode == 'solid' for mode in modes):
             box_hits = ray_box_batch(origin_array, directions, *box_arrays(selected))
         workload = sum(item.triangle_count for item in prepared) * ray_count
-        cuda = self._cuda_backend()
+        cuda = self._cuda_backend() if allow_cuda else None
         used_cuda = False
         if cuda is not None and workload >= self.cuda_threshold:
             try:

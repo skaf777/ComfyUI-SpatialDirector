@@ -2,7 +2,6 @@
 import base64
 import zlib
 import numpy as np
-import torch
 
 FIELD='picture_owners_z1'
 
@@ -80,6 +79,7 @@ def _axis(n,g):
 
 def regions(doc,gh,gw):
     """Output [T*gh*gw,9] occupation with no competing actors in the same patch."""
+    import torch
     spans=timeline(doc); kinds=families(doc)
     h,w=doc['height'],doc['width']
     require(gh>0 and gw>0 and 0<h*w<=16777216,'Invalid grid')

@@ -112,10 +112,32 @@ def _box_identity(box):
     return tuple(float(value) for value in box)
 
 
+def _nearest_blockers(origin, directions, limits, others):
+    """First opaque entity in front of each limit, or None. All rays are tested as one batch."""
+    from .ray_engine import active_ray_session
+    session = active_ray_session()
+    if session is not None and session.mode != 'legacy' and directions:
+        matrix, selected = session._hits_matrix(origin, directions, others, allow_cuda=False)
+        if not selected:
+            return [None] * len(directions)
+        # The first of equal hits wins, as in the ordered scalar comparison below.
+        columns = matrix.argmin(axis=1)
+        return [selected[column] if matrix[row, column] < limit else None
+                for row, (column, limit) in enumerate(zip(columns.tolist(), limits))]
+    result = []
+    for direction, nearest in zip(directions, limits):
+        blocker = None
+        for other in others:
+            hit = _ray_opaque(origin, direction, other)
+            if hit is not None and hit < nearest:
+                nearest, blocker = hit, other
+        result.append(blocker)
+    return result
+
+
 def sampled_box_visibility(pose, entity, entities, aspect, time_scope='sampled state'):
     """Existing finite box-face ray samples, kept distinct from raster evidence."""
-    count = blocked = 0
-    blockers = set()
+    directions, limits = [], []
     for axis in range(3):
         other_axes = [index for index in range(3) if index != axis]
         for sign in (-1, 1):
@@ -138,18 +160,15 @@ def sampled_box_visibility(pose, entity, entities, aspect, time_scope='sampled s
                     own_hit = _ray_box(pose.position, direction, entity)
                     if own_hit is None:
                         continue
-                    count += 1
-                    nearest, blocker = own_hit - HIT_EPSILON, None
-                    for other in entities:
-                        if other is entity or other.kind in ('opening', 'placeholder'):
-                            continue
-                        hit = _ray_opaque(pose.position, direction, other)
-                        if hit is not None and hit < nearest:
-                            nearest, blocker = hit, other
-                    if blocker is not None:
-                        blocked += 1
-                        blockers.add((blocker.kind, blocker.key,
-                                      blocker.label or blocker.name or blocker.key))
+                    directions.append(direction)
+                    limits.append(own_hit - HIT_EPSILON)
+    count = len(directions)
+    others = [other for other in entities
+              if other is not entity and other.kind not in ('opening', 'placeholder')]
+    blocking = _nearest_blockers(pose.position, directions, limits, others)
+    blocked = sum(other is not None for other in blocking)
+    blockers = {(other.kind, other.key, other.label or other.name or other.key)
+                for other in blocking if other is not None}
     value = {'state': ('unknown' if not count else 'fully_occluded_sampled' if count == blocked
                        else 'partly_occluded_sampled' if blocked else 'visible_sampled'),
              'samples_in_frame': count, 'samples_blocked': blocked,

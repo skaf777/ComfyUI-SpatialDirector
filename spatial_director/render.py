@@ -12,7 +12,6 @@ from functools import lru_cache
 import zlib
 
 import numpy as np
-import torch
 
 from .projection import (HEAD_BASE, HEAD_DEPTH, HEAD_HEIGHT, HEAD_WIDTH, NEAR_CLIP, CameraPose, face_parts, _to_camera)
 from .parallel import ordered_map
@@ -464,6 +463,25 @@ def _background(width, height):
     return (SKY_TOP * (1.0 - rows) + SKY_BOTTOM * rows) * np.ones((1, width, 1), dtype=np.float32)
 
 
+def _floor_depth(pose, width, height):
+    """Inverse depth of the analytic floor, identical to the depth of ``_floor_layer``."""
+    ndc_x = ((np.arange(width, dtype=np.float32) + 0.5) / width * 2.0 - 1.0)[None, :]
+    ndc_y = (1.0 - (np.arange(height, dtype=np.float32) + 0.5) / height * 2.0)[:, None]
+    tan_half = pose.tan_half
+    scale_x = tan_half * (width / height)
+    right = np.asarray(pose.right, dtype=np.float32)
+    up = np.asarray(pose.up, dtype=np.float32)
+    forward = np.asarray(pose.forward, dtype=np.float32)
+    direction_y = right[1] * ndc_x * scale_x + up[1] * ndc_y * tan_half + forward[1]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        distance = -pose.position[1] / direction_y
+    hit = np.isfinite(distance) & (distance > NEAR_CLIP)
+    distance = np.where(hit, distance, 0.0).astype(np.float32)
+    depth = np.zeros((height, width), dtype=np.float32)
+    np.divide(1.0, distance, out=depth, where=hit)
+    return depth
+
+
 def _floor_layer(pose, width, height, background, contrast_previs=False):
     ndc_x = ((np.arange(width, dtype=np.float32) + 0.5) / width * 2.0 - 1.0)[None, :]
     ndc_y = (1.0 - (np.arange(height, dtype=np.float32) + 0.5) / height * 2.0)[:, None]
@@ -551,6 +569,11 @@ def _draw(image, depth, surface, normals, triangle, color, part, normal, tan_hal
     update = inside & (values > target_depth)
     if not update.any():
         return
+    if image is None:
+        # Only IDs and depth are wanted: no colour or normal is written.
+        np.copyto(target_depth, values, where=update, casting="same_kind")
+        np.copyto(surface[y0:y1 + 1, x0:x1 + 1], part + 1, where=update)
+        return
     target_depth[update] = values[update]
     image[y0:y1 + 1, x0:x1 + 1][update] = color
     surface[y0:y1 + 1, x0:x1 + 1][update] = part + 1
@@ -603,8 +626,28 @@ def _warp_indices(width, height, distortion):
     return inner_width, inner_height, source_y, source_x
 
 
+@lru_cache(maxsize=16)
+def _warp_window(width, height, distortion):
+    """Slices equal to the warp when it is a plain crop (no distortion), else ``None``."""
+    _, _, source_y, source_x = _warp_indices(width, height, distortion)
+    top, left = int(source_y[0, 0]), int(source_x[0, 0])
+    if (np.array_equal(source_y, np.broadcast_to(np.arange(top, top + height)[:, None], source_y.shape))
+            and np.array_equal(source_x, np.broadcast_to(np.arange(left, left + width)[None, :], source_x.shape))):
+        return np.s_[top:top + height, left:left + width]
+    return None
+
+
+def _warp(buffer, width, height, distortion):
+    """Nearest-neighbour sampling keeps ID, depth and colour at exactly the same ray."""
+    window = _warp_window(width, height, distortion)
+    if window is not None:
+        return buffer[window].copy()
+    _, _, source_y, source_x = _warp_indices(width, height, distortion)
+    return buffer[source_y, source_x]
+
+
 def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_previs=False):
-    inner_width, inner_height, source_y, source_x = _warp_indices(width, height, pose.distortion)
+    inner_width, inner_height, _, _ = _warp_indices(width, height, pose.distortion)
     inner_pose = copy(pose)
     inner_pose.tan_half *= inner_height / height
     rows = np.minimum((np.arange(inner_height) * height / inner_height).astype(np.intp), height - 1)
@@ -618,28 +661,19 @@ def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_
     surface = np.zeros((inner_height, inner_width), dtype=np.int32)
     normals = np.zeros((inner_height, inner_width, 3), dtype=np.float32)
     _rasterize(image, depth, surface, normals, inner_pose, mesh, inner_width, inner_height)
-    # Nearest-neighbour sampling keeps the ID and depth at exactly the same ray as colour.
-    return (image[source_y, source_x], depth[source_y, source_x],
-            surface[source_y, source_x], normals[source_y, source_x])
+    return tuple(_warp(buffer, width, height, pose.distortion)
+                 for buffer in (image, depth, surface, normals))
 
 
 def _render_id_depth_buffers(pose, mesh, width, height, background, floor=True):
-    from .raster_backend import active_backend
-    if active_backend() is None:
-        _, depth, ids, _ = _render_buffers(pose, mesh, width, height, background, floor=floor)
-        return ids, depth
-    inner_width, inner_height, source_y, source_x = _warp_indices(width, height, pose.distortion)
+    inner_width, inner_height, _, _ = _warp_indices(width, height, pose.distortion)
     inner_pose = copy(pose)
     inner_pose.tan_half *= inner_height / height
-    if floor:
-        rows = np.minimum((np.arange(inner_height) * height / inner_height).astype(np.intp), height - 1)
-        columns = np.minimum((np.arange(inner_width) * width / inner_width).astype(np.intp), width - 1)
-        _, depth = _floor_layer(inner_pose, inner_width, inner_height, background[rows[:, None], columns[None, :]].copy())
-    else:
-        depth = np.zeros((inner_height, inner_width), dtype=np.float32)
+    depth = (_floor_depth(inner_pose, inner_width, inner_height) if floor else
+             np.zeros((inner_height, inner_width), dtype=np.float32))
     ids = np.zeros((inner_height, inner_width), dtype=np.int32)
     _rasterize(None, depth, ids, None, inner_pose, mesh, inner_width, inner_height)
-    return ids[source_y, source_x], depth[source_y, source_x]
+    return _warp(ids, width, height, pose.distortion), _warp(depth, width, height, pose.distortion)
 
 
 def _outline(image, depth, surface, normals):
@@ -722,6 +756,112 @@ def h3_aligned_previs_count(frame_count: int) -> int:
     return n + ((5 - n) % 17)
 
 
+class PrevisDrawer:
+    """Everything that is constant for one previs, applied to one frame at a time."""
+
+    def __init__(self, analysis, width, height, contrast_previs=False, proxy_opacity=75, proxy_edge_width=4,
+                 return_spatial_masks=False, return_jit_data=False, geometry=None):
+        mesh, ranges = geometry or build_mesh(analysis["entities"], with_ranges=True)
+        if contrast_previs:
+            mesh = _contrast_mesh(mesh, ranges)
+        self.mesh, self.ranges = mesh, ranges
+        self.width, self.height = width, height
+        self.background = _background(width, height)
+        visual_proxies = tuple((entity, int(mesh.parts[start]) + 1 if start < end else None)
+                               for entity, start, end in ranges if uses_visual_proxy(entity) and entity.present)
+        character_ids = tuple(int(value) + 1 for entity, start, end in ranges if entity.is_character
+                              for value in np.unique(mesh.parts[start:end])) if visual_proxies else ()
+        if visual_proxies:
+            self.options = dict(contrast_previs=contrast_previs, visual_proxies=visual_proxies,
+                                character_ids=character_ids, proxy_opacity=proxy_opacity,
+                                proxy_edge_width=proxy_edge_width)
+        elif contrast_previs:
+            self.options = {"contrast_previs": True}
+        else:
+            self.options = {}
+        if analysis.get("scene", {}).get("scene_type") == "SPACE":
+            self.options["floor"] = False
+        self.wall_lut = self.bindings = self.min_picture_count = self.wall_notes = None
+        if return_spatial_masks:
+            registry = analysis.get("entity_registry")
+            scene_info = getattr(registry, "entries", None) if registry is not None else None
+            self.wall_lut, self.bindings, self.min_picture_count, self.wall_notes = build_wall_lut(
+                mesh, ranges, scene_info if scene_info else analysis["entities"])
+        self.masks = return_spatial_masks
+        self.jit_lut = self.jit_ids = self.owner_lookup = self.jit_error = None
+        if return_jit_data:
+            from . import h3_av_geometry as geo05
+            try:
+                self.jit_lut, self.jit_ids = surface_lookup(mesh, ranges)
+                self.owner_lookup = geo05.actor_lookup(analysis, self.jit_ids)
+            except ValueError as error:
+                self.jit_error = str(error)
+
+    def __call__(self, frame):
+        """RGB, wall codes, JiT areas (or an error text) and packed Picture owners."""
+        frame_mesh = (transform_character_mesh(self.mesh, self.ranges, frame["scene_entities"])
+                      if "scene_entities" in frame else self.mesh)
+        kwargs = dict(self.options)
+        local, owners = [], []
+        if self.jit_lut is not None:
+            from . import h3_av_geometry as geo05
+
+            def collect(surface, proxies):
+                try:
+                    local.append(collect_areas(surface, self.jit_lut, self.jit_ids, proxies))
+                    owners.append(geo05.capture(surface, self.jit_lut, self.owner_lookup))
+                except ValueError as error:
+                    local.append(str(error))
+            kwargs["jit_collector"] = collect
+        if not self.masks:
+            return render_frame(frame, frame_mesh, self.width, self.height, self.background, **kwargs), None, None, None
+        kwargs["wall_lut"] = self.wall_lut
+        rgb, labels = render_frame(frame, frame_mesh, self.width, self.height, self.background, **kwargs)
+        packed = geo05.store(owners[0], labels) if owners else None
+        return rgb, labels, local[0] if local else None, packed
+
+
+def _pool_previs(pool, analysis, options, items, local, batch, codes):
+    """Draw the unique frames in worker processes straight into one shared block."""
+    from multiprocessing import shared_memory
+    from .frame_jobs import previs_views
+    from .ray_engine import active_ray_session
+    shape = (len(items), options["height"], options["width"])
+    pixels = shape[0] * shape[1] * shape[2]
+    memory = shared_memory.SharedMemory(create=True, size=pixels * 13)
+    rgb = labels = None
+    try:
+        rgb, labels = previs_views(memory, shape)
+
+        def fallback(position):
+            image, wall, geometry, owners = local(analysis["frames"][items[position]])
+            rgb[position] = image
+            if wall is not None:
+                labels[position] = wall
+            return geometry, owners
+
+        session = active_ray_session()
+        payload = {"analysis": {key: analysis.get(key) for key in ("entities", "frames", "scene", "entity_registry")},
+                   "options": options, "items": items, "memory": memory.name, "shape": shape,
+                   "ray_mode": session.mode if session is not None else None}
+        for position, extra in enumerate(pool.map("previs", payload, len(items), fallback)):
+            index = items[position]
+            batch[index] = rgb[position]
+            if codes is not None:
+                codes[index] = labels[position]
+            yield index, extra
+    finally:
+        del rgb, labels
+        try:
+            memory.close()
+        except BufferError:
+            pass
+        try:
+            memory.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_previs=False,
                   proxy_opacity=75, proxy_edge_width=4, *, align_h3_grid=False,
                   return_spatial_masks=False, source_key="", return_jit_data=False):
@@ -736,38 +876,18 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
     frames = analysis["frames"]
     authored_count = len(frames)
     output_count = h3_aligned_previs_count(authored_count) if align_h3_grid else authored_count
-    if context is not None:
-        mesh, ranges = context.mesh, context.ranges
-    else:
-        mesh, ranges = build_mesh(analysis["entities"], with_ranges=True)
-    if contrast_previs:
-        mesh = _contrast_mesh(mesh, ranges)
-    background = _background(width, height)
-    visual_proxies = tuple((entity, int(mesh.parts[start]) + 1 if start < end else None)
-                           for entity, start, end in ranges if uses_visual_proxy(entity) and entity.present)
-    character_ids = tuple(int(value) + 1 for entity, start, end in ranges if entity.is_character
-                          for value in np.unique(mesh.parts[start:end])) if visual_proxies else ()
-    if return_spatial_masks:
-        registry = analysis.get("entity_registry")
-        scene_info = getattr(registry, "entries", None) if registry is not None else None
-        wall_lut, bindings, min_picture_count, wall_notes = build_wall_lut(
-            mesh, ranges, scene_info if scene_info else analysis["entities"])
-    else:
-        wall_lut = bindings = min_picture_count = wall_notes = None
+    options = dict(width=width, height=height, contrast_previs=contrast_previs, proxy_opacity=proxy_opacity,
+                   proxy_edge_width=proxy_edge_width, return_spatial_masks=return_spatial_masks,
+                   return_jit_data=return_jit_data)
+    draw_frame = PrevisDrawer(analysis, **options,
+                              geometry=(context.mesh, context.ranges) if context is not None else None)
+    jit_error = draw_frame.jit_error
     batch = np.empty((output_count, height, width, 3), dtype=np.float32)
     codes = np.empty((output_count, height, width), dtype=np.uint8) if return_spatial_masks else None
-    jit_lut = jit_ids = None
-    jit_error = None
     areas = [None] * authored_count if return_jit_data else None
     owner_maps = [None] * authored_count if return_jit_data else None
     if return_jit_data:
         from . import h3_av_geometry as geo05
-    if return_jit_data:
-        try:
-            jit_lut, jit_ids = surface_lookup(mesh, ranges)
-            owner_lookup = geo05.actor_lookup(analysis, jit_ids)
-        except ValueError as error:
-            jit_error = str(error)
     previous = OrderedDict()
     unique = []
     copies = []
@@ -789,43 +909,24 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
     if performance is not None:
         performance.count('Unique frames', len(unique))
 
-    def draw(item):
-        index, frame = item
-        frame_mesh = transform_character_mesh(mesh, ranges, frame["scene_entities"]) if "scene_entities" in frame else mesh
-        if visual_proxies:
-            kwargs = dict(contrast_previs=contrast_previs, visual_proxies=visual_proxies,
-                          character_ids=character_ids, proxy_opacity=proxy_opacity,
-                          proxy_edge_width=proxy_edge_width)
-        elif contrast_previs:
-            kwargs = {"contrast_previs": True}
-        else:
-            kwargs = {}
-        if analysis.get("scene", {}).get("scene_type") == "SPACE":
-            kwargs["floor"] = False
-        local = []
-        if return_jit_data and jit_lut is not None:
-            def collect(surface, proxies):
-                try:
-                    local.append(collect_areas(surface, jit_lut, jit_ids, proxies))
-                    owner_maps[index] = geo05.capture(surface, jit_lut, owner_lookup)
-                except ValueError as error:
-                    local.append(str(error))
-            kwargs['jit_collector'] = collect
-        if return_spatial_masks:
-            kwargs["wall_lut"] = wall_lut
-            rgb, labels = render_frame(frame, frame_mesh, width, height, background, **kwargs)
-            if owner_maps is not None and owner_maps[index] is not None:
-                owner_maps[index] = geo05.store(owner_maps[index], labels)
-            return index, rgb, labels, local[0] if local else None
-        return index, render_frame(frame, frame_mesh, width, height, background, **kwargs), None, None
+    from .frame_pool import active_pool
+    pool = active_pool()
+    if pool is not None and pool.usable(len(unique)):
+        for index, (geometry, owners) in _pool_previs(pool, analysis, options, [index for index, _ in unique],
+                                                      draw_frame, batch, codes):
+            if areas is not None:
+                areas[index], owner_maps[index] = geometry, owners
+    else:
+        def draw(item):
+            return item[0], draw_frame(item[1])
 
-    workers = context.workers if context is not None else 2
-    for index, image, labels, geometry in ordered_map(draw, unique, min(workers, len(unique))):
-        if areas is not None:
-            areas[index] = geometry
-        batch[index] = image
-        if codes is not None:
-            codes[index] = labels
+        workers = context.workers if context is not None else 2
+        for index, (image, labels, geometry, owners) in ordered_map(draw, unique, min(workers, len(unique))):
+            batch[index] = image
+            if areas is not None:
+                areas[index], owner_maps[index] = geometry, owners
+            if codes is not None:
+                codes[index] = labels
     for index, source in copies:
         batch[index] = batch[source]
         if areas is not None:
@@ -839,13 +940,14 @@ def render_frames(analysis, width=WIDTH, height=HEIGHT, context=None, contrast_p
         batch[authored_count:output_count] = batch[authored_count - 1]
         if codes is not None:
             codes[authored_count:output_count] = codes[authored_count - 1]
+    import torch
     result = torch.from_numpy(batch)
     if codes is None:
         return result
     packet = finalize_packet(
-        codes, bindings, authored_count=authored_count, aligned_count=output_count,
-        width=width, height=height, min_picture_count=min_picture_count,
-        source_key=source_key, diagnostics=wall_notes,
+        codes, draw_frame.bindings, authored_count=authored_count, aligned_count=output_count,
+        width=width, height=height, min_picture_count=draw_frame.min_picture_count,
+        source_key=source_key, diagnostics=draw_frame.wall_notes,
     )
     if return_jit_data:
         if jit_error:

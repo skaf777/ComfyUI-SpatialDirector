@@ -565,6 +565,14 @@ driver and scene; the ray-engine CUDA path is used only when it beats the batche
 On the saved LAB-03 take the triangle batches stay below the threshold, so the ray engine
 runs on CPU while the previs rasterizer still uses CUDA.
 
+### Parallel CPU workers
+
+With `GPU ACCELERATION` off, SpatialDirector Render draws and analyses the frames in separate
+worker processes: half of the logical processors, 16 at most. They start with the render and
+close when it ends. `SPATIALDIRECTOR_WORKERS` sets another number; `0` turns them off.
+If a worker fails, the node finishes the remaining frames itself. Results do not depend on
+the number of workers.
+
 ### SpatialDirector Structure Control (experimental)
 
 Connect `SpatialDirector Render` → `PREVIS_FRAMES` to both `ref_video_1` of

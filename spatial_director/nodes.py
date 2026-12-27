@@ -234,10 +234,12 @@ class SpatialDirectorRender(io.ComfyNode):
         import warnings
         from .raster_backend import raster_session, CudaBackendError
         from .ray_engine import ray_session
+        from .frame_pool import pool_session
         backend = None
         try:
             with raster_session(gpu_acceleration) as backend:
-                with ray_session(backend) as rays:
+                # A CUDA raster session belongs to this process; its frames stay here.
+                with ray_session(backend) as rays, pool_session(backend is None):
                     try:
                         return cls._execute(**arguments)
                     finally:
@@ -248,7 +250,7 @@ class SpatialDirectorRender(io.ComfyNode):
                     cache.discard(key)
             warnings.warn(f'SpatialDirector CUDA failed; retrying on CPU: {exc}', RuntimeWarning)
             with raster_session(False) as backend:
-                with ray_session(backend) as rays:
+                with ray_session(backend) as rays, pool_session():
                     try:
                         return cls._execute(**arguments)
                     finally:
@@ -302,6 +304,10 @@ class SpatialDirectorRender(io.ComfyNode):
             base = None
         if base is None:
             camera, prompt = read_camera(storyboard_result)
+            from .camera import FPS
+            from .frame_pool import MIN_ITEMS, active_pool
+            if active_pool() is not None and duration * FPS >= MIN_ITEMS:
+                active_pool().start()  # the workers load while the cameras are planned
             with performance.measure('Scene analysis and smart camera'):
                 analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective,
                                          cinematic_motion=cinematic_motion,
