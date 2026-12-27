@@ -413,6 +413,7 @@ class CharacterMotion:
         self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions else {}
         self.timelines = {}
         self.results = []
+        self.skipped = []
         by_id = {entity.key: entity for entity in entities}
         if len(by_id) != len(entities):
             raise ValueError('character_actions require unique entity IDs')
@@ -436,7 +437,13 @@ class CharacterMotion:
             char_id, kind = action.get('char_id'), action.get('action')
             entity = self.by_id.get(char_id)
             if entity is None or not entity.is_human or not entity.present:
-                raise ValueError(f'{where}: character is missing or absent')
+                # A storyboard may address a subject that this take cannot animate as a person.
+                # Drop that one action and report it; the rest of the take stays valid.
+                reason = ('unknown char_id' if entity is None else
+                          'subject is not present in the take' if not entity.present else
+                          'subject is scene environment, not a character')
+                self.skipped.append(f'{where} for {char_id!r} ignored: {reason}')
+                continue
             start, end = action.get('start_s'), action.get('end_s')
             if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
                    for v in (start, end)) or start < 0 or end <= start or end > duration_s:

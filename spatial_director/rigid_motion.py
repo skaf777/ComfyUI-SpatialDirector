@@ -71,6 +71,117 @@ class RigidTrack:
         return entity
 
 
+TURN_RATE_DEG_S = 240.0  # same body turn rate as walking characters
+
+
+def _shortest(current, target):
+    """Continue ``current`` to ``target`` along the shorter arc, without wrapping."""
+    return current + ((target - current + 180.0) % 360.0 - 180.0)
+
+
+def rigid_actions_to_tracks(entities, document, duration):
+    """Let character_actions drive OBJECT subjects exactly as they drive people.
+
+    A rigid subject is a character of its scene. Its actions are compiled into the
+    standard object_tracks keyframes, so every later stage sees ordinary rigid motion.
+    The camera document is updated in place; returns notes for DIAGNOSTICS.
+    """
+    actions = document.get("character_actions")
+    if not isinstance(actions, list) or not actions:
+        return []
+    by_id = {entity.key: entity for entity in entities}
+    tracks = document.get("object_tracks")
+    authored = {raw.get("char_id") for raw in tracks if isinstance(raw, dict)} if isinstance(tracks, list) else set()
+    notes, remaining, grouped = [], [], {}
+    for index, action in enumerate(actions):
+        entity = by_id.get(action.get("char_id")) if isinstance(action, dict) else None
+        if entity is None or not entity.is_rigid or not entity.present:
+            remaining.append(action)
+        elif entity.key in authored:
+            notes.append(f"character_actions[{index}] for {entity.key!r} ignored: this subject already has an authored object_tracks entry")
+        else:
+            grouped.setdefault(entity.key, []).append((index, action))
+    if not grouped and len(remaining) == len(actions):
+        return notes
+    built = []
+    for key, entries in grouped.items():
+        entity = by_id[key]
+        center = tuple(float(value) for value in entity.center)
+        yaw, pitch, roll = float(entity.orientation_deg), float(entity.pitch_deg), float(entity.roll_deg)
+        keys = [(0.0, center, yaw, pitch, roll)]
+        for index, action in sorted(entries, key=lambda item: (item[1].get("start_s") if isinstance(item[1].get("start_s"), (int, float)) else 0)):
+            where = f"character_actions[{index}]"
+            start, end = action.get("start_s"), action.get("end_s")
+            if any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)
+                   for v in (start, end)) or start < 0 or end <= start or end > duration:
+                raise ValueError(f"{where}: invalid time interval")
+            start, end = float(start), float(end)
+            if start < keys[-1][0] - 1e-6:
+                raise ValueError(f"{where}: overlapping actions for {key}")
+            kind = action.get("action")
+            goal = None
+            heading = None
+            if kind == "turn":
+                angle = action.get("angle_deg")
+                if isinstance(angle, bool) or not isinstance(angle, (int, float)) or not math.isfinite(angle):
+                    raise ValueError(f"{where}: angle_deg must be finite")
+                heading = (float(angle), pitch)
+            elif kind in ("face_target", "approach"):
+                target = by_id.get(action.get("target_id"))
+                if target is None or not target.present or target is entity:
+                    raise ValueError(f"{where}: target is missing, absent or self")
+                offset = tuple(float(a) - b for a, b in zip(target.center, center))
+                length = math.sqrt(sum(value * value for value in offset))
+                if kind == "face_target":
+                    if length > 1e-9:
+                        heading = (math.degrees(math.atan2(offset[0], offset[2])), pitch)
+                else:
+                    distance = action.get("distance_m")
+                    if (isinstance(distance, bool) or not isinstance(distance, (int, float))
+                            or not math.isfinite(distance) or distance < 0):
+                        raise ValueError(f"{where}: distance_m must be a nonnegative finite number")
+                    if length > float(distance) + 1e-9:
+                        scale = (length - float(distance)) / length
+                        goal = tuple(c + o * scale for c, o in zip(center, offset))
+            elif kind == "move_to":
+                point = action.get("position_m")
+                if (not isinstance(point, (list, tuple)) or len(point) not in (2, 3)
+                        or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in point)):
+                    raise ValueError(f"{where}: position_m must be [x, z] or [x, y, z] metres")
+                goal = ((float(point[0]), center[1], float(point[1])) if len(point) == 2
+                        else tuple(float(value) for value in point))
+            else:
+                raise ValueError(f"{where}: unsupported action {kind!r}")
+            if start > keys[-1][0] + 1e-6:
+                keys.append((start, center, yaw, pitch, roll))
+            else:
+                start = keys[-1][0]
+            if goal is not None:
+                travel = tuple(g - c for g, c in zip(goal, center))
+                length = math.sqrt(sum(value * value for value in travel))
+                if length > 1e-9:
+                    # Like a walking character, the subject turns toward its direction of travel.
+                    new_yaw = _shortest(yaw, math.degrees(math.atan2(travel[0], travel[2])))
+                    new_pitch = math.degrees(math.asin(max(-1.0, min(1.0, travel[1] / length))))
+                    turn_time = min((end - start) / 2, max(abs(new_yaw - yaw), abs(new_pitch - pitch)) / TURN_RATE_DEG_S)
+                    if turn_time > 1e-3:
+                        part = turn_time / (end - start)
+                        keys.append((start + turn_time, tuple(c + t * part for c, t in zip(center, travel)), new_yaw, new_pitch, roll))
+                    center, yaw, pitch = goal, new_yaw, new_pitch
+            elif heading is not None:
+                yaw = _shortest(yaw, heading[0])
+            keys.append((end, center, yaw, pitch, roll))
+        if len(keys) > 1:
+            built.append({"char_id": key, "keyframes": [
+                {"time_s": t, "center_m": [round(value, 6) for value in c], "yaw_deg": y, "pitch_deg": p, "roll_deg": r}
+                for t, c, y, p, r in keys]})
+            notes.append(f"character_actions for OBJECT subject {key!r} were compiled into object_tracks ({len(keys)} keyframes)")
+    document["character_actions"] = remaining
+    if built:
+        document["object_tracks"] = (list(tracks) if isinstance(tracks, list) else []) + built
+    return notes
+
+
 class CombinedMotion:
     def __init__(self, entities, actions, raw_tracks, duration):
         from .character_motion import CharacterMotion
@@ -78,6 +189,7 @@ class CombinedMotion:
             raise ValueError("object_tracks must be an array")
         self.entities = entities
         self.rigid = {}
+        skipped_tracks = []
         by_id = {entity.key: entity for entity in self.entities}
         for raw in raw_tracks:
             if not isinstance(raw, dict):
@@ -85,10 +197,16 @@ class CombinedMotion:
             key = raw.get("char_id")
             entity = by_id.get(key)
             if entity is None or not entity.is_rigid or not entity.present or key in self.rigid:
-                raise ValueError(f"object_tracks has unknown, duplicate, absent or non-OBJECT char_id {key!r}")
+                # Drop only the unusable track and report it; the rest of the take stays valid.
+                reason = ('unknown char_id' if entity is None else
+                          'subject is not present in the take' if not entity.present else
+                          'subject is not an OBJECT' if not entity.is_rigid else 'duplicate track')
+                skipped_tracks.append(f'object_tracks entry for {key!r} ignored: {reason}')
+                continue
             self.rigid[key] = RigidTrack(entity, raw, duration)
         self.human = CharacterMotion(entities, actions, duration, rigid_tracks=self.rigid)
         self.results = self.human.results
+        self.skipped = skipped_tracks + list(self.human.skipped)
         self.timelines = dict(self.human.timelines)
         self.timelines.update(self.rigid)
 

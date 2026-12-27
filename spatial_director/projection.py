@@ -1289,6 +1289,8 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
     registry = EntityRegistry.from_scene(scene)
     initial_entities = scene_entities(scene, [], registry)
     try:
+        from .rigid_motion import rigid_actions_to_tracks
+        compiled_notes = rigid_actions_to_tracks(initial_entities, camera.document, duration_s)
         if "object_tracks" in camera.document:
             motion = CombinedMotion(initial_entities, camera.document.get("character_actions", []), camera.document["object_tracks"], duration_s)
         else:
@@ -1335,6 +1337,8 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
         if (isinstance(item, dict) and item.get("subject_type") == "OBJECT"
                 and item.get("moves_during_take") is True and item.get("char_id") not in tracked_objects):
             notes.append(f"OBJECT {item.get('char_id')!r} is marked as moving but has no object_tracks; its initial pose is held.")
+    notes.extend(compiled_notes)
+    notes.extend(getattr(motion, "skipped", ()))
     notes.extend(f"character action {result['index']}: {result['reason']}" for result in motion.results
                  if result['status'] != 'completed' and result['reason'])
     entities = scene_entities(scene, notes, registry)
