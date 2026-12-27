@@ -62,6 +62,17 @@ function footprint(entity) {
         [cx + rx * sx * hx + fx * sz * hz, cz + rz * sx * hx + fz * sz * hz]);
 }
 
+function sphereFootprint(entity) {
+    const [cx, , cz] = entity.center;
+    const [hx, , hz] = entity.half;
+    const r = entity.right, f = entity.forward;
+    return Array.from({ length: 48 }, (_, index) => {
+        const angle = 2 * Math.PI * index / 48;
+        const x = hx * Math.cos(angle), z = hz * Math.sin(angle);
+        return [cx + r[0] * x + f[0] * z, cz + r[2] * x + f[2] * z];
+    });
+}
+
 function horizontalFov(aspect, fovYDeg) {
     return 2 * Math.atan(Math.tan((fovYDeg * Math.PI) / 360) * aspect) * (180 / Math.PI);
 }
@@ -608,7 +619,7 @@ class DebugMap {
     }
 
     drawEntity(ctx, entity) {
-        const points = footprint(entity).map(([x, z]) => this.toScreen(x, z));
+        const points = (entity.primitive === "sphere" ? sphereFootprint(entity) : footprint(entity)).map(([x, z]) => this.toScreen(x, z));
         ctx.beginPath();
         ctx.moveTo(points[0][0], points[0][1]);
         for (let index = 1; index < points.length; index += 1) ctx.lineTo(points[index][0], points[index][1]);
