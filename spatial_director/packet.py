@@ -309,6 +309,33 @@ def _placement_line(item):
     return line
 
 
+def eye_above_base(item):
+    """Eye line of a character in metres above the base of its body box, or None.
+
+    eye_height_m is measured from the level the character stands or sits on in the take.
+    A seated body box starts above that level, so the value is re-based onto the box;
+    position.y + this value is then the eye level for every posture.
+    """
+    def real(value):
+        return None if isinstance(value, bool) or not isinstance(value, (int, float)) else float(value)
+    eye = real(item.get("eye_height_m"))
+    base = real(_dict(item.get("position")).get("y"))
+    height = real(_dict(item.get("size")).get("y"))
+    if eye is None or eye <= 0 or base is None or height is None or height <= 0:
+        return eye
+    sync = _dict(item.get("sync"))
+    ground = next((value for value in (real(_dict(sync.get(name)).get("y"))
+                                       for name in ("storyboard_take_start", "storyboard_initial"))
+                   if value is not None), None)
+    if ground is not None and abs(ground - base) > 1e-6:
+        rebased = ground + eye - base
+        if 0.5 * height <= rebased <= height:
+            eye = rebased
+    if eye > height:
+        eye = 0.92 * height
+    return round(eye, 4)
+
+
 def _character_line(item):
     if item.get("subject_type", "HUMAN") == "OBJECT":
         position, size = item["position"], item["size"]
@@ -324,7 +351,7 @@ def _character_line(item):
         "position " + _point(item.get("position")),
         "size " + _size(item.get("size")),
         "height_m " + _number(item.get("height_m")),
-        "eye_height_m " + _number(item.get("eye_height_m")),
+        "eye_height_m " + _number(eye_above_base(item)),
         "posture " + _text(item.get("posture")),
         "orientation_deg " + _number(item.get("orientation_deg")),
         "present_in_take " + _flag(item.get("present_in_take")),

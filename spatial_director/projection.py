@@ -13,7 +13,7 @@ from copy import deepcopy
 
 from .camera import DEFAULT_ASPECT, FPS, SUPPORTED_MODES, Camera, CameraError, CameraShot, Keyframe, SubjectKeyframe
 from .display_names import EntityRegistry, entity_id, scene_records
-from .packet import SCENE_SCHEMA
+from .packet import SCENE_SCHEMA, eye_above_base
 
 # Optical calibration applies only to the final projection, not camera placement.
 FOV_TANGENT_SCALE = 1.15
@@ -293,6 +293,12 @@ def _entity(item, kind, notes):
             if eye_height is None or eye_height <= 0:
                 eye_height = height
             notes.append(f"{label}: eye_height_m is missing; the eye line is taken at {eye_height:g} m.")
+        # One rule for every posture: the eye line is counted from the base of the body box.
+        fitted = eye_above_base(dict(item, eye_height_m=eye_height))
+        if fitted is not None and abs(fitted - eye_height) > 1e-6:
+            notes.append(f"{label}: eye line {eye_height:g} m does not fit the body box "
+                         f"(base {y:g} m, height {height:g} m); {fitted:g} m above the base is used.")
+            eye_height = fitted
     primitive = item.get("primitive_type") if isinstance(item.get("primitive_type"), str) else "box"
     if kind == "character" and item.get("subject_type", "HUMAN") == "HUMAN":
         primitive = "mannequin"
