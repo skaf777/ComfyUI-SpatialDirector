@@ -1136,3 +1136,17 @@ Uncommitted work on top of the one-entity stage:
 - Tests: `tests/test_audio_reference_binding.py` (19) plus updated transport expectations in
   `test_h3_delivery_guard.py` and `test_h3_restore.py`. Focused batch 290 tests with only the
   pre-existing `test_resolved_cinematic_scene` audio-task failure.
+
+### Wide Dolly Zoom (uncommitted)
+
+- `SpatialDirectorRender` has two appended inputs requested by the maintainer: `wide_dolly_zoom` (default OFF) and
+  `wide_dolly_amount` (0-100 %, default 100). OFF keeps every output and cache key unchanged.
+- `spatial_director/wide_dolly.py` runs last in `analyze_scene()`, after Smart Camera Placement and Cinematic
+  Motion. It keeps the look-at points, moves the camera back (optionally raised by 15 or 30 degrees) and widens
+  `fov_y_deg` until the present HUMAN characters are in frame in every sampled frame.
+- Candidates must pass the existing collision, face and occlusion checks. Among those with most characters in
+  frame, the one with the least foreground cover wins, e.g. a camera raised over a railing.
+- The mode ignores `PERSPECTIVE` and uses tangent scale 1.0 and barrel 0.0: DEBUG_DATA has no optical calibration
+  for INTERIOR scenes, so POVShift can reproduce the frame only through a plain lens.
+- Changed shots are exported to `CAMERA_JSON` as metric keyframes, like Cinematic Motion shots.
+- Tests: `tests/test_wide_dolly.py`.

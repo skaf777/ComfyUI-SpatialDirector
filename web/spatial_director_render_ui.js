@@ -10,11 +10,12 @@ const groups = [
     ["TAKE & REFERENCES", ["original_take", "reference_metadata"]],
     ["SYSTEM", ["gpu_acceleration", "debug_log"]],
 ];
-const main = ["cinematic_motion", "motion_strength", "perspective"];
+const main = ["cinematic_motion", "motion_strength", "perspective", "wide_dolly_zoom", "wide_dolly_amount"];
+const mainToggles = new Set(["cinematic_motion", "wide_dolly_zoom"]);
 const primary = ["storyboard_result", "scene_json", "duration"];
 const managed = new Set([...primary, ...main, ...groups.flatMap(([, fields, toggle]) => toggle ? [toggle, ...fields] : fields)]);
-const labels = { storyboard_result:"STORYBOARD_RESULT", scene_json:"SCENE_JSON", duration:"DURATION", cinematic_motion:"Cinematic Motion", motion_strength:"Motion Strength", perspective:"Perspective", contrast_previs:"Contrast Previs", proxy_opacity:"Proxy Opacity", proxy_edge_width:"Proxy Edge Width", full_spatial_context:"Full Spatial Context", ascii_spatial_map:"ASCII Spatial Map", report_object_occlusion:"Object Occlusion", peripheral_horizontal:"Horizontal", peripheral_left:"Left", peripheral_right:"Right", peripheral_vertical:"Vertical", original_take:"Original Take", reference_metadata:"Reference Metadata", gpu_acceleration:"GPU Acceleration", debug_log:"Debug Log" };
-const numbers = { motion_strength:[0,100,5,"%"], perspective:[0,100,.25,""], proxy_opacity:[0,100,1,"%"], proxy_edge_width:[1,12,1," px"], peripheral_horizontal:[0,90,1,"°"], peripheral_left:[0,90,1,"°"], peripheral_right:[0,90,1,"°"], peripheral_vertical:[0,90,1,"°"], duration:[0,Infinity,.1,""] };
+const labels = { storyboard_result:"STORYBOARD_RESULT", scene_json:"SCENE_JSON", duration:"DURATION", cinematic_motion:"Cinematic Motion", motion_strength:"Motion Strength", perspective:"Perspective", wide_dolly_zoom:"Wide Dolly Zoom", wide_dolly_amount:"Wide Amount", contrast_previs:"Contrast Previs", proxy_opacity:"Proxy Opacity", proxy_edge_width:"Proxy Edge Width", full_spatial_context:"Full Spatial Context", ascii_spatial_map:"ASCII Spatial Map", report_object_occlusion:"Object Occlusion", peripheral_horizontal:"Horizontal", peripheral_left:"Left", peripheral_right:"Right", peripheral_vertical:"Vertical", original_take:"Original Take", reference_metadata:"Reference Metadata", gpu_acceleration:"GPU Acceleration", debug_log:"Debug Log" };
+const numbers = { motion_strength:[0,100,5,"%"], perspective:[0,100,.25,""], wide_dolly_amount:[0,100,1,"%"], proxy_opacity:[0,100,1,"%"], proxy_edge_width:[1,12,1," px"], peripheral_horizontal:[0,90,1,"°"], peripheral_left:[0,90,1,"°"], peripheral_right:[0,90,1,"°"], peripheral_vertical:[0,90,1,"°"], duration:[0,Infinity,.1,""] };
 const textFields = new Set(["storyboard_result", "scene_json", "original_take", "reference_metadata"]);
 const widget = (node, id) => node.widgets?.find(w => w.name === id);
 const value = (node, id) => widget(node, id)?.value;
@@ -97,7 +98,7 @@ function normalize(id, input) {
 function rows(node) {
     const s = states.get(node), out = [];
     for (const id of primary) if (widget(node,id) && !linked(node,id)) out.push({kind:id === "duration" ? "number" : "text", id, label:labels[id], depth:0});
-    for (const id of main) if (widget(node,id)) out.push({kind:id === "cinematic_motion" ? "toggle" : "slider", id, label:labels[id], depth:0});
+    for (const id of main) if (widget(node,id)) out.push({kind:mainToggles.has(id) ? "toggle" : "slider", id, label:labels[id], depth:0});
     out.push({kind:"header", id:"ADVANCED", label:"ADVANCED", open:s.advanced, depth:0});
     if (s.advanced) for (const [id, fields, toggle] of groups) {
         const open = s.expanded.has(id);
@@ -113,7 +114,7 @@ function layout(node,width,top=0) {
 }
 function rounded(ctx,x,y,w,h,fill,stroke) { ctx.beginPath(); ctx.roundRect(x,y,Math.max(0,w),h,6); if(fill){ctx.fillStyle=fill;ctx.fill()} if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1;ctx.stroke()} }
 function drawToggle(ctx,x,y,on) { rounded(ctx,x,y,44,22,on?"#57bc4e":"#57595d"); ctx.beginPath(); ctx.fillStyle="#fff"; ctx.arc(x+(on?33:11),y+11,9,0,Math.PI*2); ctx.fill(); }
-function disabled(node,id) { return linked(node,id) || (id==="motion_strength" && !value(node,"cinematic_motion")) || (id?.startsWith("peripheral_") && id!=="peripheral_vision" && !value(node,"peripheral_vision")); }
+function disabled(node,id) { return linked(node,id) || (id==="motion_strength" && !value(node,"cinematic_motion")) || (id==="wide_dolly_amount" && !value(node,"wide_dolly_zoom")) || (id==="perspective" && !!value(node,"wide_dolly_zoom")) || (id?.startsWith("peripheral_") && id!=="peripheral_vision" && !value(node,"peripheral_vision")); }
 function format(id,v) { if (id==="perspective") return Number.isInteger(Number(v)) ? Number(v).toFixed(1) : String(v); return String(v ?? "")+(numbers[id]?.[3] || ""); }
 function sliderRange(ctx,r) { const reserve=Math.max(ctx.measureText(r.id==="perspective"?"100.00":"100%").width,40)+20; const start=Math.max(r.x+r.w*.47,r.x+ctx.measureText(r.label).width+24); return [Math.min(start,r.x+r.w-reserve-24),r.x+r.w-reserve]; }
 function paint(node,ctx,width,top) {

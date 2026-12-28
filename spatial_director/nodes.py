@@ -193,6 +193,26 @@ class SpatialDirectorRender(io.ComfyNode):
                     max=100,
                     step=5,
                     tooltip="Intensity of automatic camera motion; 0% keeps the existing behaviour."),
+                io.Boolean.Input(
+                    "wide_dolly_zoom",
+                    display_name="WIDE DOLLY ZOOM",
+                    optional=True,
+                    default=False,
+                    label_on="ON",
+                    label_off="OFF",
+                    tooltip="ON pulls the camera back and widens its lens to bring the whole cast into frame. "
+                            "PERSPECTIVE is not used in this mode. DEBUG_DATA carries the same camera to "
+                            "POVShift. OFF keeps the existing behaviour."),
+                io.Int.Input(
+                    "wide_dolly_amount",
+                    display_name="WIDE DOLLY AMOUNT (%)",
+                    optional=True,
+                    default=100,
+                    min=0,
+                    max=100,
+                    step=1,
+                    tooltip="0% is the original camera, 100% the widest view the solver found. "
+                            "DIAGNOSTICS lists the resulting distance and angle of every shot."),
             ],
             outputs=[
                 io.String.Output(display_name="PROMPT"),
@@ -227,7 +247,7 @@ class SpatialDirectorRender(io.ComfyNode):
         )
 
     @classmethod
-    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40) -> io.NodeOutput:
+    def execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, gpu_acceleration=False, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40, wide_dolly_zoom=False, wide_dolly_amount=100) -> io.NodeOutput:
         arguments = dict(locals())
         arguments.pop('cls')
         arguments.pop('gpu_acceleration')
@@ -257,11 +277,12 @@ class SpatialDirectorRender(io.ComfyNode):
                         rays.report()
 
     @classmethod
-    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40) -> io.NodeOutput:
+    def _execute(cls, storyboard_result, scene_json, duration, debug_log=False, report_object_occlusion=False, contrast_previs=False, perspective=PERSPECTIVE_DEFAULT, full_spatial_context=True, peripheral_vision=True, strict_visibility=None, peripheral_horizontal=DEFAULT_PERIPHERAL_HORIZONTAL, peripheral_vertical=DEFAULT_PERIPHERAL_VERTICAL, peripheral_left=None, peripheral_right=None, proxy_opacity=75, proxy_edge_width=4, ascii_spatial_map=False, original_take='', reference_metadata='', cinematic_motion=False, motion_strength=40, wide_dolly_zoom=False, wide_dolly_amount=100) -> io.NodeOutput:
         from .raster_backend import active_performance, track_cache
         performance = active_performance()
         trace = begin_render(debug_log, cls, storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, perspective, full_spatial_context, peripheral_vision, proxy_opacity, proxy_edge_width)
-        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map, cinematic_motion=cinematic_motion, motion_strength=motion_strength)
+        cache_key = PREVIS_RESULT.key(storyboard_result, scene_json, duration, report_object_occlusion, contrast_previs, full_spatial_context, peripheral_vision, perspective=perspective, peripheral_horizontal=peripheral_horizontal, peripheral_vertical=peripheral_vertical, peripheral_left=peripheral_left, peripheral_right=peripheral_right, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width, ascii_spatial_map=ascii_spatial_map, cinematic_motion=cinematic_motion, motion_strength=motion_strength,
+                                   wide_dolly_zoom=wide_dolly_zoom, wide_dolly_amount=wide_dolly_amount)
         try:
             from .resolved_cinematic_scene import RCS_VERSION
         except Exception:
@@ -272,7 +293,8 @@ class SpatialDirectorRender(io.ComfyNode):
             ensure_ascii=False).encode('utf-8')).hexdigest()
         base_key = PREVIS_BASE.key(storyboard_result, scene_json, duration, False, contrast_previs, True,
                                    perspective=perspective, proxy_opacity=proxy_opacity, proxy_edge_width=proxy_edge_width,
-                                   cinematic_motion=cinematic_motion, motion_strength=motion_strength)
+                                   cinematic_motion=cinematic_motion, motion_strength=motion_strength,
+                                   wide_dolly_zoom=wide_dolly_zoom, wide_dolly_amount=wide_dolly_amount)
         track_cache(PREVIS_RESULT, cache_key)
         cached = PREVIS_RESULT.get(cache_key)
         if cached is not None:
@@ -311,7 +333,8 @@ class SpatialDirectorRender(io.ComfyNode):
             with performance.measure('Scene analysis and smart camera'):
                 analysis = analyze_scene(read_scene(scene_json), camera, duration, perspective,
                                          cinematic_motion=cinematic_motion,
-                                         motion_strength=motion_strength)
+                                         motion_strength=motion_strength,
+                                         wide_dolly_zoom=wide_dolly_zoom, wide_dolly_amount=wide_dolly_amount)
             if analysis["frame_count"] == 0:
                 raise ValueError("SpatialDirector Render: DURATION is 0 or missing, so there are no previs frames "
                                  "to render.")
@@ -370,7 +393,8 @@ class SpatialDirectorRender(io.ComfyNode):
                                                  full_spatial_context, peripheral_vision=False,
                                                  perspective=perspective,
                                                  cinematic_motion=cinematic_motion,
-                                                 motion_strength=motion_strength)
+                                                 motion_strength=motion_strength,
+                                                 wide_dolly_zoom=wide_dolly_zoom, wide_dolly_amount=wide_dolly_amount)
         track_cache(PREVIS_DESCRIPTION, description_key)
         prepared = PREVIS_DESCRIPTION.get(description_key)
         if prepared is None:

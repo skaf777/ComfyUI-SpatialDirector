@@ -1719,7 +1719,7 @@ def _correction_text(placement, subject, people, cardinal, final_keyframes, name
         if foreground and target:
             return (f'Over-the-shoulder composition over the {side} shoulder of {label(foreground)}, '
                     f'looking at {label(target)}.')
-    if status == 'corrected' and authored and final_keyframes:
+    if status == 'corrected' and authored and final_keyframes and not placement.get('wide_dolly'):
         first_authored = authored[0]
         position = getattr(first_authored, 'position_m', None)
         fov = getattr(first_authored, 'fov_y_deg', None)

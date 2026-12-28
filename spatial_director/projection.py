@@ -1311,10 +1311,15 @@ def prepare_camera(camera, scene, duration_s, motion=None, projection=None, regi
                   shots, notes, placement)
 
 
-def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=False, motion_strength=0):
+def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=False, motion_strength=0,
+                  wide_dolly_zoom=False, wide_dolly_amount=100):
     from .character_motion import CharacterMotion
     from .rigid_motion import CombinedMotion
-    if perspective is None:
+    if wide_dolly_zoom:
+        # A plain lens: DEBUG_DATA readers rebuild the camera from position, look-at and fov_y_deg alone.
+        from .wide_dolly import WIDE_PROJECTION
+        profile = WIDE_PROJECTION
+    elif perspective is None:
         profile = LEGACY_PROJECTION
     else:
         profile = perspective if isinstance(perspective, ProjectionProfile) else projection_profile(perspective)
@@ -1361,9 +1366,13 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
                 projection=profile,
                 strength=motion_strength,
             )
+    if wide_dolly_zoom:
+        from .wide_dolly import apply_wide_dolly
+        camera = apply_wide_dolly(camera, initial_entities, duration_s, active_motion, wide_dolly_amount,
+                                  scene.get("scene_type", "INTERIOR"))
     camera_document = camera.document
-    if any((camera.placement.get(shot.shot_id) or {}).get("cinematic_motion")
-           for shot in camera.shots):
+    if any(record.get("cinematic_motion") or record.get("wide_dolly")
+           for record in (camera.placement.get(shot.shot_id) or {} for shot in camera.shots)):
         from .cinematic_motion import export_camera_document
         camera_document = export_camera_document(camera)
     notes = list(camera.notes)

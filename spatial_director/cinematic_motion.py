@@ -638,8 +638,8 @@ def export_camera_document(camera):
         return document
     for index, shot in enumerate(camera.shots):
         record = camera.placement.get(shot.shot_id) or {}
-        meta = record.get("cinematic_motion")
-        if not meta or index >= len(raw_shots) or not isinstance(raw_shots[index], dict):
+        changed = record.get("cinematic_motion") or record.get("wide_dolly")
+        if not changed or index >= len(raw_shots) or not isinstance(raw_shots[index], dict):
             continue
         raw = raw_shots[index]
         metric = {key: deepcopy(value) for key, value in raw.items()
