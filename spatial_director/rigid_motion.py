@@ -71,6 +71,35 @@ class RigidTrack:
         return entity
 
 
+class SeatTrack(RigidTrack):
+    """A chair carried by the turns of the person sitting in it.
+
+    The chair turns about the person by the same angle at every moment. Its keyframes hold only
+    the start and the end of each turn, so the written track stays short.
+    """
+
+    def __init__(self, entity, occupant, duration):
+        self.scene_pose = (tuple(entity.center), entity.orientation_deg, entity.pitch_deg, entity.roll_deg)
+        self.pivot = occupant.entity.center
+        self.turns = occupant.turns()
+        times = sorted({0.0} | {t for turn in self.turns for t in (turn.start_s, turn.end_s)})
+        keyframes = []
+        for t in times:
+            center, yaw, pitch, roll = self.values_at(t)
+            keyframes.append({"time_s": round(t, 6), "center_m": [round(value, 4) for value in center],
+                              "yaw_deg": round(yaw, 3), "pitch_deg": pitch, "roll_deg": roll})
+        self.document = {"char_id": entity.key, "keyframes": keyframes}
+        super().__init__(entity, self.document, duration)
+
+    def values_at(self, t):
+        center, yaw, pitch, roll = self.scene_pose
+        turned = sum(turn.turned_at(t) for turn in self.turns)
+        x, z = center[0] - self.pivot[0], center[2] - self.pivot[2]
+        c, s = math.cos(math.radians(turned)), math.sin(math.radians(turned))
+        return ((self.pivot[0] + x * c + z * s, center[1], self.pivot[2] - x * s + z * c),
+                yaw + turned, pitch, roll)
+
+
 TURN_RATE_DEG_S = 240.0  # same body turn rate as walking characters
 
 
@@ -124,6 +153,7 @@ def rigid_actions_to_tracks(entities, document, duration):
     standard object_tracks keyframes, so every later stage sees ordinary rigid motion.
     The camera document is updated in place; returns notes for DIAGNOSTICS.
     """
+    from .character_motion import seat_of, yaw as body_yaw
     actions = document.get("character_actions")
     if not isinstance(actions, list) or not actions:
         return []
@@ -131,8 +161,20 @@ def rigid_actions_to_tracks(entities, document, duration):
     tracks = document.get("object_tracks")
     authored = {raw.get("char_id") for raw in tracks if isinstance(raw, dict)} if isinstance(tracks, list) else set()
     notes, remaining, grouped = [], [], {}
+    moving = {action.get("char_id") for action in actions if isinstance(action, dict)} - authored
     for index, action in enumerate(actions):
         entity = by_id.get(action.get("char_id")) if isinstance(action, dict) else None
+        if (entity is not None and entity.is_human and entity.present
+                and action.get("action") in ("turn", "face_target")):
+            # A person whose chair has its own commands rides on it, so their turn belongs to the chair too.
+            seat = seat_of(entity, entities)
+            if seat is not None and seat.key in moving:
+                action = {**action, "char_id": seat.key}
+                angle = action.get("angle_deg")
+                if isinstance(angle, (int, float)) and not isinstance(angle, bool):
+                    action["angle_deg"] = angle + seat.orientation_deg - body_yaw(entity)
+                notes.append(f"character_actions[{index}] for {entity.key!r} is performed together with {seat.key!r}")
+                entity = seat
         if entity is None or not entity.is_rigid or not entity.present:
             remaining.append(action)
         elif entity.key in authored:
@@ -333,6 +375,11 @@ class CombinedMotion:
             except ValueError as error:
                 skipped_tracks.append(f"object_tracks entry for {key!r} ignored: {error}")
         self.human = CharacterMotion(entities, actions, duration, rigid_tracks=self.rigid)
+        for key, person in self.human.turned_seats.items():
+            if key not in self.rigid:  # the storyboard's own track for the chair has priority
+                seat = SeatTrack(by_id[key], self.human.timelines[person], duration)
+                self.rigid[key] = seat
+                self.clean_tracks.append(seat.document)
         self.results = self.human.results
         self.skipped = skipped_tracks + list(self.human.skipped)
         self.timelines = dict(self.human.timelines)

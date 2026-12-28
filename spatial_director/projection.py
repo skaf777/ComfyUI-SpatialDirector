@@ -932,6 +932,8 @@ def _correction_note(shot, keyframes, corrected, offsets, clamped):
 # This preserves the authored orientation, field of view and relative motion exactly.
 METRIC_MAX_SHIFT = 3.0
 METRIC_STEP = 0.1
+METRIC_TRAVEL_M = 1.0  # a longer move is an approach through the scene
+METRIC_PASSING_S = 0.5  # how long a person leaving the frame may be covered on the way
 
 
 def _metric_offsets():
@@ -1016,6 +1018,31 @@ def _metric_visibility_ok(keyframes, times, targets, entities, aspect, motion=No
     return True
 
 
+def _ignore_passing(keyframes, times, targets, entities, aspect, motion=None):
+    """Targets without people who are briefly covered while an approaching camera leaves them behind.
+
+    Such a person was clearly seen at the start and is out of the frame at the end. Moving the whole path
+    for them would spoil the final position, so only longer occlusions count. Returns (targets, char_ids).
+    """
+    travel = sum(_length(_sub(b.position_m, a.position_m)) for a, b in zip(keyframes, keyframes[1:]))
+    if travel < METRIC_TRAVEL_M or len(times) < 2:
+        return targets, []
+    leaving = {entity.key for entity in targets[0]} - {entity.key for entity in targets[-1]}
+    covered = {}
+    for index, (time, relevant) in enumerate(zip(times, targets)):
+        for entity in relevant:
+            if entity.key in leaving and not _metric_visibility_ok(keyframes, [time], [[entity]], entities, aspect, motion):
+                covered.setdefault(entity.key, []).append(index)
+    step = (times[-1] - times[0]) / (len(times) - 1)
+    passing = {key: set(found) for key, found in covered.items()
+               if 0 not in found and len(found) * step <= METRIC_PASSING_S}
+    if not passing:
+        return targets, []
+    kept = [[entity for entity in relevant if index not in passing.get(entity.key, ())]
+            for index, relevant in enumerate(targets)]
+    return kept, sorted(passing)
+
+
 def _escape_moving_objects(keyframes, path_times, sample_path_times, times, targets, sample_times, sample_targets,
                            entities, collision_entities, aspect, motion):
     """Move the camera path outside large moving objects, still aimed at the authored points.
@@ -1061,6 +1088,11 @@ def _prepare_metric(shot, entities, aspect, duration_s, motion=None):
     visible = _metric_visibility_ok(authored, times, targets, entities, aspect, motion)
     if clear and visible:
         return authored, "ok", None
+    if clear:
+        kept, passing = _ignore_passing(authored, times, targets, entities, aspect, motion)
+        if passing and _metric_visibility_ok(authored, times, kept, entities, aspect, motion):
+            return authored, "ok", (f"{shot.shot_id}: metric camera kept as authored; {', '.join(passing)} briefly "
+                                    "covered while leaving the frame.")
     # Search on sampled frame times, then verify the chosen shift on every frame.
     sample_times = _sample_times(times)
     sample_path_times = _sample_times(path_times)
@@ -1335,6 +1367,10 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
             camera.document["object_tracks"] = motion.clean_tracks
         else:
             motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
+            if motion.turned_seats:
+                # A seated person's chair turns with them and is published like any other moving object.
+                motion = CombinedMotion(initial_entities, camera.document["character_actions"], [], duration_s)
+                camera.document["object_tracks"] = motion.clean_tracks
     except (ValueError, TypeError) as error:
         raise CameraError(f"SpatialDirector Render: invalid character_actions: {error}") from error
     active_motion = motion if any(track.segments for track in motion.timelines.values()) else None

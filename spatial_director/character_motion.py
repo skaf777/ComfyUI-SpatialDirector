@@ -57,6 +57,8 @@ def transformed_entity(entity, position, angle):
     result.forward = (math.sin(angle), 0.0, math.cos(angle))
     return result
 
+SEAT_MAX_HALF_M = 0.8  # a larger OBJECT is not a single person's chair
+
 
 @dataclass(frozen=True)
 class Turn:
@@ -74,6 +76,11 @@ class Turn:
         t = (time_s - self.start_s) / (self.end_s - self.start_s)
         t = t * t * (3.0 - 2.0 * t)
         return (self.start_deg + shortest_turn(self.start_deg, self.end_deg) * t) % 360.0
+
+    def turned_at(self, time_s):
+        """Signed angle covered by this turn so far."""
+        t = min(1.0, max(0.0, (time_s - self.start_s) / (self.end_s - self.start_s)))
+        return shortest_turn(self.start_deg, self.end_deg) * t * t * (3.0 - 2.0 * t)
 
     def state_at(self, time_s):
         return self.position, self.angle_at(time_s)
@@ -371,6 +378,77 @@ class CharacterTrack:
     def moves(self):
         return [segment for segment in self.segments if isinstance(segment, Move)]
 
+    def turns(self):
+        return [segment for segment in self.segments if isinstance(segment, Turn)]
+
+
+def _holds(item, person):
+    """Is the person's centre inside this object's footprint?"""
+    x, z = person.center[0] - item.center[0], person.center[2] - item.center[2]
+    return (abs(x * item.right[0] + z * item.right[2]) <= item.half[0]
+            and abs(x * item.forward[0] + z * item.forward[2]) <= item.half[2])
+
+
+def carrier_of(person, entities):
+    """The OBJECT subject this person sits in or rides on in the scene pose, or None.
+
+    A person can never walk into such a footprint, so the scene pose decides for the whole take.
+    """
+    carriers = [item for item in obstacles_for(person, entities) if item.is_rigid and _holds(item, person)]
+    return min(carriers, default=None, key=lambda item: math.hypot(item.center[0] - person.center[0],
+                                                                   item.center[2] - person.center[2]))
+
+
+def seat_of(person, entities):
+    """The carrier when it is a chair of this person alone: only such an object turns with its sitter."""
+    seat = carrier_of(person, entities)
+    if seat is None or max(seat.half[0], seat.half[2]) > SEAT_MAX_HALF_M:
+        return None
+    if any(other is not person and other.is_human and other.present and _holds(seat, other) for other in entities):
+        return None
+    return seat
+
+
+class RideTrack(CharacterTrack):
+    """A person carried by a moving OBJECT: the place on it and the angle to it stay the same."""
+
+    def __init__(self, entity, carrier):
+        super().__init__(entity)
+        self.carrier = carrier
+        start = carrier.entity
+        offset = tuple(a - b for a, b in zip(entity.center, start.center))
+        self.offset = tuple(sum(a * b for a, b in zip(offset, axis))
+                            for axis in (start.right, start.up, start.forward))
+        self.segments = list(carrier.segments)
+
+    @property
+    def has_movement(self):
+        return self.carrier.has_movement
+
+    @property
+    def has_turn(self):
+        return self.carrier.has_turn
+
+    def state_at(self, time_s):
+        item = self.carrier.entity_at(time_s)
+        position = tuple(item.center[i] + sum(value * axis[i] for value, axis in
+                                              zip(self.offset, (item.right, item.up, item.forward)))
+                         for i in range(3))
+        return position, (self.initial_deg + item.orientation_deg - self.carrier.entity.orientation_deg) % 360.0
+
+
+class _RidePlan:
+    """Known positions of a carried person, for others who approach or face them."""
+
+    moves = ()
+
+    def __init__(self, track):
+        self.track = track
+
+    def position_at(self, time_s):
+        position = self.track.state_at(time_s)[0]
+        return position[0], position[2]
+
 
 class _PositionPlan:
     """Known horizontal positions of one character while routes are being planned."""
@@ -412,8 +490,9 @@ class CharacterMotion:
         self.entities = entities
         self.rigid_tracks = rigid_tracks or {}
         self.duration_s = duration_s
-        self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions else {}
+        self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions or self.rigid_tracks else {}
         self.timelines = {}
+        self.turned_seats = {}  # OBJECT key -> key of the person whose turns carry it
         self.results = []
         by_id = {entity.key: entity for entity in entities}
         if len(by_id) != len(entities):
@@ -421,6 +500,17 @@ class CharacterMotion:
         self.by_id = by_id
         commands = self._read_commands(actions, duration_s)
         self.positions = {key: _PositionPlan(entity) for key, entity in by_id.items() if entity.is_human}
+        self.rides = {}
+        for entity in entities if self.rigid_tracks else ():
+            carrier = carrier_of(entity, entities) if entity.is_human and entity.present else None
+            if carrier is not None and carrier.key in self.rigid_tracks:
+                self.rides[entity.key] = RideTrack(entity, self.rigid_tracks[carrier.key])
+                self.positions[entity.key] = _RidePlan(self.rides[entity.key])
+        ridden = [command for command in commands if command['char_id'] in self.rides]
+        for command in ridden:
+            self.skipped.append(f"character_actions[{command['index']}] for {command['char_id']!r} ignored: this person "
+                                f"is carried by {self.rides[command['char_id']].carrier.entity.key!r}, which has its own movement")
+        commands = [command for command in commands if command['char_id'] not in self.rides]
         self.plans = self._plan_movements(commands)
         self._build(commands)
         self.results.sort(key=lambda item: item['index'])
@@ -686,7 +776,9 @@ class CharacterMotion:
 
     def _turn_clear(self, entity, start_s, end_s):
         position = self.positions[entity.key].position_at(start_s)
-        obstacles = self._movement_obstacles(entity, start_s, end_s, self.positions)
+        seat = seat_of(entity, self.entities)
+        obstacles = [item for item in self._movement_obstacles(entity, start_s, end_s, self.positions)
+                     if seat is None or item.key != seat.key]
         return segment_clear(position, position, obstacles, self.radii[entity.key], gap=0.0)
 
     def _target_angle(self, command, position):
@@ -731,6 +823,9 @@ class CharacterMotion:
                 if clear:
                     turn = Turn(start, end, initial_angle, angle, initial_position)
                     track.add(turn)
+                    seat = seat_of(entity, self.entities)
+                    if seat is not None:
+                        self.turned_seats[seat.key] = entity.key
                     final_position, final_angle = turn.state_at(end)
                     result.update(status='completed', final_position_m=list(final_position),
                                   final_orientation_deg=final_angle)
@@ -771,7 +866,7 @@ class CharacterMotion:
             else:
                 result['reason'] = plan['reason']
             results.append(result)
-        self.timelines = tracks
+        self.timelines = {**tracks, **self.rides}
         self.results = results
 
     # --- per-frame state ---------------------------------------------------------------------------------------------

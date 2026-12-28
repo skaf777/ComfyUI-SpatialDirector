@@ -19,13 +19,23 @@ MAX_BYTES = 10 * 1024**3
 _LOCK = threading.RLock()
 
 
-def code_fingerprint():
-    digest = hashlib.sha256()
+def _read_code_fingerprint():
+    # The prefix retires entries of earlier versions, which hashed the files at render time.
+    digest = hashlib.sha256(b"loaded-code\0")
     root = Path(__file__).resolve().parent
     for path in sorted(root.rglob('*.py')):
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
+
+
+# Read once, when ComfyUI loads the node pack: files edited afterwards are not the code that is running,
+# and a result of the running code must never be stored under their fingerprint.
+_LOADED_CODE = _read_code_fingerprint()
+
+
+def code_fingerprint():
+    return _LOADED_CODE
 
 
 def _npy(value):

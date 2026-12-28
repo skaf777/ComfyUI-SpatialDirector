@@ -119,7 +119,7 @@ def _character_states(analysis):
     trajectories = {}
     for frame in analysis["frames"]:
         entries = {}
-        for entity in frame.get("scene_entities", ()):
+        for entity in frame.get("scene_entities", analysis["entities"]):
             if not entity.is_human or not entity.present:
                 continue
             angle = math.degrees(math.atan2(entity.forward[0], entity.forward[2])) % 360.0
@@ -138,6 +138,9 @@ def debug_payload(analysis, scene_json):
     shots = [_shot_entry(index, view, analysis["placement"])
              for index, view in enumerate(analysis["shots"], 1)]
     states, trajectories = _character_states(analysis)
+    # A person carried by a moving object has no action of their own, yet moves.
+    animated = analysis.get("animated_object_ids", [])
+    acted = bool(analysis.get("character_motion") or animated)
     payload = {
         "schema": DEBUG_SCHEMA,
         "scene_schema": analysis["scene_schema"],
@@ -152,15 +155,16 @@ def debug_payload(analysis, scene_json):
         "shots": shots,
         "frames": _frame_slots(analysis, {entry["shot_id"]: entry["index"] for entry in shots}),
         "character_orientations": [{key: value["orientation_deg"] for key, value in frame.items()}
-                                   for frame in states] if analysis.get("character_motion") else [],
-        "character_states": states if analysis.get("character_motion") else [],
-        "character_trajectories": trajectories if analysis.get("character_motion") else {},
+                                   for frame in states] if acted else [],
+        "character_states": states if acted else [],
+        "character_trajectories": trajectories if acted else {},
         "character_motion": analysis.get("character_motion", []),
     }
     if analysis.get("scene", {}).get("scene_type") in ("SPACE", "SURFACE"):
         payload["scene_type"] = analysis["scene"]["scene_type"]
         payload["projection"] = analysis["projection"]
-        payload["animated_object_ids"] = analysis.get("animated_object_ids", [])
+    if animated or analysis.get("scene", {}).get("scene_type") in ("SPACE", "SURFACE"):
+        payload["animated_object_ids"] = animated
         payload["object_states"] = [{entity.key: {"center_m": _point(entity.center),
                                     "yaw_deg": entity.orientation_deg,
                                     "pitch_deg": entity.pitch_deg, "roll_deg": entity.roll_deg}

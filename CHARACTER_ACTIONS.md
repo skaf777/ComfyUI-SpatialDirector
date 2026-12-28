@@ -47,6 +47,18 @@ A 180-degree turn chooses the negative direction. Turns use smoothstep interpola
 Turns are checked against obstacles with the mannequin's enclosing radius and hold the previous orientation when
 blocked.
 
+## Seated people and moving objects
+
+Every entry of `characters` accepts the four actions, `HUMAN` and `OBJECT` alike. Actions of an `OBJECT` are compiled
+into `object_tracks`; an `OBJECT` does not avoid obstacles, has no speed limit, and sees its target at its scene position.
+
+- A person whose centre lies in the footprint of an `OBJECT` chair (at most 1.6 m wide, holding nobody else) can `turn`
+  and `face_target`. The chair turns with them, about the person, and appears in `object_tracks`.
+- If the chair has its own actions, the person rides on it, and the person's `turn` and `face_target` are performed by both.
+- A person on any `OBJECT` with an authored `object_tracks` entry is carried by it; their own actions are reported as ignored.
+- `move_to` and `approach` of a seated person stay `blocked`: give them to the chair.
+- Scene furniture, shared seats and larger objects still block a turn.
+
 ## Movement
 
 Movement uses the deterministic A* search in `navigation.py`:

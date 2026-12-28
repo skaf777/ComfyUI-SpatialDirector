@@ -41,6 +41,11 @@ CHARACTER_PALETTE = (
 )
 
 # Box corners in the local frame, then faces as quads wound outwards.
+# Surfaces sharing one plane (a deck on the floor, two box tops at one height) are ordered for the picture only.
+COINCIDENT_GAP_M = 0.001
+COINCIDENT_MIN_AREA = 1e-3
+COINCIDENT_STEP = 3e-4  # relative depth; rounding in the depth buffer stays below it
+COINCIDENT_MAX_RANK = 8
 BOX_CORNERS = ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
                (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))
 BOX_QUADS = ((4, 5, 6, 7), (1, 0, 3, 2), (5, 1, 2, 6), (0, 4, 7, 3), (3, 7, 6, 2), (0, 1, 5, 4))
@@ -646,7 +651,59 @@ def _warp(buffer, width, height, distortion):
     return buffer[source_y, source_x]
 
 
-def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_previs=False):
+def coincident_surfaces(mesh, ranges):
+    """Nearness factor per mesh part, or None when no two surfaces share one plane.
+
+    Two faces in one plane have equal depth up to rounding, so the picture flips between them in
+    stripes. The smaller surface is taken as lying on the larger one. People are left alone.
+    """
+    chosen = [np.arange(start, end) for entity, start, end in ranges
+              if end > start and not (entity.is_character and not entity.is_rigid)]
+    if not chosen:
+        return None
+    chosen = np.concatenate(chosen)
+    corners = mesh.vertices[mesh.triangles[chosen]].astype(np.float64)
+    size = np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1) / 2
+    keep = size > COINCIDENT_MIN_AREA
+    corners, size = corners[keep], size[keep]
+    normals, parts = mesh.normals[chosen][keep].astype(np.float64), mesh.parts[chosen][keep]
+    low, high, centers = corners.min(axis=1), corners.max(axis=1), corners.mean(axis=1)
+    area = np.bincount(parts, weights=size, minlength=int(mesh.parts.max()) + 1)
+    below = {}
+    for index in range(len(parts)):
+        # The smaller part of each pair looks for the larger one under it.
+        larger = (area[parts] > area[parts[index]]) | ((area[parts] == area[parts[index]]) & (parts < parts[index]))
+        other = np.nonzero(larger & (normals @ normals[index] > 0.99999))[0]
+        if not len(other):
+            continue
+        other = other[np.abs((centers[other] - centers[index]) @ normals[index]) < COINCIDENT_GAP_M]
+        overlap = np.minimum(high[other], high[index]) - np.maximum(low[other], low[index])
+        shared = (overlap.min(axis=1) > -COINCIDENT_GAP_M) & ((overlap > COINCIDENT_GAP_M).sum(axis=1) >= 2)
+        if shared.any():
+            below.setdefault(int(parts[index]), set()).update(int(value) for value in parts[other[shared]])
+    if not below:
+        return None
+    rank = np.zeros(len(area), dtype=np.int32)
+    for part in sorted(below, key=lambda value: (-area[value], value)):
+        rank[part] = min(COINCIDENT_MAX_RANK, 1 + max(rank[value] for value in below[part]))
+    return (1.0 + COINCIDENT_STEP * rank).astype(np.float32)
+
+
+def _nearer_mesh(mesh, position, nearness):
+    """Pull parts towards the eye along their own view rays: only the depth order changes, not the outline."""
+    result = Mesh.__new__(Mesh)
+    for name in ("triangles", "normals", "centers", "colors", "parts"):
+        setattr(result, name, getattr(mesh, name))
+    factor = np.ones(len(mesh.vertices), dtype=np.float32)
+    factor[mesh.triangles] = nearness[mesh.parts][:, None]
+    eye = np.asarray(position, dtype=np.float32)
+    moved = factor != 1.0
+    result.vertices = mesh.vertices.copy()
+    result.vertices[moved] = eye + (mesh.vertices[moved] - eye) / factor[moved][:, None]
+    return result
+
+
+def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_previs=False, nearness=None):
     inner_width, inner_height, _, _ = _warp_indices(width, height, pose.distortion)
     inner_pose = copy(pose)
     inner_pose.tan_half *= inner_height / height
@@ -660,7 +717,15 @@ def _render_buffers(pose, mesh, width, height, background, floor=True, contrast_
         depth = np.zeros((inner_height, inner_width), dtype=np.float32)
     surface = np.zeros((inner_height, inner_width), dtype=np.int32)
     normals = np.zeros((inner_height, inner_width, 3), dtype=np.float32)
-    _rasterize(image, depth, surface, normals, inner_pose, mesh, inner_width, inner_height)
+    # A surface lying exactly on the floor covers it: the floor is drawn a hair further away.
+    floor_depth = depth.copy()
+    depth /= 1.0 + COINCIDENT_STEP
+    drawn = mesh if nearness is None else _nearer_mesh(mesh, pose.position, nearness)
+    _rasterize(image, depth, surface, normals, inner_pose, drawn, inner_width, inner_height)
+    empty = surface == 0
+    depth[empty] = floor_depth[empty]
+    if nearness is not None:
+        depth[~empty] /= nearness[surface[~empty] - 1]
     return tuple(_warp(buffer, width, height, pose.distortion)
                  for buffer in (image, depth, surface, normals))
 
@@ -700,7 +765,7 @@ def _fog(image, depth):
 
 
 def render_frame(frame, mesh, width, height, background, contrast_previs=False, visual_proxies=(), character_ids=(),
-                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None, jit_collector=None, floor=True):
+                 proxy_opacity=75, proxy_edge_width=4, *, wall_lut=None, jit_collector=None, floor=True, nearness=None):
     if frame["position"] is None:
         rgb = background.copy()
         if wall_lut is not None:
@@ -710,7 +775,8 @@ def render_frame(frame, mesh, width, height, background, contrast_previs=False, 
     pose = CameraPose(frame["position"], frame["target"], frame["fov_y_deg"],
                       tangent_scale=projection.get("fov_tangent_scale"),
                       distortion=projection.get("barrel_distortion"))
-    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, floor=floor, contrast_previs=contrast_previs)
+    image, depth, surface, normals = _render_buffers(pose, mesh, width, height, background, floor=floor, contrast_previs=contrast_previs,
+                                                     nearness=nearness)
     picture_codes = wall_lut[surface] if wall_lut is not None else None
     jit_proxies = [] if jit_collector is not None else None
     _fog(image, depth)
@@ -781,6 +847,9 @@ class PrevisDrawer:
             self.options = {}
         if analysis.get("scene", {}).get("scene_type") == "SPACE":
             self.options["floor"] = False
+        nearness = coincident_surfaces(mesh, ranges)
+        if nearness is not None:
+            self.options["nearness"] = nearness
         self.wall_lut = self.bindings = self.min_picture_count = self.wall_notes = None
         if return_spatial_masks:
             registry = analysis.get("entity_registry")
