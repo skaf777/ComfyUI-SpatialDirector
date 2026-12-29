@@ -39,7 +39,12 @@ gallery.selectedId = '1';
 gallery.renderDetail();
 assert.match(gallery.detail.children[1].textContent, /A.*Picture 1.*CONFIRMED/s);
 gallery.contextChanged = true;
-assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'PENDING');
+gallery.contextVerified = false;
+gallery.render();
+assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'ANALYZED');
+assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[1]), 'FAILED');
+assert.strictEqual(gallery.cardStatus({card_id:'new'}), 'PENDING');
+assert.match(gallery.status.textContent, /1 analyzed.*1 failed.*current inputs unverified/);
 gallery.directorBindings = [
     {card_uuid:'1', shot_id:'S02', time_s:1.5, role:'START'},
     {card_uuid:'1', shot_id:'S03', time_s:4, role:'ACTION'},
@@ -91,5 +96,30 @@ async function checkReviewButtons() {
     assert.strictEqual(calls[1].action, 'retry');
     assert.strictEqual(calls[1].card_id, '2');
 }
-checkReviewButtons().then(() => console.log('Autonomous gallery status and review tests passed'))
+async function checkStatusRefresh() {
+    const saved = {...gallery.autonomousState, library_id:'TEST'};
+    const library = {name:'library', value:'TEST'};
+    gallery.node.widgets.push(library);
+    gallery.autonomousState = saved;
+    api.fetchApi = async () => { throw new Error('offline'); };
+    await gallery.refreshAutonomous();
+    assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'ANALYZED');
+    assert.match(gallery.status.textContent, /status update unavailable/);
+    library.value = 'OTHER';
+    await gallery.refreshAutonomous();
+    assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'UNKNOWN');
+    assert.doesNotMatch(gallery.status.textContent, /awaiting analysis|0 analyzed/);
+
+    library.value = 'TEST';
+    let finishOld;
+    api.fetchApi = () => new Promise(resolve => { finishOld = resolve; });
+    const oldRequest = gallery.refreshAutonomous();
+    api.fetchApi = async () => ({ok:true, json:async () => saved});
+    await gallery.refreshAutonomous();
+    finishOld({ok:true, json:async () => ({library_id:'TEST', cards:{}})});
+    await oldRequest;
+    assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'ANALYZED');
+    assert.doesNotMatch(gallery.status.textContent, /status update unavailable/);
+}
+checkReviewButtons().then(checkStatusRefresh).then(() => console.log('Autonomous gallery status and review tests passed'))
     .catch(error => { console.error(error); process.exitCode = 1; });

@@ -255,10 +255,13 @@ export class ShotGallery {
                 this.render();
             }
             const baseline = this.verifiedSignature || this.unverifiedSignature;
-            if (baseline && baseline !== analysisSignature(this.node) && !this.contextChanged) {
-                this.contextVerified = false;
-                this.contextChanged = true;
-                this.render();
+            if (baseline) {
+                const changed = baseline !== analysisSignature(this.node);
+                if (changed !== this.contextChanged) {
+                    this.contextChanged = changed;
+                    this.contextVerified = !changed && Boolean(this.verifiedSignature);
+                    this.render();
+                }
             }
         }, 1500);
         const previousRemoval = node.onRemoved;
@@ -524,15 +527,19 @@ export class ShotGallery {
     }
 
     async refreshAutonomous(render = true) {
+        const request = this.stateRequest = Symbol();
         if (!this.autonomousToggle || !Boolean(widgetValue(this.node, "autonomous"))) {
             this.autonomousState = null;
+            this.stateUnavailable = false;
         } else {
             const name = widgetValue(this.node, "library");
+            if (this.autonomousState?.library_id !== name) this.autonomousState = null;
             const signature = analysisSignature(this.node);
             try {
                 const state = await call("/autonomous_state?library=" + encodeURIComponent(name));
-                if (name !== widgetValue(this.node, "library")) return;
+                if (request !== this.stateRequest || name !== widgetValue(this.node, "library")) return;
                 this.autonomousState = state;
+                this.stateUnavailable = false;
                 const current = analysisSignature(this.node);
                 const key = "sd-autonomous-analysis-v2:" + name + ":" + state?.context_hash;
                 let saved = null;
@@ -564,7 +571,8 @@ export class ShotGallery {
                     this.contextChanged = Boolean(this.unverifiedSignature && this.unverifiedSignature !== current);
                 }
             } catch (_) {
-                this.autonomousState = null;
+                if (request !== this.stateRequest || name !== widgetValue(this.node, "library")) return;
+                this.stateUnavailable = true;
                 this.contextVerified = false;
             }
         }
@@ -576,9 +584,8 @@ export class ShotGallery {
             return String(card.analysis_status || "PENDING");
         }
         const entry = this.autonomousState?.cards?.[card.card_id];
-        if (!entry) return "PENDING";
-        if (this.contextChanged) return "PENDING";
-        return entry.status || "PENDING";
+        if (entry?.status) return entry.status;
+        return this.autonomousState && !this.stateUnavailable ? "PENDING" : "UNKNOWN";
     }
 
     pickFiles() {
@@ -683,11 +690,13 @@ export class ShotGallery {
         const review = cards.filter((card) => this.cardStatus(card) === "REVIEW").length;
         const pending = cards.filter((card) => this.cardStatus(card) === "PENDING").length;
         this.setStatus(
-            `${cards.length} photograph${cards.length === 1 ? "" : "s"} \u00b7 ${analyzed} analyzed`
+            `${cards.length} photograph${cards.length === 1 ? "" : "s"}`
+            + (this.autonomousToggle && widgetValue(this.node, "autonomous") && !this.autonomousState ? "" : ` \u00b7 ${analyzed} analyzed`)
             + (failed ? ` \u00b7 ${failed} failed` : "")
             + (review ? ` \u00b7 ${review} review` : "")
             + (pending ? ` \u00b7 ${pending} awaiting analysis` : "")
-            + (this.autonomousState?.context_hash && !this.contextVerified && !this.contextChanged ? " \u00b7 last run; context unverified" : "")
+            + (this.stateUnavailable ? " \u00b7 status update unavailable; click ↻ to retry"
+                : this.autonomousState?.context_hash && !this.contextVerified ? " \u00b7 last run; current inputs unverified" : "")
             + (active !== cards.length ? ` \u00b7 ${active} active` : "")
             + ` \u00b7 revision ${manifest.revision ?? 0}`
             + ` \u00b7 content ${manifest.content_revision ?? 0}`);
@@ -798,7 +807,7 @@ export class ShotGallery {
         const text = make("div", "white-space:pre-wrap", detail);
         this.detail.append(head, text);
         if (entry?.key && this.autonomousToggle && widgetValue(this.node, "autonomous")
-            && !this.contextChanged && !this.autonomousState.busy && !this.reviewSaving) {
+            && !this.contextChanged && !this.stateUnavailable && !this.autonomousState.busy && !this.reviewSaving) {
             this.addReviewControls(head, card, entry);
         }
     }
