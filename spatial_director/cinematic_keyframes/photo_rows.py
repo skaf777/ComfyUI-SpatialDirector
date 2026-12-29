@@ -33,6 +33,7 @@ def ready_catalog(manifest, refs, images, system_prompt, skill, settings):
                    skill_hash=disk.sha256_text(analysis.skill_section(skill)),
                    options=opts, schema=analysis.SCHEMA)
     name = library.resolve_library_name(manifest['library_id'])
+    context = cache.photo_context(name, context)
     context_hash = cache.digest(context)
     try:
         cat = catalog.load(name,context_hash)
@@ -157,19 +158,28 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
                     top_p=settings['top_p'],max_tokens=settings['max_tokens'],
                     provider='DeepSeek', thinking=settings.get('thinking', 'OFF') if name == 'writer' else 'OFF')
         body.update(extra)
-        def signature(payload):
-            return cache.digest(['photo_rows_2',name,base,payload,cat['catalog_hash'],settings['seed']])
-        sig=signature(body)
+        def signature(payload, seed):
+            return cache.digest(['photo_rows_2',name,base,payload,cat['catalog_hash'],seed])
+        seed = settings['seed'] if name == 'writer' else 0
+        sig=signature(body, seed)
         folder=cache.root().parent/'photo_rows_v1'/name
         path=folder/(sig+'.json')
         with disk._key_lock('photo_rows:'+sig):
             read_key, read_path = sig, path
-            if body['max_tokens'] > 8192 and not path.exists():
-                # Previous versions capped both stages. A completed answer is still usable.
-                old_key = signature({**body, 'max_tokens': 8192})
-                old_path = folder/(old_key+'.json')
-                if old_path.is_file():
-                    read_key, read_path = old_key, old_path
+            if not path.exists():
+                # Previous releases keyed the plan by seed and capped both token budgets.
+                budgets = [body['max_tokens']]
+                if body['max_tokens'] > 8192:
+                    budgets.append(8192)
+                for budget in budgets:
+                    for prior_seed in dict.fromkeys((seed, settings['seed'])):
+                        candidate = signature({**body, 'max_tokens': budget}, prior_seed)
+                        candidate_path = folder/(candidate+'.json')
+                        if candidate_path.is_file():
+                            read_key, read_path = candidate, candidate_path
+                            break
+                    if read_key != sig:
+                        break
             try:
                 entry=json.loads(read_path.read_text(encoding='utf-8'))
                 if entry['key']!=read_key or entry['checksum']!=cache.digest(entry['value']):
@@ -188,7 +198,7 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
                 result=parse(value)
             except (ValueError, KeyError, TypeError, IndexError) as error:
                 raise ValueError(f'{name.upper()}: {error}') from error
-            if not hit:
+            if not hit or (name == 'director' and read_key != sig):
                 disk.atomic_write_json(path,dict(key=sig,value=value,checksum=cache.digest(value)))
             return result
     def parse(calls):

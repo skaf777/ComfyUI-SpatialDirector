@@ -32,7 +32,7 @@ const AUTONOMOUS_COLORS = { PENDING: MUTED, ANALYZING: "#e4ca58", REPAIRING: "#e
 const ANALYSIS_INPUTS = new Set([
     "system_prompt", "keyframe_skill", "storyboard_input",
     "provider", "base_url", "model", "temperature", "top_p", "top_k", "max_tokens",
-    "seed", "image_analysis_thinking", "timeout", "image_analysis_size", "image_quality", "max_request_mb",
+    "image_analysis_thinking", "timeout", "image_analysis_size", "image_quality", "max_request_mb",
     ...Array.from({ length: 9 }, (_, index) => "image_" + (index + 1)),
 ]);
 
@@ -77,15 +77,15 @@ function contextSignature(node, analysisOnly = false) {
         if (!current || visited.has(current.id)) return null;
         visited.add(current.id);
         const root = current === node;
-        const values = (current.widgets || []).filter((entry) =>
-            entry.name !== "api_key" && entry.name !== "shot_gallery"
-            && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
+        const relevant = ({ name }) => name !== "api_key" && name !== "shot_gallery"
+            && (!root || (name !== "seed" && name !== "control_after_generate"))
+            && (!analysisOnly || !root || ANALYSIS_INPUTS.has(name));
+        const values = (current.widgets || []).filter(relevant)
             .map((entry) => {
                 if (sharedPhotoCache && root && entry.name === "image_analysis_thinking") return [entry.name, "OFF"];
                 return [entry.name, analysisOnly ? analysisText(entry.value, root ? entry.name : input) : entry.value];
             });
-        const links = (current.inputs || []).filter((entry) =>
-            entry.name !== "api_key" && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
+        const links = (current.inputs || []).filter(relevant)
             .map((entry) => {
                 const link = current.graph?.links?.[entry.link];
                 return link ? [entry.name, link.origin_slot,

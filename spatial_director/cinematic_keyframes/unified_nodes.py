@@ -246,7 +246,7 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 io.Int.Input("max_tokens", default=8192, min=1, max=131072, step=1,
                              display_name="MAX TOKENS"),
                 io.Int.Input("seed", default=0, min=0, max=0xFFFFFFFFFFFFFFFF, step=1,
-                             display_name="SEED"),
+                             display_name="SEED", tooltip="Seed for prompt generation. Changing it reuses saved photo descriptions."),
                 io.Combo.Input("thinking", options=list(vision_director.THINKING_MODES),
                                default="AUTO", display_name="THINKING",
                                tooltip="Thinking mode for prompt generation. Autonomous photo "
@@ -410,7 +410,7 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                                 context_hash=context_hash, skill=director_skill, provider=provider,
                                 base_url=base_url, model=model, api_key=api_key,
                                 temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
-                                seed=seed, thinking=thinking, timeout=timeout, max_request_mb=max_request_mb)
+                                seed=0, thinking=thinking, timeout=timeout, max_request_mb=max_request_mb)
                             director_event([b for b in bindings if not b['alternative']])
                             text += '\n\n' + report
                             return io.NodeOutput(json.dumps(plan, ensure_ascii=False), ExecutionBlocker(None),

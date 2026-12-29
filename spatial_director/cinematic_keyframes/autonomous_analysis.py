@@ -252,13 +252,14 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
     context = {'references': reference_data, 'bindings': bindings, 'characters': characters,
                'system_prompt_hash': director_cache.sha256_text(system_prompt),
                'skill_hash': director_cache.sha256_text(section), 'options': options, 'schema': SCHEMA}
+    context = cache.photo_context(name, context)
     context_hash = cache.digest(context)
     scope = cache.review_scope(context)
     # Effort changes how we request missing descriptions. Never resend a completed
     # photo if the model, images, scene, instructions and all other settings match.
     modes = ('OFF', *vision_client.DEEPSEEK_EFFORTS, 'ON', 'AUTO') if provider == 'DeepSeek' else (
         ('ON', 'AUTO') if options['thinking'] == 'OFF' else ())
-    reuse_contexts = [{**context, 'options': {**options, 'thinking': mode}}
+    reuse_contexts = [{**context, 'options': {**context['options'], 'thinking': mode}}
                       for mode in modes if mode != options['thinking']]
     lines = ['AUTONOMOUS — STAGE 2A', f'Library: {name}', f'Active cards: {len(cards)}', f'References: {len(references)}']
     workers = min(4, len(cards)) if provider == 'DeepSeek' else 1
@@ -303,7 +304,7 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
         payload, _ = vision_client.build_payload(model, [
             {'role': 'system', 'content': system_prompt.strip() + '\n\n' + section},
             {'role': 'user', 'content': content}], provider=provider, temperature=temperature,
-            top_p=top_p, top_k=top_k, max_tokens=max_tokens, seed=seed, thinking=thinking)
+            top_p=top_p, top_k=top_k, max_tokens=max_tokens, thinking=thinking)
         if vision_client.request_bytes(payload) > limit:
             raise ValueError('request exceeds MAX REQUEST MB; lower IMAGE ANALYSIS SIZE or raise the limit')
         if native_chat:

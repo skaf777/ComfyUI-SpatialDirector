@@ -83,6 +83,12 @@ class PhotoRowsTests(unittest.TestCase):
              mock.patch.object(photo_rows.stage, 'build_autonomous_keyframe_data', side_effect=lambda doc, *args: json.dumps(doc)):
             _, data, report = photo_rows.run(dict(duration_s=2), {}, dict(cards=cards, catalog_hash='a'),
                 '[AUTONOMOUS_DIRECTOR]d[/AUTONOMOUS_DIRECTOR][AUTONOMOUS_H3_PROMPTER]w[/AUTONOMOUS_H3_PROMPTER]', settings, '', raw, send=send)
+            settings['seed'] += 1
+            changed = {}
+            photo_rows.run(dict(duration_s=2), {}, dict(cards=cards, catalog_hash='a'),
+                '[AUTONOMOUS_DIRECTOR]d[/AUTONOMOUS_DIRECTOR][AUTONOMOUS_H3_PROMPTER]w[/AUTONOMOUS_H3_PROMPTER]', settings, '', changed, send=send)
+            self.assertEqual((changed['director']['cache'], changed['writer']['cache']), ('HIT', 'MISS'))
+            self.assertEqual(len(sent), 3)
         writer = json.loads(sent[1]['messages'][1]['content'])
         self.assertEqual(sent[0]['thinking'], {'type': 'disabled'})
         self.assertEqual(sent[1]['thinking'], {'type': 'enabled'})

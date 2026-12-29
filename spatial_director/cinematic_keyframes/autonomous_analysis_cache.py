@@ -50,6 +50,33 @@ def review_scope(context):
     return digest({**context, 'options': {**context['options'], 'thinking': 'OFF'}})
 
 
+def photo_context(library_id, context):
+    """Keep photo keys independent of the prompt seed, including pre-upgrade reviews and retries."""
+    options = context['options']
+    neutral = {**context, 'options': {**options, 'seed': 0}}
+    scope = review_scope(neutral)
+    directory = root() / 'photo_namespaces' / digest(library_id)
+    path = directory / (scope + '.json')
+    with director_cache._key_lock(str(path)):
+        try:
+            namespace_seed = json.loads(path.read_text(encoding='utf-8'))['seed']
+        except FileNotFoundError:
+            # Old catalogs and manual review keys include their original seed. Keep
+            # that namespace only when the old state or catalog matches this context.
+            namespace_seed = 0
+            if options['seed'] != 0:
+                previous = read_state(library_id) or {}
+                legacy_hash = digest(context)
+                legacy_catalog = root() / 'catalogs' / digest(library_id) / (legacy_hash + '.json')
+                if (previous.get('context_hash') == legacy_hash or
+                        previous.get('review_scope') == review_scope(context) or legacy_catalog.is_file()):
+                    namespace_seed = options['seed']
+            director_cache.atomic_write_json(path, {'seed': namespace_seed})
+    if type(namespace_seed) is not int:
+        raise ValueError('Invalid photo cache namespace')
+    return {**context, 'options': {**options, 'seed': namespace_seed}}
+
+
 def raw_path(key):
     return root() / 'raw_failed' / (key + '.json')
 

@@ -70,6 +70,31 @@ class GalleryAnalysisTests(unittest.TestCase):
         self.assertNotIn('<Picture 3>', [x.get('text') for x in parts])
         self.assertIn('Ambiguous identities: 3', self.run_analysis(images=[None]*9))
 
+    def test_seed_only_changes_reuse_photos_and_catalog(self):
+        from spatial_director.cinematic_keyframes import photo_rows
+        # Simulate the old format before associating this gallery with its saved seed.
+        with mock.patch.object(cache, 'photo_context', side_effect=lambda name, ctx: ctx):
+            _, old_catalog, old_hash = self.run_analysis(seed=953, return_catalog=True)
+        _, adopted, adopted_hash = self.run_analysis(seed=953, return_catalog=True)
+        self.assertEqual(adopted_hash, old_hash)
+        report, current, current_hash = self.run_analysis(seed=777, return_catalog=True)
+        self.assertEqual(current_hash, old_hash)
+        self.assertEqual(current['cards'], old_catalog['cards'])
+        self.assertEqual(adopted['catalog_hash'], current['catalog_hash'])
+        self.assertIn('API requests: 0', report)
+        opts = dict(provider='OpenAI Compatible / Local', base_url='http://localhost/v1', model='mock',
+                    temperature=.7, top_p=.95, top_k=0, max_tokens=1024, seed=888, thinking='AUTO', timeout=10,
+                    image_analysis_size='512 px', image_quality=90, max_request_mb=0)
+        ready = photo_rows.ready_catalog(library.copy_manifest_for_runtime('TEST'),
+            {'characters': [{'char_id': 'a', 'name': 'A'}]}, [], 'system',
+            '[AUTONOMOUS_ANALYSIS]analyze[/AUTONOMOUS_ANALYSIS]', opts)
+        self.assertEqual(ready['catalog_hash'], old_catalog['catalog_hash'])
+        library.add_images('TEST', [{'filename':'yellow.png', 'data':picture('yellow')}])
+        report = self.run_analysis(seed=888)
+        self.assertIn('Visual requests: 1', report)
+        self.assertEqual(self.calls[-1]['seed'], 0)
+        self.assertEqual(len(self.calls), 4)
+
     def test_turning_photo_thinking_off_keeps_only_matching_descriptions(self):
         self.run_analysis(thinking='ON')
         saved = cache.read_state('TEST')['cards']
@@ -432,6 +457,7 @@ class GalleryAnalysisTests(unittest.TestCase):
             card_review.apply(payload)
         self.assertIsNone(ready())
         opts['thinking'] = 'LOW'
+        opts['seed'] = 52
         self.run_analysis(take=take, **opts)
         reviewed = ready()
         self.assertNotEqual(reviewed['catalog_hash'], initial['catalog_hash'])
