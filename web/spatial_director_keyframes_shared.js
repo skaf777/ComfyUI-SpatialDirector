@@ -1539,7 +1539,7 @@ export class CollapsibleSections {
         for (const section of this.sections) {
             const root = make("div", [
                 "display:flex", "flex-direction:column", "width:100%", "box-sizing:border-box",
-                `color:${COLOR}`, `font:${FONT}`, "overflow:hidden",
+                "padding:0 10px", `color:${COLOR}`, `font:${FONT}`, "overflow:hidden",
             ].join(";"));
             const button = make("button", [
                 "display:flex", "align-items:center", "gap:6px", "width:100%",
@@ -1561,6 +1561,8 @@ export class CollapsibleSections {
             const headerWidget = this.node.addDOMWidget(
                 `sd_section_${section.id}`, `SD_SECTION_${section.id.toUpperCase()}`,
                 root, {
+                    // ComfyUI subtracts twice this margin from the allocated height.
+                    margin: 0,
                     serialize: false,
                     hideOnZoom: false,
                     getValue: () => "",

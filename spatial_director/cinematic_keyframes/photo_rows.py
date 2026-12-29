@@ -108,9 +108,24 @@ def checked_prompt(text, count):
 def request(url,body,key,timeout):
     res=client._request_json(client.endpoint(url,'/chat/completions'),method='POST',
                              payload=body,api_key=key,timeout=timeout)
-    choice=res['choices'][0]
-    if choice.get('finish_reason') not in ('stop','tool_calls'):
-        raise ValueError('Incomplete model output')
+    choices = res.get('choices') if isinstance(res, dict) else None
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError('DeepSeek returned no completion choices.')
+    choice = choices[0]
+    reason = choice.get('finish_reason')
+    if reason not in ('stop', 'tool_calls'):
+        details = [f"finish_reason={reason or 'missing'}", f"MAX TOKENS={body['max_tokens']}"]
+        usage = res.get('usage') or {}
+        for field in ('prompt_tokens', 'completion_tokens'):
+            if isinstance(usage, dict) and isinstance(usage.get(field), int):
+                details.append(f'{field}={usage[field]}')
+        hint = {'length': 'The output or context token limit was reached.',
+                'content_filter': 'DeepSeek filtered the response.',
+                'insufficient_system_resource': 'DeepSeek ran out of resources. Run again to resume.',
+                'aborted': 'DeepSeek interrupted generation. Run again to resume.'}
+        raise ValueError(f"{hint.get(reason, 'DeepSeek returned an unfinished response.')} ({', '.join(details)})")
+    if not isinstance(choice.get('message'), dict):
+        raise ValueError('DeepSeek returned no completion message.')
     return choice['message']
 
 
@@ -139,24 +154,40 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
         messages=[dict(role='system',content=system),
                   dict(role='user',content=json.dumps(data,ensure_ascii=False,separators=(',',':')))]
         body,_=client.build_payload(settings['model'],messages,temperature=settings['temperature'],
-                    top_p=settings['top_p'],max_tokens=min(8192,settings['max_tokens']),
+                    top_p=settings['top_p'],max_tokens=settings['max_tokens'],
                     provider='DeepSeek', thinking=settings.get('thinking', 'OFF') if name == 'writer' else 'OFF')
         body.update(extra)
-        sig=cache.digest(['photo_rows_2',name,base,body,cat['catalog_hash'],settings['seed']])
-        path=cache.root().parent/'photo_rows_v1'/name/(sig+'.json')
+        def signature(payload):
+            return cache.digest(['photo_rows_2',name,base,payload,cat['catalog_hash'],settings['seed']])
+        sig=signature(body)
+        folder=cache.root().parent/'photo_rows_v1'/name
+        path=folder/(sig+'.json')
         with disk._key_lock('photo_rows:'+sig):
+            read_key, read_path = sig, path
+            if body['max_tokens'] > 8192 and not path.exists():
+                # Previous versions capped both stages. A completed answer is still usable.
+                old_key = signature({**body, 'max_tokens': 8192})
+                old_path = folder/(old_key+'.json')
+                if old_path.is_file():
+                    read_key, read_path = old_key, old_path
             try:
-                entry=json.loads(path.read_text(encoding='utf-8'))
-                if entry['key']!=sig or entry['checksum']!=cache.digest(entry['value']):
-                    raise ValueError('Cache integrity error: '+str(path))
+                entry=json.loads(read_path.read_text(encoding='utf-8'))
+                if entry['key']!=read_key or entry['checksum']!=cache.digest(entry['value']):
+                    raise ValueError('Cache integrity error: '+str(read_path))
                 value=entry['value']
                 hit=True
             except FileNotFoundError:
-                msg=send(base,body,api_key,settings['timeout'])
+                try:
+                    msg=send(base,body,api_key,settings['timeout'])
+                except (ValueError, client.VisionClientError) as error:
+                    raise ValueError(f'{name.upper()}: {error}') from error
                 value=msg.get('tool_calls') if name=='director' else msg.get('content')
                 hit=False
             raw[name]=dict(cache='HIT' if hit else 'MISS',response=value)
-            result=parse(value)
+            try:
+                result=parse(value)
+            except (ValueError, KeyError, TypeError, IndexError) as error:
+                raise ValueError(f'{name.upper()}: {error}') from error
             if not hit:
                 disk.atomic_write_json(path,dict(key=sig,value=value,checksum=cache.digest(value)))
             return result
