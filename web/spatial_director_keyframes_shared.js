@@ -308,12 +308,14 @@ export class ShotGallery {
         ].join(";"));
         root.style.setProperty("--comfy-widget-min-height", "320px");
 
-        const bar = make("div", "display:flex;gap:6px;align-items:center;flex:0 0 auto");
+        const bar = make("div", "display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:0 0 auto");
         this.toggle = this.button("CINEMATIC KEYFRAMES: ON", () => this.toggleSwitch(),
             "The single shared switch. OFF excludes the gallery from directing but keeps the "
             + "photographs and their stored descriptions.");
         this.toggle.style.fontWeight = "700";
         const addButton = this.button("ADD IMAGES", () => this.pickFiles());
+        const clearButton = this.button("DELETE ALL", () => this.removeAllCards(),
+            "Delete all photographs and their stored analyses from this gallery");
         const reloadButton = this.button("\u21bb", () => this.refresh(), "Reload the gallery");
         bar.append(this.toggle);
         if (this.node.comfyClass === VISION_V2_NODE || this.node.type === VISION_V2_NODE) {
@@ -326,7 +328,7 @@ export class ShotGallery {
             this.autonomousToggle.style.fontWeight = "700";
             bar.append(this.autonomousToggle);
         }
-        bar.append(addButton, reloadButton);
+        bar.append(addButton, clearButton, reloadButton);
 
         this.fileInput = document.createElement("input");
         this.fileInput.type = "file";
@@ -531,27 +533,36 @@ export class ShotGallery {
     }
 
     async upload(fileList) {
-        if (!fileList || !fileList.length) return;
+        if (!fileList || !fileList.length || this.uploading) return;
         const name = ensureGalleryId(this.node);
         if (!name) return;
-        this.setStatus(`Uploading ${fileList.length} image(s)\u2026`);
-        const images = [];
-        for (const file of fileList) {
-            const data = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
-                reader.onerror = () => reject(new Error(`cannot read ${file.name}`));
-                reader.readAsDataURL(file);
-            });
-            images.push({ filename: file.name, data });
-        }
+        const files = Array.from(fileList);
+        let added = 0;
+        let current = null;
+        this.uploading = true;
         try {
-            await postJSON("/create", { library: name }).catch(() => null);
-            this.manifest = await postJSON("/add", { library: name, images });
-            this.render();
-            this.setStatus(`Added ${images.length} image(s). Descriptions appear after the Vision Director analyses them.`);
+            await postJSON("/create", { library: name });
+            for (const file of files) {
+                current = file;
+                this.setStatus(`Uploading ${added + 1} of ${files.length}: ${file.name}\u2026`);
+                const data = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+                    reader.onerror = () => reject(new Error(`cannot read ${file.name}`));
+                    reader.readAsDataURL(file);
+                });
+                this.manifest = await postJSON("/add", {
+                    library: name, images: [{ filename: file.name, data }],
+                });
+                added++;
+                this.render();
+            }
+            this.setStatus(`Added ${added} image(s). Descriptions appear after the Vision Director analyses them.`);
         } catch (error) {
-            this.setStatus(String(error.message || error), true);
+            const where = current ? ` Failed at ${current.name}.` : "";
+            this.setStatus(`Added ${added} of ${files.length} image(s).${where} ${error.message || error}`, true);
+        } finally {
+            this.uploading = false;
         }
     }
 
@@ -562,6 +573,22 @@ export class ShotGallery {
         try {
             this.manifest = await postJSON("/delete", { library: name, card_ids: [card.card_id] });
             if (this.selectedId === card.card_id) this.selectedId = "";
+            this.render();
+        } catch (error) {
+            this.setStatus(String(error.message || error), true);
+        }
+    }
+
+    async removeAllCards() {
+        const name = widgetValue(this.node, "library");
+        const cards = this.manifest?.cards || [];
+        if (!name || !cards.length) return;
+        if (!window.confirm(`Delete all ${cards.length} photographs and their stored analyses?`)) return;
+        try {
+            this.manifest = await postJSON("/delete", {
+                library: name, card_ids: cards.map((card) => card.card_id),
+            });
+            this.selectedId = "";
             this.render();
         } catch (error) {
             this.setStatus(String(error.message || error), true);
