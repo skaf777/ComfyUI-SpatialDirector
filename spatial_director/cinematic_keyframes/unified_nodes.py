@@ -25,6 +25,7 @@ import comfy.utils
 
 from . import director_cache, autonomous as autonomous_module, autonomous_analysis
 from . import autonomous_director
+from . import photo_overrides as manual_photos
 from . import library as store
 from . import vision_client, vision_director
 from .contracts import (BindingDocument, KeyframeContractError, build_keyframe_data,
@@ -628,12 +629,20 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
         )
 
 
-def _timeline_output(positive, document: dict, text: str) -> io.NodeOutput:
+def _timeline_output(positive, document: dict, text: str, editor=None) -> io.NodeOutput:
+    preview = {"text": [text], "sd_keyframe_timeline": [document]}
+    if editor:
+        preview["sd_photo_editor"] = [editor]
+        for guide, original in zip(document['guides'], editor['originals']):
+            if guide['card_id'] != original and guide.get('status') == 'APPLIED':
+                guide['photo_source'] = 'user'
+                text += f"\nManual photo: {guide['shot_id']} | Frame {guide['frame_index']} | {guide['code']}"
+        preview['text'] = [text]
     return io.NodeOutput(
         positive,
         json.dumps(document, ensure_ascii=False, indent=2),
         text,
-        ui={"text": [text], "sd_keyframe_timeline": [document]},
+        ui=preview,
     )
 
 
@@ -668,6 +677,8 @@ class SpatialDirectorKeyframeControlV2(io.ComfyNode):
                                 tooltip="Optional SPATIAL_FACTS_JSON from the same Render for the "
                                         "structured spatial check. Without it the check reports "
                                         "UNVERIFIED."),
+                io.String.Input("photo_overrides", default="", optional=True,
+                                tooltip="Photo numbers selected on the timeline."),
             ],
             outputs=[
                 io.Conditioning.Output(display_name="positive"),
@@ -680,15 +691,16 @@ class SpatialDirectorKeyframeControlV2(io.ComfyNode):
 
     @classmethod
     def execute(cls, positive, latent, vae, keyframe_data="", debug_data="",
-                spatial_facts_json="") -> io.NodeOutput:
+                spatial_facts_json="", photo_overrides="") -> io.NodeOutput:
         try:
             raw = json.loads(keyframe_data)
         except (ValueError, TypeError):
             raw = None
         if isinstance(raw, dict) and raw.get("schema") == autonomous_module.DATA_SCHEMA:
             packet = autonomous_module.load_autonomous_keyframe_data(keyframe_data)
+            packet, editor = manual_photos.autonomous_packet(packet, photo_overrides)
             result, document, text = autonomous_module.execute_autonomous(positive, latent, vae, packet)
-            return _timeline_output(result, document, text)
+            return _timeline_output(result, document, text, editor)
 
         try:
             packet = load_keyframe_data(keyframe_data)
@@ -705,7 +717,8 @@ class SpatialDirectorKeyframeControlV2(io.ComfyNode):
                 spatial_facts_json, enabled=False, include_take=True)
             return _timeline_output(result_positive, document, text)
 
+        bindings, editor = manual_photos.shot_bindings(packet, photo_overrides, debug_data)
         result_positive, document, text = run_keyframe_control(
-            positive, latent, vae, manifest, packet.bindings, debug_data,
+            positive, latent, vae, manifest, bindings, debug_data,
             spatial_facts_json, enabled=True, include_take=True)
-        return _timeline_output(result_positive, document, text)
+        return _timeline_output(result_positive, document, text, editor)

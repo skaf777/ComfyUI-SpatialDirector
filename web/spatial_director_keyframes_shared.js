@@ -1150,6 +1150,8 @@ export class TimelinePreview {
             || (this.previewTime === this.duration ? this.segments.findLast((item) => item.end === this.duration) : null);
         const frame = this.fps > 0 && this.frameCount > 0
             ? Math.min(Math.floor(this.previewTime * this.fps), this.frameCount - 1) : null;
+        this.currentGuide = segment?.keys.findLast(key => key.frame_index <= frame) || segment?.guide || null;
+        this.onGuideSelected?.(this.currentGuide);
         if (!segment) {
             this.previewImage.replaceChildren();
             this.currentImage = null;
@@ -1201,6 +1203,8 @@ export class TimelinePreview {
     }
 
     clear(message) {
+        this.currentGuide = null;
+        this.onGuideSelected?.(null);
         this.track.style.display = "none";
         this.track.replaceChildren();
         if (this.raf) cancelAnimationFrame(this.raf);
@@ -1218,6 +1222,8 @@ export class TimelinePreview {
     }
 
     applyTimeline(document) {
+        this.currentGuide = null;
+        this.onGuideSelected?.(null);
         if (typeof document === "string") document = readJSON(document);
         if (!document || typeof document !== "object") {
             this.timeline = null;

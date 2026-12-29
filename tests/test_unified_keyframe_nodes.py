@@ -232,7 +232,7 @@ class RegistrationAndSchemaTests(unittest.TestCase):
         self.assertEqual(schema.category, "SpatialDirector")
         self.assertEqual([argument.id for argument in schema.inputs],
                          ["positive", "latent", "vae", "keyframe_data", "debug_data",
-                          "spatial_facts_json"])
+                          "spatial_facts_json", "photo_overrides"])
         self.assertEqual([output.display_name for output in schema.outputs],
                          ["positive", "KEYFRAME_TIMELINE", "DIAGNOSTICS"])
 
@@ -459,15 +459,27 @@ class KeyframeControlV2Tests(UnifiedTestCase):
         return [[torch.zeros(1, 10, 5120), {"minimax_refs": []}]]
 
     def run_control(self, keyframe_data, *, positive=None, latent=None, vae=None,
-                    debug_data=None):
+                    debug_data=None, photo_overrides=""):
         return SpatialDirectorKeyframeControlV2.execute(
             positive=positive if positive is not None else self.positive(),
             latent=latent if latent is not None else self.latency(),
             vae=vae if vae is not None else FakeVideoVAE(),
             keyframe_data=keyframe_data,
             debug_data=debug_json() if debug_data is None else debug_data,
-            spatial_facts_json="",
+            spatial_facts_json="", photo_overrides=photo_overrides,
         )
+
+    def test_replace_one_shot_photo(self):
+        packet = self.packet()
+        original = self.run_control(packet)
+        editor = original.ui["sd_photo_editor"][0]
+        card = editor["cards"][2]
+        edits = json.dumps({"scope": editor["scope"], "choices":{"1":card}})
+        result = self.run_control(packet, photo_overrides=edits)
+        rows = json.loads(result.args[1])["guides"]
+        self.assertEqual([(r["code"], r["frame_index"]) for r in rows], [("K01",0),("K03",80),("K03",168)])
+        self.assertEqual(rows[1]["photo_source"], "user")
+        self.assertEqual(result.ui["sd_photo_editor"][0], editor)
 
     def test_packet_attaches_all_guides_to_real_shot_frames_and_emits_ui_timeline(self):
         positive = self.positive()

@@ -161,6 +161,41 @@ class AutonomousTests(unittest.TestCase):
         self.assertIs(latent['samples'], samples)
         self.assertEqual([tensor._version for tensor in samples.tensors], versions)
 
+    def test_replace_photo_for_one_occurrence_preserves_timing_and_prompt(self):
+        from test_h3_keyframe_adapter import empty_latent, FakeVideoVAE, conditioning
+        doc = timeline(times=[[('K01',0),('K01',0.5),('K02',1)]])
+        packed = self.pack(doc)
+        latent, _ = empty_latent(48)
+        def execute(overrides='', packet=packed):
+            return SpatialDirectorKeyframeControlV2.execute(conditioning(), latent, FakeVideoVAE(),
+                                                          packet, photo_overrides=overrides)
+        original = execute()
+        editor = original.ui['sd_photo_editor'][0]
+        card = editor['cards'][3]
+        def selection(target):
+            return json.dumps({'scope':editor['scope'], 'choices':{'1':target}})
+        recorded = []
+        attach = h3_adapter.attach_guides
+        def attach_recording(*args, **kwargs):
+            def load(path, checksum):
+                recorded.append((path.name, checksum))
+                return h3_adapter.load_image(path, checksum)
+            return attach(*args, loader=load, **kwargs)
+        with mock.patch.object(h3_adapter, 'attach_guides', side_effect=attach_recording):
+            result = execute(selection(card))
+        rows = json.loads(result.args[1])['guides']
+        self.assertEqual([(g['code'],g['frame_index']) for g in rows],[('K01',0),('K04',12),('K02',24)])
+        self.assertEqual(recorded[1], (self.manifest['cards'][3]['image_file'],card['sha256']))
+        self.assertEqual([r['resolved_frame_index'] for r in result.args[0][0][1]['minimax_keyframes']], [0,12,24])
+        self.assertEqual(result.ui['sd_photo_editor'][0], editor)
+        self.assertEqual(json.loads(packed)['prompt'], doc['prompt'])
+        self.assertIn('Manual photo', result.args[2])
+        with self.assertRaisesRegex(ValueError, 'changed or is disabled'):
+            execute(selection({**card, 'sha256':'bad'}))
+        other = self.pack({**doc, 'prompt':'A different scene.'})
+        fresh = execute(selection(card), other)
+        self.assertEqual(json.loads(fresh.args[1])['guides'][1]['code'],'K01')
+
     def test_gallery_revision_changed(self):
         data = self.pack(timeline())
         library.update_card('TEST', self.manifest['cards'][0]['card_id'], enabled=False)

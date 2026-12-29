@@ -9,12 +9,15 @@ import {
     PANEL,
     SMALL,
     TimelinePreview,
+    hideWidget,
     make,
+    readJSON,
+    setWidgetValue,
+    widgetValue,
 } from "./spatial_director_keyframes_shared.js";
 
 // SpatialDirector Keyframe Control V2: real backend timeline preview and diagnostics.
-// The preview never reads STRING widgets as a fallback, never scans neighbouring nodes and
-// never calls a model. It reads the sd_keyframe_timeline UI result of this node's execution.
+// The selector edits a workflow input. Timing and the last attached photos come from the backend.
 
 const NODE = CONTROL_V2_NODE;
 
@@ -83,11 +86,104 @@ class ControlDiagnostics {
     }
 }
 
+class PhotoReplacement {
+    constructor(node, preview) {
+        this.node = node;
+        this.preview = preview;
+        const label = make("label", `display:flex;align-items:center;gap:4px;font:${SMALL};color:${COLOR}`, "PHOTO");
+        this.select = make("select", preview.toggleButton.style.cssText + ";min-width:58px");
+        this.select.title = "Replace the photo at the selected key";
+        this.select.disabled = true;
+        this.select.addEventListener("change", () => this.selectPhoto(this.select.value));
+        label.append(this.select);
+        preview.controls.append(label);
+        preview.onGuideSelected = guide => {
+            this.select.disabled = !guide || !this.editor;
+            this.select.value = guide?.card_id || "";
+        };
+        hideWidget(node, "photo_overrides");
+    }
+
+    cacheFile() {
+        const graph = this.node.graph;
+        if (!graph?.id || this.node.id == null || this.node.id === -1) return null;
+        return "spatialdirector/keyframe_previews/" + encodeURIComponent(graph.id) + "_" +
+            encodeURIComponent(this.node.id) + ".json";
+    }
+
+    async restore() {
+        const file = this.cacheFile();
+        if (!file || this.document) return;
+        try {
+            const response = await api.getUserData(file);
+            if (!response.ok) return;
+            const saved = await response.json();
+            if (file === this.cacheFile() && !this.document && saved?.document?.guides && saved?.editor?.cards)
+                this.receive(saved.document, saved.editor, true);
+        } catch { /* The next execution also supplies the preview. */ }
+    }
+
+    receive(document, editor, restored = false) {
+        if (document === this.document && editor === this.editor) return;
+        this.document = document;
+        this.editor = editor;
+        this.select.replaceChildren(...(editor?.cards || []).map(c => new Option(c.code, c.id)));
+        const file = this.cacheFile();
+        if (!restored && file) {
+            const persist = () => api.storeUserData(file, editor ? {document, editor} : {});
+            this.saving = (this.saving || Promise.resolve()).then(persist).catch(() => {});
+        }
+        this.render();
+        if (restored) this.preview.header.textContent += " · last run";
+    }
+
+    choices() {
+        const saved = readJSON(widgetValue(this.node, "photo_overrides"));
+        return saved?.scope === this.editor?.scope ? saved?.choices || {} : {};
+    }
+
+    render(time) {
+        const {document, editor, preview} = this;
+        if (!editor) { preview.applyTimeline(document); return; }
+        const cards = new Map(editor.cards.map(c => [c.id, c]));
+        const choices = this.choices();
+        let pending = false;
+        const guides = document.guides.map((guide, index) => {
+            const id = choices[index]?.id || editor.originals[index];
+            const card = cards.get(id);
+            if (!card || guide.card_id === id) return guide;
+            pending = true;
+            return {...guide, card_id:id, code:card.code, card_key:card.code, sha256:card.sha256,
+                description:"", reason:"Photo change pending the next Run."};
+        });
+        preview.applyTimeline({...document, guides});
+        if (pending) preview.header.textContent += " · photo change pending Run";
+        if (time != null) { preview.pinned = true; preview.showTime(time); }
+    }
+
+    selectPhoto(id) {
+        const {editor, preview, node} = this;
+        const guide = preview.currentGuide;
+        const card = editor?.cards.find(c => c.id === id);
+        if (!guide || !card) return;
+        const index = preview.timeline.guides.indexOf(guide);
+        if (index < 0) return;
+        const choices = {...this.choices()};
+        if (card.id === editor.originals[index]) delete choices[index];
+        else choices[index] = {id:card.id, sha256:card.sha256};
+        node.graph?.beforeChange?.(node);
+        setWidgetValue(node, "photo_overrides", Object.keys(choices).length
+            ? JSON.stringify({scope:editor.scope, choices}) : "");
+        node.graph?.afterChange?.(node);
+        this.render(preview.previewTime);
+    }
+}
+
 function applyControlV2Output(node, output) {
     if (!node) return;
     const timelineDocument = output?.sd_keyframe_timeline?.[0];
-    if (timelineDocument && node.__sdTimelinePreview) {
-        node.__sdTimelinePreview.applyTimeline(timelineDocument);
+    if (timelineDocument && node.__sdPhotoReplacement) {
+        node.__sdPhotoReplacement.receive(timelineDocument, output?.sd_photo_editor?.[0]);
     }
     const text = output?.text?.[0];
     if (typeof text === "string" && node.__sdControlDiagnostics) {
@@ -112,8 +208,7 @@ app.registerExtension({
         api.addEventListener("execution_start", () => {
             for (const node of app.graph?._nodes || []) {
                 if (!isControlV2(node)) continue;
-                node.__sdTimelinePreview?.clear("Waiting for the Keyframe Control result\u2026");
-                node.__sdControlDiagnostics?.setText("Executing\u2026");
+                if (!node.__sdPhotoReplacement?.document) node.__sdTimelinePreview?.clear("Waiting for the Keyframe Control result\u2026");
             }
         });
         api.addEventListener("executing", (event) => {
@@ -121,7 +216,7 @@ app.registerExtension({
             if (detail.node == null) return;
             const node = app.graph?.getNodeById?.(Number(detail.node));
             if (!isControlV2(node)) return;
-            node.__sdTimelinePreview?.clear("Executing\u2026");
+            node.__sdControlDiagnostics?.setText("Executing\u2026");
         });
     },
     async nodeCreated(node) {
@@ -129,6 +224,13 @@ app.registerExtension({
         if (node.__sdControlV2Ready) return;
         node.__sdControlV2Ready = true;
         node.__sdTimelinePreview = new TimelinePreview(node, { source: "execution" });
+        node.__sdPhotoReplacement = new PhotoReplacement(node, node.__sdTimelinePreview);
+        const configured = node.onConfigure;
+        node.onConfigure = function (...args) {
+            const result = configured?.apply(this, args);
+            setTimeout(() => this.__sdPhotoReplacement.restore(), 0);
+            return result;
+        };
         node.__sdControlDiagnostics = new ControlDiagnostics(node);
         setTimeout(() => {
             node.setSize?.([
