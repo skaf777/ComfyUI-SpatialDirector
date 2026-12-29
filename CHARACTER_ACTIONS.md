@@ -56,7 +56,9 @@ into `object_tracks`; an `OBJECT` does not avoid obstacles, has no speed limit, 
   and `face_target`. The chair turns with them, about the person, and appears in `object_tracks`.
 - If the chair has its own actions, the person rides on it, and the person's `turn` and `face_target` are performed by both.
 - A person on any `OBJECT` with an authored `object_tracks` entry is carried by it; their own actions are reported as ignored.
-- `move_to` and `approach` of a seated person stay `blocked`: give them to the chair.
+- `move_to` and `approach` of a person in such a chair take them out of it: the mannequin slides straight out, preferably
+  the way it faces, then walks around the chair, which stays where it is. Later turns no longer move the chair. To drive
+  the person together with the chair, give the action to the chair. The body height does not change.
 - Scene furniture, shared seats and larger objects still block a turn.
 
 ## Movement

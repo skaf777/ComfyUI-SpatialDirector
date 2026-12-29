@@ -110,10 +110,36 @@ class SeatedTurnTests(unittest.TestCase):
         self.assertNotIn('object_tracks', analysis['camera_document'])
 
 
+    def leave(self, actions, objects=()):
+        camera = camera_doc([shot('s', 0, 6, static_camera((0, 1.5, -4), (0, 1, 3), 50))], 6)
+        camera['character_actions'] = actions
+        people = [character('a', 'A', (0, 0, 3)), chair('seat', (0, 0, 2.9))]
+        return analyze(scene(characters=people, objects=list(objects)), camera, 6)[0]
+
+    def test_person_leaves_the_chair_and_the_chair_stays(self):
+        go = dict(char_id='a', action='move_to', position_m=[0, 0], start_s=1, end_s=5)
+        analysis = self.leave([turn('a', 30, 0, .5), go, turn('a', 200, 5.1, 5.8)])
+        self.assertEqual([item['status'] for item in analysis['character_motion']], ['completed'] * 3)
+        end, seat = pose(analysis, 143, 'a'), pose(analysis, 143, 'seat')
+        self.assertAlmostEqual(end.center[2], 0, places=3)
+        self.assertAlmostEqual(yaw(end), 200, places=3)
+        self.assertAlmostEqual(yaw(seat), 30, places=3)
+        self.assertEqual(seat.center, pose(analysis, 30, 'seat').center)
+
+    def test_leaving_the_chair_without_turns_does_not_animate_it(self):
+        analysis = self.leave([dict(char_id='a', action='move_to', position_m=[2, 4], start_s=1, end_s=4)])
+        self.assertEqual(analysis['character_motion'][0]['status'], 'completed')
+        self.assertFalse(analysis['animated_object_ids'])
+        self.assertNotIn('object_tracks', analysis['camera_document'])
+
+    def test_a_goal_beside_the_chair_is_moved_to_free_floor(self):
+        analysis = self.leave([dict(char_id='a', action='move_to', position_m=[0, 3.5], start_s=1, end_s=4)])
+        self.assertEqual(analysis['character_motion'][0]['status'], 'adjusted')
+
     def test_debug_data_describes_blocked_carried_and_moving_subjects(self):
         from spatial_director.debug_map import debug_payload
         a, seat = character('a', 'A', (0, 0, 3)), chair('seat', (0, 0, 3))
-        blocked = debug_payload(run([a, seat], [dict(char_id='a', action='move_to', position_m=[2, 3], start_s=0, end_s=1)]), '')
+        blocked = debug_payload(run([a, seat], [dict(char_id='a', action='move_to', position_m=[0, 3], start_s=0, end_s=1)]), '')
         self.assertEqual(blocked['character_motion'][0]['status'], 'blocked')
         self.assertTrue(all('a' in frame for frame in blocked['character_states']))
         for action in (turn('a', 40), turn('seat', 40)):

@@ -81,7 +81,9 @@ class SeatTrack(RigidTrack):
     def __init__(self, entity, occupant, duration):
         self.scene_pose = (tuple(entity.center), entity.orientation_deg, entity.pitch_deg, entity.roll_deg)
         self.pivot = occupant.entity.center
-        self.turns = occupant.turns()
+        # After the person has walked away the chair stays as they left it.
+        leaves = min((move.start_s for move in occupant.moves()), default=math.inf)
+        self.turns = [turn for turn in occupant.turns() if turn.start_s < leaves]
         times = sorted({0.0} | {t for turn in self.turns for t in (turn.start_s, turn.end_s)})
         keyframes = []
         for t in times:

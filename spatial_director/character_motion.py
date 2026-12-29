@@ -392,7 +392,7 @@ def _holds(item, person):
 def carrier_of(person, entities):
     """The OBJECT subject this person sits in or rides on in the scene pose, or None.
 
-    A person can never walk into such a footprint, so the scene pose decides for the whole take.
+    A person can never walk into such a footprint, so the scene pose decides until they leave the seat.
     """
     carriers = [item for item in obstacles_for(person, entities) if item.is_rigid and _holds(item, person)]
     return min(carriers, default=None, key=lambda item: math.hypot(item.center[0] - person.center[0],
@@ -679,6 +679,39 @@ class CharacterMotion:
                 static.append(obstacle)
         return static + self._dynamic_obstacles(entity, start_s, end_s, positions)
 
+    def _own_seat(self, entity, start_s):
+        """The chair this person still sits in at the given time; None once they have walked away."""
+        if any(move.start_s < start_s - TIME_EPSILON for move in self.positions[entity.key].moves):
+            return None
+        return seat_of(entity, self.entities)
+
+    @staticmethod
+    def _path_from_seat(entity, seat, entry, goal, obstacles, radius, gap):
+        """Slide straight out of the chair, then walk around it like any other obstacle.
+
+        Returns (path, goal_adjusted) or None. The way the person faces is preferred.
+        """
+        others = [item for item in obstacles if item.key != seat.key]
+        if _holds(seat, transformed_entity(entity, (goal[0], entity.center[1], goal[1]), 0.0)):
+            return None
+        exits = []
+        for offset in (0, 45, -45, 90, -90, 135, -135, 180):
+            angle = math.radians(yaw(entity) + offset)
+            for step in range(1, 51):
+                point = (entry[0] + math.sin(angle) * step * 0.05, entry[1] + math.cos(angle) * step * 0.05)
+                if segment_clear(point, point, [seat], radius, gap):
+                    if segment_clear(entry, point, others, radius, gap):
+                        cost = step * 0.05 + math.hypot(goal[0] - point[0], goal[1] - point[1]) + abs(offset) / 180.0
+                        exits.append((cost, abs(offset), offset, point))
+                    break
+        exits.sort()
+        for finder, adjusted in ((find_path, False), (nearest_reachable, True)):
+            for _, _, _, point in exits:
+                tail = finder(point, goal, obstacles, radius, gap=gap)
+                if tail is not None:
+                    return [entry, *(p for p in tail if p != entry)], adjusted
+        return None
+
     def _plan_movements(self, commands):
         plans = {}
         ordered = [command for command in commands if command['kind'] in ('move_to', 'approach')]
@@ -714,15 +747,28 @@ class CharacterMotion:
             else:
                 plan['goal'] = command['goal']
             obstacles = self._movement_obstacles(entity, start, end, self.positions)
-            path = find_path(entry, plan['goal'], obstacles, radius)
+            seat = self._own_seat(entity, start)
+            if seat is not None and seat.key in self.rigid_tracks:
+                seat = None
             gap = SAFETY_GAP
-            if path is None and not segment_clear(entry, entry, obstacles, radius) and \
+            path = None
+            if seat is not None:
+                for gap in (SAFETY_GAP, 0.0):
+                    found = self._path_from_seat(entity, seat, entry, plan['goal'], obstacles, radius, gap)
+                    if found is not None:
+                        path, plan['goal_adjusted'] = found
+                        if plan['goal_adjusted']:
+                            plan['reason'] = 'goal is unreachable; nearest reachable position is used'
+                        break
+            else:
+                path = find_path(entry, plan['goal'], obstacles, radius)
+            if seat is None and path is None and not segment_clear(entry, entry, obstacles, radius) and \
                     segment_clear(entry, entry, obstacles, radius, gap=0.0):
                 path = find_path(entry, plan['goal'], obstacles, radius, gap=0.0)
                 gap = 0.0
                 if path is not None:
                     plan['reason'] = 'the start is inside the 0.05 m safety margin; actual mannequin clearance is used'
-            if path is None:
+            if seat is None and path is None:
                 path = nearest_reachable(entry, plan['goal'], obstacles, radius, gap=gap)
                 if path is not None:
                     plan['goal_adjusted'] = True
@@ -732,8 +778,9 @@ class CharacterMotion:
                 plans[command['index']] = plan
                 continue
             plan['gap'] = gap
-            for a, b in zip(path, path[1:]):
-                if not segment_clear(a, b, obstacles, radius, gap):
+            for number, (a, b) in enumerate(zip(path, path[1:])):
+                blockers = obstacles if seat is None or number else [item for item in obstacles if item.key != seat.key]
+                if not segment_clear(a, b, blockers, radius, gap):
                     plan['reason'] = 'route failed continuous clearance verification'
                     plans[command['index']] = plan
                     path = None
@@ -776,7 +823,7 @@ class CharacterMotion:
 
     def _turn_clear(self, entity, start_s, end_s):
         position = self.positions[entity.key].position_at(start_s)
-        seat = seat_of(entity, self.entities)
+        seat = self._own_seat(entity, start_s)
         obstacles = [item for item in self._movement_obstacles(entity, start_s, end_s, self.positions)
                      if seat is None or item.key != seat.key]
         return segment_clear(position, position, obstacles, self.radii[entity.key], gap=0.0)
@@ -823,7 +870,7 @@ class CharacterMotion:
                 if clear:
                     turn = Turn(start, end, initial_angle, angle, initial_position)
                     track.add(turn)
-                    seat = seat_of(entity, self.entities)
+                    seat = self._own_seat(entity, start)
                     if seat is not None:
                         self.turned_seats[seat.key] = entity.key
                     final_position, final_angle = turn.state_at(end)
