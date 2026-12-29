@@ -19,6 +19,17 @@ from .spatial_director.cinematic_keyframes.server import register_routes
 from .spatial_director.mundo.nodes import MundoH3Ref2VA, SpatialDirectorMundoPrevis
 
 
+def _branch_nodes():
+    """The Branch node needs dynamic inputs; an older ComfyUI must still load every other node."""
+    try:
+        from .spatial_director.branch import SpatialDirectorBranch
+        SpatialDirectorBranch.GET_SCHEMA()
+        return [SpatialDirectorBranch]
+    except Exception as error:
+        logging.warning("SpatialDirector Branch is unavailable in this ComfyUI version: %s", error)
+        return []
+
+
 class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
     async def get_node_list(self):
         return [*(await super().get_node_list()), SpatialDirectorStructureControl,
@@ -27,7 +38,7 @@ class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
                 SpatialDirectorVisionDirector,
                 SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl,
                 SpatialDirectorVisionDirectorV2, SpatialDirectorKeyframeControlV2,
-                SpatialDirectorMundoPrevis, MundoH3Ref2VA]
+                SpatialDirectorMundoPrevis, MundoH3Ref2VA, *_branch_nodes()]
 
 
 async def comfy_entrypoint():
