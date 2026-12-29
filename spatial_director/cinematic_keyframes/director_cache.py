@@ -350,7 +350,16 @@ def atomic_write_json(path: Path, entry: dict) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        # On Windows a concurrent reader can briefly hold the destination without
+        # delete sharing. Retry only the atomic rename, keeping the previous JSON intact.
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError as error:
+                if getattr(error, 'winerror', None) not in (5, 32, 33) or attempt == 4:
+                    raise
+                time.sleep(0.02 * 2 ** attempt)
     finally:
         try:
             if os.path.exists(tmp):

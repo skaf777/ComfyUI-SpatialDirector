@@ -39,6 +39,17 @@ def lock(key):
     return director_cache._key_lock('stage2a:' + key)
 
 
+def review_key(card, context_hash):
+    revision = card.get('autonomous_reviews', {}).get(context_hash)
+    if revision:
+        return digest(['card_review_v1', card['card_id'], card['sha256'], context_hash, revision])
+    return None
+
+
+def review_scope(context):
+    return digest({**context, 'options': {**context['options'], 'thinking': 'OFF'}})
+
+
 def raw_path(key):
     return root() / 'raw_failed' / (key + '.json')
 
@@ -54,10 +65,16 @@ def read_raw(key):
 
 def write_raw(key, context_hash, card, response, reason, attempts):
     previous = read_raw(key)
+    if previous and previous.get('context_hash') != context_hash:
+        previous = None
+    original = previous.get('original_response', previous['response']) if previous else response
     director_cache.atomic_write_json(raw_path(key), {
         'key': key, 'context_hash': context_hash, 'card_id': card['card_id'],
         'code': card['code'], 'image_sha256': card['sha256'], 'response': response,
-        'original_response': previous.get('original_response', previous['response']) if previous else response,
+        'original_response': original,
+        'original_checksum': previous.get('original_checksum', digest(original)) if previous else digest(original),
+        'original_truncated': (previous.get('original_truncated', False) if previous
+                               else reason == 'model response was truncated'),
         'checksum': digest(response), 'reason': reason, 'attempts': attempts,
     })
 
@@ -68,14 +85,16 @@ def state_path(library_id):
 
 def read_state(library_id):
     try:
-        value = json.loads(state_path(library_id).read_text(encoding='utf-8'))
+        with director_cache._key_lock('stage2a-state:' + library_id):
+            value = json.loads(state_path(library_id).read_text(encoding='utf-8'))
         return value if value.get('library_id') == library_id else None
     except (OSError, ValueError, TypeError):
         return None
 
 
 def write_state(state):
-    director_cache.atomic_write_json(state_path(state['library_id']), state)
+    with director_cache._key_lock('stage2a-state:' + state['library_id']):
+        director_cache.atomic_write_json(state_path(state['library_id']), state)
     server = sys.modules.get('server')
     instance = getattr(getattr(server, 'PromptServer', None), 'instance', None)
     if instance is not None:

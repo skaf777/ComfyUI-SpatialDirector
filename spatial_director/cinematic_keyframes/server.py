@@ -83,7 +83,7 @@ async def get_manifest(request):
 
 async def autonomous_state(request):
     from aiohttp import web
-    from . import autonomous_analysis as analysis, autonomous_analysis_cache as cache
+    from . import autonomous_analysis as analysis, autonomous_analysis_cache as cache, card_review
 
     name = request.query.get('library', '')
     try:
@@ -114,9 +114,28 @@ async def autonomous_state(request):
                 entry['analysis'] = analysis.validate(document, state.get('characters', []), state.get('bindings', []))
             except ValueError as error:
                 entry.update(status='REVIEW', reason=str(error))
+        entry['key'] = item.get('key')
+        source = entry.get('analysis')
+        if source is None and entry['status'] in ('FAILED', 'REVIEW'):
+            source = card_review.editable_document(card, item, state)
+        if source is not None:
+            entry['source_hash'] = cache.digest(source)
+            if 'analysis' not in entry:
+                entry['review_subjects'] = source.get('subjects', [])
         cards[card['card_id']] = entry
     return web.json_response({'library_id': name, 'context_hash': state.get('context_hash'),
-                              'characters': state.get('characters', []), 'cards': cards})
+                              'characters': state.get('characters', []), 'cards': cards,
+                              'busy': name in cache.ACTIVE_LIBRARIES})
+
+
+async def review_card(request):
+    from aiohttp import web
+    from . import card_review
+    try:
+        card_review.apply(await _body(request))
+    except (ValueError, KeyError, TypeError, store.LibraryError) as error:
+        return _error(error)
+    return web.json_response({'ok': True})
 
 
 async def create_library(request):
@@ -243,6 +262,7 @@ def register_routes(routes=None) -> bool:
             ("post", ROUTE_PREFIX + "/create", create_library),
             ("post", ROUTE_PREFIX + "/add", add_images),
             ("post", ROUTE_PREFIX + "/update", update_card),
+            ("post", ROUTE_PREFIX + "/review", review_card),
             ("post", ROUTE_PREFIX + "/delete", delete_cards),
             ("get", ROUTE_PREFIX + "/image", card_image),
             ("post", VISION_PREFIX + "/models", vision_models)):

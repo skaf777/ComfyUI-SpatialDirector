@@ -65,6 +65,18 @@ class PayloadTests(unittest.TestCase):
 
 
 class TransportTests(unittest.TestCase):
+    def test_explicit_deepseek_effort_is_preserved_when_refused(self):
+        for level in ('OFF', 'LOW', 'HIGH', 'MAX'):
+            with self.subTest(level=level):
+                payload, _ = vision_client.build_payload('m', [], provider='DeepSeek', thinking=level)
+                self.assertEqual(payload.get('reasoning_effort'), None if level == 'OFF' else level.lower())
+                self.assertEqual(payload['thinking']['type'], 'disabled' if level == 'OFF' else 'enabled')
+                with mock.patch.object(vision_client, '_request_json', side_effect=vision_client.VisionClientError(
+                        'Unsupported setting', status=400)) as request:
+                    with self.assertRaises(vision_client.VisionClientError):
+                        vision_client.post_chat('http://host/v1', payload)
+                    request.assert_called_once()
+
     def test_a_strict_server_is_retried_without_extension_fields(self):
         calls = []
 

@@ -33,14 +33,16 @@ def ready_catalog(manifest, refs, images, system_prompt, skill, settings):
                    skill_hash=disk.sha256_text(analysis.skill_section(skill)),
                    options=opts, schema=analysis.SCHEMA)
     name = library.resolve_library_name(manifest['library_id'])
+    context_hash = cache.digest(context)
     try:
-        cat = catalog.load(name,cache.digest(context))
-    except FileNotFoundError as e:
-        raise ValueError('No matching Stage 2A catalog. Check references, settings and analysis section. No analysis started.') from e
-    expected = {library.card_code(c):(c['card_id'],c['sha256']) for c in library.enabled_cards(manifest)}
-    actual = {c['code']:(c['card_id'],c['image_sha256']) for c in cat['cards']}
+        cat = catalog.load(name,context_hash)
+    except FileNotFoundError:
+        return None
+    scope = cache.review_scope(context)
+    expected = {library.card_code(c):(c['card_id'],c['sha256'],cache.review_key(c, scope) or cache.review_key(c, context_hash)) for c in library.enabled_cards(manifest)}
+    actual = {c['code']:(c['card_id'],c['image_sha256'],c.get('review_key')) for c in cat['cards']}
     if not expected or actual != expected or len(actual)!=len(cat['cards']):
-        raise ValueError('Stage 2A gallery changed or incomplete')
+        return None
     return cat
 
 
@@ -112,12 +114,17 @@ def request(url,body,key,timeout):
     return choice['message']
 
 
-def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=lambda:None):
+def check_settings(skill, settings):
     director=section(skill,'AUTONOMOUS_DIRECTOR')
     writer=section(skill,'AUTONOMOUS_H3_PROMPTER')
     url=settings['base_url'].strip().rstrip('/')
     if settings['provider']!='DeepSeek' or url not in ('https://api.deepseek.com','https://api.deepseek.com/v1','https://api.deepseek.com/beta'):
         raise ValueError('Photo rows requires the official DeepSeek endpoint')
+    return director, writer, url
+
+
+def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=lambda:None):
+    director,writer,url=check_settings(skill, settings)
     cards={c['code']:c for c in cat['cards']}
     duration=take['duration_s']
     def obj(props):
@@ -133,7 +140,7 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
                   dict(role='user',content=json.dumps(data,ensure_ascii=False,separators=(',',':')))]
         body,_=client.build_payload(settings['model'],messages,temperature=settings['temperature'],
                     top_p=settings['top_p'],max_tokens=min(8192,settings['max_tokens']),
-                    provider='DeepSeek',thinking='OFF')
+                    provider='DeepSeek', thinking=settings.get('thinking', 'OFF') if name == 'writer' else 'OFF')
         body.update(extra)
         sig=cache.digest(['photo_rows_2',name,base,body,cat['catalog_hash'],settings['seed']])
         path=cache.root().parent/'photo_rows_v1'/name/(sig+'.json')
@@ -167,6 +174,9 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
         card={k:c.get(k) for k in ('code','camera','description','relationships','quality_warnings')}
         card['subjects']=[{k:s.get(k) for k in ('char_id','identity_status','action','posture',
             'gaze_direction','speech_visibility','screen_position','left_hand','right_hand')} for s in c['subjects']]
+        for subject, brief_subject in zip(c['subjects'], card['subjects']):
+            if subject.get('identity_source') == 'user':
+                brief_subject['identity_source'] = 'user'
         brief.append(card)
     rows,removed,doc=call('director',director,dict(take=take,cards=brief,fps=24,last_frame=math.floor(duration*24+0.5)-1),
         parse,tools=[dict(type='function',function=fn)],

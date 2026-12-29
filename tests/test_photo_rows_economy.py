@@ -32,7 +32,7 @@ class PhotoRowsTests(unittest.TestCase):
         calls = [dict(function=dict(name='timeline', arguments=json.dumps(dict(rows=rows))))]
         cards = [dict(code=c, subjects=[]) for c in ('K01', 'K02')]
         settings = dict(provider='DeepSeek', base_url='https://api.deepseek.com', model='x',
-                        temperature=0, top_p=1, max_tokens=1024, seed=0, timeout=1)
+                        temperature=0, top_p=1, max_tokens=1024, seed=0, timeout=1, thinking='ON')
         prompt = 'subject_definitions:\n<Subject 1> <Picture 1>\nsummary:\na\nretention_analysis:\na\ndetailed_description:\n[Shot 1] a\n[Shot 2] b\noverall_soundscape:\na\nnon_diegetic_music:\na'
         sent = []
         def send(url, body, key, timeout):
@@ -45,6 +45,8 @@ class PhotoRowsTests(unittest.TestCase):
             _, data, report = photo_rows.run(dict(duration_s=2), {}, dict(cards=cards, catalog_hash='a'),
                 '[AUTONOMOUS_DIRECTOR]d[/AUTONOMOUS_DIRECTOR][AUTONOMOUS_H3_PROMPTER]w[/AUTONOMOUS_H3_PROMPTER]', settings, '', raw, send=send)
         writer = json.loads(sent[1]['messages'][1]['content'])
+        self.assertEqual(sent[0]['thinking'], {'type': 'disabled'})
+        self.assertEqual(sent[1]['thinking'], {'type': 'enabled'})
         self.assertEqual([r['frame'] for r in writer['timeline']], [0, 24])
         self.assertEqual([len(s['keyframes']) for s in json.loads(data)['shots']], [1, 1])
         self.assertEqual(raw['director']['response'], calls)

@@ -248,8 +248,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                              display_name="SEED"),
                 io.Combo.Input("thinking", options=list(vision_director.THINKING_MODES),
                                default="AUTO", display_name="THINKING",
-                               tooltip="AUTO sends no thinking flag. ON/OFF are sent only to the "
-                                       "DeepSeek dialect and dropped automatically if refused."),
+                               tooltip="Thinking mode for prompt generation. Autonomous photo "
+                                       "descriptions use IMAGE ANALYSIS THINKING. AUTO uses the model default."),
                 io.Int.Input("timeout", default=180, min=1, max=3600, step=1, display_name="TIMEOUT",
                              tooltip="Seconds allowed for one HTTP request."),
                 io.Combo.Input("image_analysis_size",
@@ -266,6 +266,11 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                                        "smaller before sending and never drops one."),
                 io.Boolean.Input("autonomous", display_name="AUTONOMOUS", default=False, label_on="ON", label_off="OFF"),
                 io.String.Input("autonomous_timeline", display_name="AUTONOMOUS_TIMELINE", optional=True, multiline=True, default="", force_input=True),
+                io.Combo.Input("image_analysis_thinking", display_name="IMAGE ANALYSIS THINKING",
+                               options=["OFF", *vision_client.DEEPSEEK_EFFORTS, "ON", "AUTO"], default="OFF", optional=True,
+                               tooltip="Thinking for new photo descriptions. For DeepSeek, start with OFF, "
+                                       "then select LOW, HIGH or MAX and run again to analyze unfinished photos. "
+                                       "Completed descriptions are reused when only thinking changes."),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_RESULT",
@@ -328,7 +333,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 library="", enabled=True, provider="DeepSeek", base_url="", model="", api_key="",
                 temperature=0.7, top_p=0.95, top_k=0, max_tokens=8192, seed=0, thinking="AUTO",
                 timeout=180, image_analysis_size="1024 px", image_quality=90,
-                max_request_mb=0.0, autonomous=False, autonomous_timeline="", **kwargs) -> io.NodeOutput:
+                max_request_mb=0.0, autonomous=False, autonomous_timeline="",
+                image_analysis_thinking="OFF", **kwargs) -> io.NodeOutput:
         node_id = getattr(getattr(cls, 'hidden', None), 'unique_id', None)
         server = sys.modules.get('server')
         instance = getattr(getattr(server, 'PromptServer', None), 'instance', None)
@@ -348,9 +354,22 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                     temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
                     seed=seed, thinking=thinking, timeout=timeout, image_analysis_size=image_analysis_size,
                     image_quality=image_quality, max_request_mb=max_request_mb)
-                rows_catalog = photo_rows.ready_catalog(rows_manifest,
-                    autonomous_analysis.reference_context(storyboard_input, rows_take),
-                    [kwargs.get(f"image_{i}") for i in range(1,10)], system_prompt, keyframe_skill, rows_options)
+                photo_rows.check_settings(keyframe_skill, rows_options)
+                rows_refs = autonomous_analysis.reference_context(storyboard_input, rows_take)
+                rows_images = [kwargs.get(f"image_{i}") for i in range(1, 10)]
+                analysis_options = {**rows_options, "thinking": image_analysis_thinking}
+                rows_catalog = photo_rows.ready_catalog(rows_manifest, rows_refs, rows_images,
+                                                       system_prompt, keyframe_skill, analysis_options)
+                if rows_catalog is None:
+                    progress = comfy.utils.ProgressBar(len(store.enabled_cards(rows_manifest)))
+                    report, rows_catalog, _ = autonomous_analysis.analyze(
+                        manifest=rows_manifest, take=rows_refs, images=rows_images,
+                        system_prompt=system_prompt, keyframe_skill=keyframe_skill, api_key=api_key,
+                        progress=progress.update_absolute, node_id=node_id, return_catalog=True,
+                        interrupted=comfy.model_management.throw_exception_if_processing_interrupted,
+                        **analysis_options)
+                    if rows_catalog is None:
+                        raise ValueError(report)
                 rows_prompt, rows_data, rows_text = photo_rows.run(
                     rows_take, rows_manifest, rows_catalog, keyframe_skill, rows_options, api_key, rows_raw,
                     interrupted=comfy.model_management.throw_exception_if_processing_interrupted)
@@ -375,7 +394,7 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                         system_prompt=system_prompt, keyframe_skill=keyframe_skill,
                         provider=provider, base_url=base_url, model=model, api_key=api_key,
                         temperature=temperature, top_p=top_p, top_k=top_k, max_tokens=max_tokens,
-                        seed=seed, thinking=thinking, timeout=timeout,
+                        seed=seed, thinking=image_analysis_thinking, timeout=timeout,
                         image_analysis_size=image_analysis_size, image_quality=image_quality,
                         max_request_mb=max_request_mb, progress=lambda index, total: progress.update_absolute(index, total),
                         interrupted=comfy.model_management.throw_exception_if_processing_interrupted,

@@ -12,6 +12,33 @@ import {
 
 const NODE = VISION_V2_NODE;
 
+function bindPhotoThinking(node) {
+    const provider = node.widgets?.find(w => w.name === "provider");
+    const thinking = node.widgets?.find(w => w.name === "image_analysis_thinking");
+    if (!provider || !thinking) return;
+    const sync = () => {
+        const deepseek = provider.value === "DeepSeek";
+        const choices = deepseek ? ["OFF", "LOW", "HIGH", "MAX"] : ["OFF", "ON", "AUTO"];
+        thinking.options.values = choices;
+        if (!choices.includes(thinking.value)) {
+            thinking.value = !thinking.value ? "OFF" : deepseek ? "HIGH" : "ON";
+        }
+    };
+    const changed = provider.callback;
+    provider.callback = function (...args) {
+        const result = changed?.apply(this, args);
+        sync();
+        return result;
+    };
+    const configured = node.onConfigure;
+    node.onConfigure = function (...args) {
+        const result = configured?.apply(this, args);
+        sync();
+        return result;
+    };
+    sync();
+}
+
 function wrapApiKeyMask(node) {
     if (node.__sdApiKeyMask) return;
     node.__sdApiKeyMask = true;
@@ -111,13 +138,13 @@ app.registerExtension({
                 id: "generation",
                 title: "GENERATION SETTINGS",
                 collapsed: true,
-                widgets: ["temperature", "top_p", "top_k", "max_tokens", "seed", "thinking", "timeout"],
+                widgets: ["temperature", "top_p", "top_k", "max_tokens", "seed", "control_after_generate", "thinking", "timeout"],
             },
             {
                 id: "image_analysis",
                 title: "IMAGE ANALYSIS",
                 collapsed: true,
-                widgets: ["image_analysis_size", "image_quality", "max_request_mb"],
+                widgets: ["image_analysis_size", "image_quality", "max_request_mb", "image_analysis_thinking"],
             },
             {
                 id: "diagnostics",
@@ -128,13 +155,14 @@ app.registerExtension({
             },
         ], { galleryWidget: gallery.widget });
         node.__sdSections = sections;
+        bindPhotoThinking(node);
         sections.setDiagnostics("No execution result yet.");
         wrapApiKeyMask(node);
 
         setTimeout(() => {
             node.setSize?.([
                 Math.max(node.size?.[0] || 420, 440),
-                Math.max(node.size?.[1] || 520, 720),
+                Math.max(node.size[1], node.computeSize()[1]),
             ]);
         }, 0);
 

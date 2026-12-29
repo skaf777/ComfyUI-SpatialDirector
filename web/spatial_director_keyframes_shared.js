@@ -32,7 +32,7 @@ const AUTONOMOUS_COLORS = { PENDING: MUTED, ANALYZING: "#e4ca58", REPAIRING: "#e
 const ANALYSIS_INPUTS = new Set([
     "system_prompt", "keyframe_skill", "storyboard_input",
     "provider", "base_url", "model", "temperature", "top_p", "top_k", "max_tokens",
-    "seed", "thinking", "timeout", "image_analysis_size", "image_quality", "max_request_mb",
+    "seed", "image_analysis_thinking", "timeout", "image_analysis_size", "image_quality", "max_request_mb",
     ...Array.from({ length: 9 }, (_, index) => "image_" + (index + 1)),
 ]);
 
@@ -72,6 +72,7 @@ function analysisText(value, input) {
 }
 
 function contextSignature(node, analysisOnly = false) {
+    const sharedPhotoCache = analysisOnly && widgetValue(node, "provider") === "DeepSeek";
     const collect = (current, input, visited) => {
         if (!current || visited.has(current.id)) return null;
         visited.add(current.id);
@@ -79,7 +80,10 @@ function contextSignature(node, analysisOnly = false) {
         const values = (current.widgets || []).filter((entry) =>
             entry.name !== "api_key" && entry.name !== "shot_gallery"
             && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
-            .map((entry) => [entry.name, analysisOnly ? analysisText(entry.value, root ? entry.name : input) : entry.value]);
+            .map((entry) => {
+                if (sharedPhotoCache && root && entry.name === "image_analysis_thinking") return [entry.name, "OFF"];
+                return [entry.name, analysisOnly ? analysisText(entry.value, root ? entry.name : input) : entry.value];
+            });
         const links = (current.inputs || []).filter((entry) =>
             entry.name !== "api_key" && (!analysisOnly || !root || ANALYSIS_INPUTS.has(entry.name)))
             .map((entry) => {
@@ -293,8 +297,10 @@ export class ShotGallery {
             hideWidget(node, "enabled");
             if (node.comfyClass === VISION_V2_NODE || node.type === VISION_V2_NODE) hideWidget(node, "autonomous");
             ensureGalleryId(node);
-            node.setSize?.([Math.max(node.size?.[0] || 380, 420),
-                Math.max(node.size?.[1] || 520, 660)]);
+            if (node.comfyClass !== VISION_V2_NODE && node.type !== VISION_V2_NODE) {
+                node.setSize?.([Math.max(node.size?.[0] || 380, 420),
+                    Math.max(node.size?.[1] || 520, 660)]);
+            }
             this.refresh();
         }, 0);
         this.refresh();
@@ -340,7 +346,7 @@ export class ShotGallery {
         this.status = make("div", `font:${SMALL};color:${MUTED};flex:0 0 auto;white-space:pre-wrap`, "");
         this.grid = make("div", [
             "flex:1 1 auto", "overflow-y:auto", "display:grid",
-            "grid-template-columns:repeat(auto-fill,minmax(88px,1fr))", "gap:7px",
+            "grid-template-columns:repeat(auto-fill,minmax(88px,1fr))", "grid-auto-rows:max-content", "gap:7px",
             "align-content:start", "padding-right:2px", "min-height:140px",
         ].join(";"));
         this.detail = make("div", [
@@ -350,9 +356,57 @@ export class ShotGallery {
             "word-break:break-word",
         ].join(";"), "Select a photograph to read its analysis.");
 
-        root.append(bar, this.status, this.grid, this.detail, this.fileInput);
+        root.append(bar, this.status, this.grid, this.detail, this.resizeHandle(), this.fileInput);
         this.bindDrop(root);
         return root;
+    }
+
+    resizeHandle() {
+        const handle = make("div", "display:grid;place-items:center;flex:0 0 12px;"
+            + "cursor:ns-resize;touch-action:none;user-select:none");
+        handle.append(make("span", `width:44px;height:4px;background:${MUTED};border-radius:2px`));
+        handle.tabIndex = 0;
+        handle.setAttribute("role", "separator");
+        handle.setAttribute("aria-label", "Gallery height");
+        handle.setAttribute("aria-orientation", "horizontal");
+        handle.title = "Drag to resize the gallery, or use the up and down arrow keys";
+        const node = this.node;
+        const resize = (height) => {
+            const min = node.computeSize()[1];
+            node.setSize([node.size[0], Math.max(min, Math.round(height))]);
+            node.setDirtyCanvas?.(true, true);
+            handle.setAttribute("aria-valuenow", String(this.root.offsetHeight));
+        };
+        let drag = null;
+        handle.addEventListener("pointerdown", (event) => {
+            if (event.button !== 0 || drag) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const scale = handle.getBoundingClientRect().height / handle.offsetHeight || 1;
+            handle.setPointerCapture(event.pointerId);
+            drag = { id: event.pointerId, y: event.clientY, height: node.size[1], scale };
+            node.graph?.beforeChange?.(node);
+        });
+        handle.addEventListener("pointermove", (event) => {
+            if (drag?.id !== event.pointerId) return;
+            event.stopPropagation();
+            resize(drag.height + (event.clientY - drag.y) / drag.scale);
+        });
+        handle.addEventListener("lostpointercapture", () => {
+            if (!drag) return;
+            drag = null;
+            node.graph?.afterChange?.(node);
+        });
+        handle.addEventListener("focus", () => handle.setAttribute("aria-valuenow", String(this.root.offsetHeight)));
+        handle.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+            event.preventDefault();
+            event.stopPropagation();
+            node.graph?.beforeChange?.(node);
+            resize(node.size[1] + (event.key === "ArrowUp" ? -32 : 32));
+            node.graph?.afterChange?.(node);
+        });
+        return handle;
     }
 
     bindDrop(element) {
@@ -743,6 +797,71 @@ export class ShotGallery {
         if (assignments.length) detail += "\n\nDirector: " + assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}`).join("\n");
         const text = make("div", "white-space:pre-wrap", detail);
         this.detail.append(head, text);
+        if (entry?.key && this.autonomousToggle && widgetValue(this.node, "autonomous")
+            && !this.contextChanged && !this.autonomousState.busy && !this.reviewSaving) {
+            this.addReviewControls(head, card, entry);
+        }
+    }
+
+    addReviewControls(head, card, entry) {
+        const subjects = entry.analysis?.subjects || entry.review_subjects || [];
+        const characters = (this.autonomousState.characters || []).filter(c => c.char_id);
+        const submit = async (action, assignments) => {
+            if (this.reviewSaving) return;
+            this.reviewSaving = true;
+            try {
+                await postJSON("/review", { action, assignments, library: this.manifest.library_id,
+                    card_id: card.card_id, context_hash: this.autonomousState.context_hash,
+                    key: entry.key, source_hash: entry.source_hash });
+                this.directorBindings = [];
+                this.reviewSaving = false;
+                await this.refresh();
+                this.setStatus(action === "retry" ? `${card.code}: queued for analysis on the next Run.`
+                    : `${card.code}: character assignment saved.`);
+            } catch (error) {
+                this.setStatus(String(error.message || error), true);
+            } finally {
+                this.reviewSaving = false;
+            }
+        };
+        if (entry.source_hash && subjects.length && characters.length) {
+            head.append(this.button("SET CHARACTERS", () => {
+                const panel = make("div", "display:grid;gap:4px;padding:3px 0");
+                const fields = subjects.map((s, index) => {
+                    const row = make("label", "display:flex;align-items:center;gap:6px;min-width:0");
+                    const position = [s.screen_position, ...(Array.isArray(s.identity_evidence) ? s.identity_evidence.slice(0, 1) : [])]
+                        .filter(v => typeof v === "string" && v.trim()).join(" · ");
+                    row.append(make("span", "flex:1", `Person ${index + 1}${position ? ": " + position : ""}`));
+                    const select = make("select", "max-width:48%;color:inherit;background:#161b22;font:inherit");
+                    select.append(new Option(s.char_id ? "Keep: " + (characters.find(c => c.char_id === s.char_id)?.name || s.char_id)
+                        : "Choose character…", ""));
+                    for (const c of characters) {
+                        select.append(new Option(c.name && c.name !== c.char_id ? `${c.name} (${c.char_id})` : c.char_id, c.char_id));
+                    }
+                    row.append(select);
+                    panel.append(row);
+                    return select;
+                });
+                const save = this.button("SAVE", () => {
+                    const changes = fields.flatMap((f, index) => f.value ? [{subject:index, char_id:f.value}] : []);
+                    if (changes.length) submit("assign", changes);
+                });
+                save.disabled = true;
+                panel.addEventListener("change", () => { save.disabled = !fields.some(f => f.value); });
+                const actions = make("div", "display:flex;gap:4px");
+                actions.append(save, this.button("CANCEL", () => this.renderDetail()));
+                panel.append(actions);
+                this.detail.replaceChildren(panel);
+                this.detail.scrollTop = 0;
+            }, "Choose a scene character for a specific person in this photo"));
+        }
+        if (["FAILED", "REVIEW", "ANALYZED"].includes(entry.status)) {
+            head.append(this.button("RETRY PHOTO", () => {
+                if (window.confirm(`Analyze ${card.code} again on the next Run? This replaces its current description and manual assignments.`)) {
+                    submit("retry");
+                }
+            }, "Request a fresh description of this photo on the next Run"));
+        }
     }
 }
 
@@ -759,13 +878,13 @@ export class ModelPicker {
             setValue: () => {},
         });
         this.widget.serialize = false;
-        this.widget.computeLayoutSize = () => ({ minHeight: 74, minWidth: 320 });
+        this.widget.computeLayoutSize = () => ({ minHeight: 74, maxHeight: 74, minWidth: 320 });
     }
 
     build() {
         const root = make("div", [
             "display:flex", "flex-direction:column", "gap:4px", "width:100%",
-            "box-sizing:border-box", "padding:4px 8px", `color:${COLOR}`, `font:${FONT}`,
+            "box-sizing:border-box", "padding:4px 8px", "overflow-y:auto", `color:${COLOR}`, `font:${FONT}`,
         ].join(";"));
         root.style.setProperty("--comfy-widget-min-height", "74px");
 
@@ -1380,7 +1499,7 @@ function collapseLayout(target) {
         // A widget with a read-only computeSize is hidden through visibility above.
     }
     try {
-        target.computeLayoutSize = () => ({ minHeight: 0, minWidth: 0 });
+        target.computeLayoutSize = () => ({ minHeight: 0, maxHeight: 0, minWidth: 0 });
     } catch (error) {
         // A widget with a read-only computeLayoutSize is hidden through visibility above.
     }
@@ -1451,14 +1570,9 @@ export class CollapsibleSections {
             const updateSize = () => {
                 const height = section.diagnostics && !section.collapsed ? 170 : 28;
                 root.style.setProperty("--comfy-widget-min-height", `${height}px`);
-                headerWidget.computeLayoutSize = () => ({ minHeight: height, minWidth: 320 });
+                root.style.setProperty("--comfy-widget-max-height", `${height}px`);
+                headerWidget.computeLayoutSize = () => ({ minHeight: height, maxHeight: height, minWidth: 320 });
             };
-            updateSize();
-            headerWidget.computeLayoutSize = () => ({
-                minHeight: section.diagnostics && !section.collapsed ? 170 : 28,
-                minWidth: 320,
-            });
-            root.style.setProperty("--comfy-widget-min-height", "28px");
             section.headerWidget = headerWidget;
             section.headerButton = button;
             section.content = content;
@@ -1562,7 +1676,7 @@ export class CollapsibleSections {
             else restoreWidgetState(this.originals, entry.widget);
         }
         section.headerButton.textContent = `${collapsed ? "\u25b8" : "\u25be"} ${section.title}`;
-        if (section.content) section.content.style.display = collapsed ? "none" : "flex";
+        section.content.style.display = section.diagnostics && !collapsed ? "flex" : "none";
         section.updateSize();
     }
 

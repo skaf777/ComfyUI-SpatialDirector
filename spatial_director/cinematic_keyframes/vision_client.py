@@ -28,6 +28,7 @@ DEFAULT_BASE_URLS = {
 SIZE_MODES = {"512 px": 512, "768 px": 768, "1024 px": 1024, "Original": None}
 DEFAULT_SIZE_MODE = "1024 px"
 DEFAULT_QUALITY = 90
+DEEPSEEK_EFFORTS = ("LOW", "HIGH", "MAX")
 
 # Bytes a provider is assumed to accept when the user leaves MAX REQUEST MB at 0. They are
 # only defaults for the pre-flight estimate; the node never rejects an image because another
@@ -196,7 +197,10 @@ def provider_parameters(provider: str, *, thinking: str = "AUTO", seed: int = 0,
                                               "thinking": mode == "ON"}
     elif provider == "DeepSeek":
         mode = str(thinking or "AUTO").strip().upper()
-        if mode in ("ON", "OFF"):
+        if mode in DEEPSEEK_EFFORTS:
+            extras["thinking"] = {"type": "enabled"}
+            extras["reasoning_effort"] = mode.lower()
+        elif mode in ("ON", "OFF"):
             extras["thinking"] = {"type": "enabled" if mode == "ON" else "disabled"}
     return extras
 
@@ -227,7 +231,8 @@ def post_chat(base_url: str, payload: dict, api_key: str = "", timeout: int = 18
                                             timeout=timeout), api_key)
     except VisionClientError as error:
         extras = [name for name in EXTENSION_FIELDS if name in payload]
-        if not extras or error.status not in (400, 422, 500):
+        explicit_effort = "reasoning_effort" in payload or payload.get("thinking") == {"type": "disabled"}
+        if explicit_effort or not extras or error.status not in (400, 422, 500):
             raise
         stripped = {name: value for name, value in payload.items() if name not in EXTENSION_FIELDS}
         note = f"{url} refused {', '.join(extras)} (HTTP {error.status}); retried without them"

@@ -20,7 +20,7 @@ def normalize_catalog(catalog):
     cards = []
     for source in catalog.get('cards', []):
         card = {k: copy.deepcopy(source[k]) for k in ('code', 'description', 'relationships', 'uncertainties', 'quality_warnings') if k in source}
-        card['subjects'] = [{k: copy.deepcopy(s[k]) for k in (*SUBJECT_FIELDS, 'field_certainty') if k in s}
+        card['subjects'] = [{k: copy.deepcopy(s[k]) for k in (*SUBJECT_FIELDS, 'field_certainty', 'identity_source') if k in s}
                             for s in source.get('subjects', []) if isinstance(s, dict)]
         for field, allowed in (('camera', CAMERA_FIELDS), ('environment', ENVIRONMENT_FIELDS), ('continuity', CONTINUITY_FIELDS)):
             value = source.get(field)

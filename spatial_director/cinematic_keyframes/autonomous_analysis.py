@@ -1,6 +1,9 @@
 """Independent visual analysis of active gallery cards."""
 import json
 import copy
+from collections import Counter
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from threading import Event, Lock
 import logging
 import math
 import re
@@ -134,25 +137,33 @@ def validate(document, characters, bindings=()):
     for field in CONTINUITY_FIELDS:
         if not isinstance(document['continuity'][field], list):
             raise ValueError(f'continuity {field} must be a list')
-    if len(document['subjects']) > 1:
-        for field in ('costume', 'props', 'contact_points'):
-            for item in document['continuity'][field]:
-                if not isinstance(item, dict) or not (item.get('char_id') or item.get('participant_ids')):
-                    raise ValueError(f'continuity {field} entries must identify participants when multiple subjects are present')
-        for item in document['relationships']:
-            if not isinstance(item, dict) or not item.get('participant_ids'):
-                raise ValueError('relationships must identify participant_ids when multiple subjects are present')
+    group_shot = len(document['subjects']) > 1
+    has_unnamed = any(isinstance(s, dict) and s.get('identity_status') in ('UNKNOWN', 'AMBIGUOUS')
+                      and s.get('char_id') is None for s in document['subjects'])
     ids = {str(c['char_id']) for c in characters if c.get('char_id')}
     pictures = identity_map(characters, bindings)
-    for group in [document['relationships'], *[document['continuity'][k] for k in ('costume', 'props', 'contact_points')]]:
-        for item in group:
+    groups = {'relationships': document['relationships'],
+              **{k: document['continuity'][k] for k in ('costume', 'props', 'contact_points')}}
+    for field, entries in groups.items():
+        for item in entries:
             if not isinstance(item, dict):
+                if group_shot:
+                    raise ValueError(f'{field} entries must describe their participants')
                 continue
-            if item.get('char_id') is not None and item['char_id'] not in ids:
+            char_id = item.get('char_id')
+            if char_id is not None and (not isinstance(char_id, str) or char_id not in ids):
                 raise ValueError('participant char_id is not in the character registry')
             participants = item.get('participant_ids')
-            if participants is not None and (not isinstance(participants, list) or not participants or any(not isinstance(p, str) or p not in ids for p in participants)):
+            # A cropped or unidentified person can be described by position without a cast ID.
+            unassigned = (has_unnamed and char_id is None and isinstance(item.get('description'), str)
+                          and bool(item['description'].strip()) and (participants == [] or
+                          (field != 'relationships' and 'char_id' in item and participants is None)))
+            if participants is not None and (not isinstance(participants, list) or
+                    (not participants and not unassigned) or
+                    any(not isinstance(p, str) or p not in ids for p in participants)):
                 raise ValueError('participant_ids must contain known character IDs')
+            if group_shot and not (participants or (field != 'relationships' and char_id) or unassigned):
+                raise ValueError(f'{field} entries must identify participants or describe an unidentified subject')
     for subject in document['subjects']:
         if not isinstance(subject, dict) or subject.get('identity_status') not in STATUSES:
             raise ValueError('subject identity_status is invalid')
@@ -194,11 +205,15 @@ def parse_response(text, characters, bindings):
 
 def analyze(**kwargs):
     name = str(kwargs.get('manifest', {}).get('library_id') or '')
-    cache.ACTIVE_LIBRARIES.add(name)
+    with library._lock(name):
+        if name in cache.ACTIVE_LIBRARIES:
+            raise ValueError('Photo analysis is already running for this gallery.')
+        cache.ACTIVE_LIBRARIES.add(name)
     try:
         return _analyze(**kwargs)
     finally:
-        cache.ACTIVE_LIBRARIES.discard(name)
+        with library._lock(name):
+            cache.ACTIVE_LIBRARIES.discard(name)
 
 
 def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider, base_url, model,
@@ -211,6 +226,8 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
         raise ValueError('SYSTEM_PROMPT is empty')
     if provider not in vision_client.PROVIDERS or not str(model).strip():
         raise ValueError('Select a supported PROVIDER and MODEL with image input')
+    if provider != 'DeepSeek' and thinking in vision_client.DEEPSEEK_EFFORTS:
+        raise ValueError('LOW, HIGH and MAX require DeepSeek. For a local server choose OFF, ON or AUTO.')
     if image_analysis_size not in vision_client.SIZE_MODES:
         raise ValueError('Invalid IMAGE ANALYSIS SIZE')
     if not manifest.get('present') or not manifest.get('enabled'):
@@ -236,18 +253,34 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
                'system_prompt_hash': director_cache.sha256_text(system_prompt),
                'skill_hash': director_cache.sha256_text(section), 'options': options, 'schema': SCHEMA}
     context_hash = cache.digest(context)
+    scope = cache.review_scope(context)
+    # Effort changes how we request missing descriptions. Never resend a completed
+    # photo if the model, images, scene, instructions and all other settings match.
+    modes = ('OFF', *vision_client.DEEPSEEK_EFFORTS, 'ON', 'AUTO') if provider == 'DeepSeek' else (
+        ('ON', 'AUTO') if options['thinking'] == 'OFF' else ())
+    reuse_contexts = [{**context, 'options': {**options, 'thinking': mode}}
+                      for mode in modes if mode != options['thinking']]
     lines = ['AUTONOMOUS — STAGE 2A', f'Library: {name}', f'Active cards: {len(cards)}', f'References: {len(references)}']
-    result, failures, hits, analyzed, requests = [], [], 0, 0, 0
-    local_repairs, text_repairs, visual_retries, visual_requests, reviews = 0, 0, 0, 0, 0
+    workers = min(4, len(cards)) if provider == 'DeepSeek' else 1
+    lines.append(f'Concurrent card limit: {workers}')
+    results = [None] * len(cards)
+    errors = [None] * len(cards)
+    misses = [None] * len(cards)
+    metrics = [Counter() for _ in cards]
+    state_lock = Lock()
+    stopping = Event()
+    rate_limited = Event()
     native_chat = chat is None
     chat = chat or vision_client.post_chat
     limit = vision_client.request_limit_bytes(provider, max_request_mb)
     previous = cache.read_state(name)
-    previous_cards = previous.get('cards', {}) if previous and previous.get('context_hash') == context_hash else {}
+    same_scope = previous and (previous.get('context_hash') == context_hash or previous.get('review_scope') == scope)
+    previous_cards = previous.get('cards', {}) if same_scope else {}
     state = {'library_id': name, 'context_hash': context_hash, 'node_id': node_id, 'phase': 'START', 'characters': characters,
-             'bindings': bindings, 'cards': {}}
+             'bindings': bindings, 'review_scope': scope, 'cards': {}}
     for card in cards:
-        key = cache.digest({'context': context, 'image_sha256': card.get('sha256')})
+        key = (cache.review_key(card, scope) or cache.review_key(card, context_hash)
+               or cache.digest({'context': context, 'image_sha256': card.get('sha256')}))
         old = previous_cards.get(card['card_id'], {})
         state['cards'][card['card_id']] = {'code': card['code'], 'image_sha256': card['sha256'],
             'key': key, 'status': old.get('status', 'PENDING') if old.get('key') == key else 'PENDING',
@@ -255,17 +288,18 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
             'attempts': old.get('attempts', 0) if old.get('key') == key else 0}
     cache.write_state(state)
 
-    def set_status(card, status, reason='', attempts=0):
-        state['phase'] = 'UPDATE'
-        state['cards'][card['card_id']].update(status=status, reason=reason, attempts=attempts)
-        cache.write_state(state)
+    def set_status(card, status, reason='', attempts=0, cached_key=None):
+        with state_lock:
+            state['phase'] = 'UPDATE'
+            entry = state['cards'][card['card_id']]
+            entry.update(status=status, reason=reason, attempts=attempts)
+            if cached_key is not None:
+                entry['key'] = cached_key
+            cache.write_state(state)
 
-    def count_request():
-        nonlocal requests
-        requests += 1
-
-    def send(content):
-        nonlocal requests
+    def send(content, counts):
+        def count_request():
+            counts['requests'] += 1
         payload, _ = vision_client.build_payload(model, [
             {'role': 'system', 'content': system_prompt.strip() + '\n\n' + section},
             {'role': 'user', 'content': content}], provider=provider, temperature=temperature,
@@ -277,12 +311,13 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
         else:
             count_request()
             response, notes = chat(options['base_url'], payload, api_key, timeout)
-            requests += sum('retried without' in note for note in notes)
+            counts['requests'] += sum('retried without' in note for note in notes)
         text, _ = vision_client.completion_text(response)
         return vision_client.redact(text, api_key), vision_client.completion_finish_reason(response) == 'length'
 
-    for index, card in enumerate(cards, 1):
-        if interrupted:
+    def process_card(index, card):
+        counts = metrics[index]
+        if workers == 1 and interrupted:
             interrupted()
         code = str(card.get('code') or '?')
         key = state['cards'][card['card_id']]['key']
@@ -296,27 +331,37 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
                 except ValueError as error:
                     raise ValueError('invalid card UUID') from error
                 analysis, reason = cache.read(key)
+                cached_key = key
+                review_key = cache.review_key(card, scope) or cache.review_key(card, context_hash)
+                if not review_key and analysis is None and reason == 'new image or changed analysis context':
+                    for prior in reuse_contexts:
+                        prior_key = cache.digest({'context': prior, 'image_sha256': card['sha256']})
+                        prior_analysis, _ = cache.read(prior_key)
+                        if prior_analysis is None:
+                            continue
+                        try:
+                            analysis = validate(prior_analysis, characters, bindings)
+                        except ValueError:
+                            continue
+                        cached_key = prior_key
+                        break
                 if analysis is not None:
-                    hits += 1
+                    counts['hits'] += 1
                     try:
                         analysis = validate(analysis, characters, bindings)
                     except ValueError as error:
-                        reviews += 1
-                        failures.append(f'{code}: review required: {error}')
+                        counts['reviews'] += 1
+                        errors[index] = f'{code}: review required: {error}'
                         set_status(card, 'REVIEW', str(error))
-                        if progress:
-                            progress(index, len(cards))
-                        continue
-                    set_status(card, 'ANALYZED')
+                        return
+                    set_status(card, 'ANALYZED', cached_key=cached_key)
                 elif reason != 'new image or changed analysis context':
-                    reviews += 1
-                    failures.append(f'{code}: review required: {reason}')
+                    counts['reviews'] += 1
+                    errors[index] = f'{code}: review required: {reason}'
                     set_status(card, 'REVIEW', reason)
-                    if progress:
-                        progress(index, len(cards))
-                    continue
+                    return
                 else:
-                    lines.append(f'Cache MISS {code}: {reason}')
+                    misses[index] = f'Cache MISS {code}: {reason}'
                     saved = cache.read_raw(key)
                     if saved and (saved.get('context_hash') != context_hash or saved.get('image_sha256') != card['sha256']):
                         saved = None
@@ -324,40 +369,56 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
                     text = saved.get('response', '') if saved else ''
                     truncated = bool(saved and saved.get('reason') == 'model response was truncated')
                     if not text:
+                        if stopping.is_set() or rate_limited.is_set():
+                            return
                         set_status(card, 'ANALYZING')
-                        LOGGER.info('Analyzing %s [%d/%d]', code, index, len(cards))
+                        LOGGER.info('Analyzing %s [%d/%d]', code, index + 1, len(cards))
                         content = [{'type': 'text', 'text': json.dumps({'characters': characters, 'reference_bindings': bindings}, ensure_ascii=False, sort_keys=True)}]
                         for ref in references:
                             content.extend([{'type': 'text', 'text': f"<Picture {ref['picture']}>"},
                                             {'type': 'image_url', 'image_url': {'url': ref['url']}}])
                         content.extend([{'type': 'text', 'text': '<Gallery image>'},
                                         {'type': 'image_url', 'image_url': {'url': vision_client.file_data_url(library.image_path(name, card), image_analysis_size, image_quality)}}])
-                        visual_requests += 1
-                        if previous_cards.get(card['card_id'], {}).get('status') == 'FAILED':
-                            visual_retries += 1
-                        text, truncated = send(content)
+                        counts['visual_requests'] += 1
+                        prior_entry = previous_cards.get(card['card_id'], {})
+                        if prior_entry.get('image_sha256') == card['sha256'] and prior_entry.get('status') in ('FAILED', 'REVIEW'):
+                            counts['visual_retries'] += 1
+                        text, truncated = send(content, counts)
                     while True:
                         try:
                             if truncated:
                                 raise ValueError('model response was truncated')
                             analysis, repaired = parse_response(text, characters, bindings)
                             if repaired:
-                                local_repairs += 1
+                                counts['local_repairs'] += 1
                             break
                         except (ValueError, TypeError) as error:
+                            original = saved.get('original_response') if saved else None
+                            if (isinstance(original, str) and original and original != text
+                                    and not saved.get('original_truncated')
+                                    and ('original_checksum' not in saved or cache.digest(original) == saved['original_checksum'])):
+                                try:
+                                    analysis, _ = parse_response(original, characters, bindings)
+                                except (ValueError, TypeError):
+                                    pass
+                                else:
+                                    counts['local_repairs'] += 1
+                                    break
                             reason = vision_client.redact(str(error), api_key)
                             cache.write_raw(key, context_hash, card, text, reason, attempts)
                             if attempts >= 2:
                                 raise ValueError(reason) from error
                             set_status(card, 'REPAIRING', reason, attempts)
-                            if interrupted:
+                            if stopping.is_set() or rate_limited.is_set():
+                                return
+                            if workers == 1 and interrupted:
                                 interrupted()
                             attempts += 1
                             # Persist before the request so interruptions cannot reset the limit.
                             cache.write_raw(key, context_hash, card, text, reason, attempts)
-                            text_repairs += 1
-                            text, truncated = send([{'type': 'text', 'text': 'Correct the complete JSON to satisfy the validation error. Return the complete JSON.\nValidation error: ' + reason + '\nPrevious response:\n' + text}])
-                    if interrupted:
+                            counts['text_repairs'] += 1
+                            text, truncated = send([{'type': 'text', 'text': 'Correct the complete JSON to satisfy the validation error. Return the complete JSON.\nValidation error: ' + reason + '\nPrevious response:\n' + text}], counts)
+                    if workers == 1 and interrupted:
                         interrupted()
                     with library._lock(name):
                         current = library.load_manifest(name)
@@ -368,17 +429,60 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
                         if not ok:
                             raise ValueError(reason)
                         cache.write(key, analysis)
-                    analyzed += 1
+                    counts['analyzed'] += 1
                     set_status(card, 'ANALYZED', attempts=attempts)
-                result.append({**analysis, 'card_id': card['card_id'], 'code': code, 'image_sha256': card['sha256']})
+                results[index] = {**analysis, 'card_id': card['card_id'], 'code': code, 'image_sha256': card['sha256']}
+                if review_key:
+                    results[index]['review_key'] = review_key
             except (ValueError, OSError, vision_client.VisionClientError, library.LibraryError) as error:
                 hint = 'visual request failed; check model image-input support: ' if isinstance(error, vision_client.VisionClientError) else ''
                 reason = hint + vision_client.redact(str(error), api_key)
-                failures.append(f'{code}: {reason}')
+                if isinstance(error, vision_client.VisionClientError) and error.status == 429:
+                    rate_limited.set()
+                errors[index] = f'{code}: {reason}'
                 saved = cache.read_raw(key)
                 set_status(card, 'FAILED', reason, int(saved.get('attempts', 0)) if saved else 0)
-        if progress:
-            progress(index, len(cards))
+
+    if workers == 1:
+        for index, card in enumerate(cards):
+            process_card(index, card)
+            if progress:
+                progress(index + 1, len(cards))
+            if rate_limited.is_set():
+                break
+    else:
+        completed = 0
+        remaining = iter(enumerate(cards))
+        pending = set()
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix='sd-card') as pool:
+            try:
+                while True:
+                    if interrupted:
+                        interrupted()
+                    while len(pending) < workers and not rate_limited.is_set():
+                        item = next(remaining, None)
+                        if item is None:
+                            break
+                        pending.add(pool.submit(process_card, *item))
+                    if not pending:
+                        break
+                    done, pending = wait(pending, timeout=0.25, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        future.result()
+                        completed += 1
+                        if progress:
+                            progress(completed, len(cards))
+            finally:
+                stopping.set()
+                for future in pending:
+                    future.cancel()
+
+    result = [record for record in results if record is not None]
+    failures = [error for error in errors if error]
+    lines.extend(message for message in misses if message)
+    if rate_limited.is_set():
+        lines.append('Provider rate limit reached. Run again later to resume unfinished cards.')
+    totals = sum(metrics, Counter())
     current = library.copy_manifest_for_runtime(name)
     if library.content_signature(current) != library.content_signature(manifest):
         failures.append('gallery changed during catalog analysis')
@@ -388,8 +492,15 @@ def _analyze(*, manifest, take, images, system_prompt, keyframe_skill, provider,
             if not ok:
                 failures.append(f"{card.get('code')}: {reason}")
     counts = {status: sum(s.get('identity_status') == status for card in result for s in card['subjects']) for status in STATUSES}
-    stats = {'active': len(cards), 'cache_hits': hits, 'analyzed': analyzed, 'failed': len(failures), 'ambiguous': counts['AMBIGUOUS']}
-    lines.extend([f'Cache HIT: {hits}', f'Cache MISS: {len(cards)-hits}', f'Pending recovery: {len(cards)-hits}', f'Local repairs: {local_repairs}', f'Text-only repairs: {text_repairs}', f'Visual requests: {visual_requests}', f'Visual retries: {visual_retries}', f'API requests: {requests}', f'Previously cached images resent: 0', f'Successfully analyzed: {len(result)}', f'Review required: {reviews}', f'Analysis time: {time.monotonic()-started:.1f} s'])
+    stats = {'active': len(cards), 'cache_hits': totals['hits'], 'analyzed': totals['analyzed'], 'failed': len(failures), 'ambiguous': counts['AMBIGUOUS']}
+    hits = totals['hits']
+    miss_count = sum(message is not None for message in misses)
+    lines.extend([f'Cache HIT: {hits}', f'Cache MISS: {miss_count}', f'Pending recovery: {miss_count}',
+                  f"Local repairs: {totals['local_repairs']}", f"Text-only repairs: {totals['text_repairs']}",
+                  f"Visual requests: {totals['visual_requests']}", f"Visual retries: {totals['visual_retries']}",
+                  f"API requests: {totals['requests']}", 'Previously cached images resent: 0',
+                  f'Successfully analyzed: {len(result)}', f"Review required: {totals['reviews']}",
+                  f'Analysis time: {time.monotonic()-started:.1f} s'])
     lines.extend(f'{status.title()} identities: {counts[status]}' for status in ('CONFIRMED', 'PROBABLE', 'AMBIGUOUS', 'UNKNOWN'))
     lines.append(f'Failed cards: {len(failures)}')
     lines.extend(failures)
