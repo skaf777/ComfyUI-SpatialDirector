@@ -112,9 +112,18 @@ class PhotoRowsTests(unittest.TestCase):
         old_packet = {k:v for k,v in base.items() if k != 'photo_plan'}
         _, old_editor = photo_rows.photo_overrides.autonomous_packet(old_packet, '')
         old_pick = dict(scope=old_editor['scope'], choices=pick)
-        migrated, hits = run({'_legacy':[old_pick]})
+        # A longer plan can have both a removed slot and a surviving index.
+        # Neither replacement belongs on this take, even across two controls.
+        longer = [dict(scope='longer', choices={'4':pick['2']}),
+                  dict(scope='longer', choices={'0':pick['2']})]
+        unchanged, hits = run({'_legacy':longer})
+        self.assertEqual(hits, ('HIT','HIT'))
+        self.assertEqual(unchanged, base)
+        self.assertNotIn('unconfirmed', plans[-1])
+        migrated, hits = run({'_legacy':longer + [old_pick]})
         self.assertEqual(hits, ('HIT','HIT'))
         self.assertEqual(plans[-1]['adopted'], pick)
+        self.assertEqual(plans[-1]['legacy_scopes'], [old_editor['scope']])
         self.assertEqual(migrated['guides'], edited['guides'])
         with self.assertRaisesRegex(ValueError, 'Previous PHOTO'):
             photo_rows.photo_overrides.autonomous_packet(base, json.dumps(old_pick))
@@ -123,7 +132,8 @@ class PhotoRowsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'no longer belongs'):
             run({scope:{'4':pick['2']}})
         with self.assertRaisesRegex(ValueError, 'Подтвердите фото'):
-            run({'_legacy':[dict(scope='unrelated', choices=pick)]})
+            run({'_legacy':longer + [dict(scope='unrelated', choices=pick)]})
+        self.assertEqual(plans[-1]['unconfirmed'], ['unrelated'])
         self.assertEqual(len(sent), 2)
         settings['seed'] += 1
         seeded, hits = run({'_legacy':[old_pick]})

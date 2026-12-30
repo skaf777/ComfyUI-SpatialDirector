@@ -155,6 +155,16 @@ function checkPhotoReplacement() {
     const editor = {source:'director',scope:plan.scope,originals:cards.map(c=>c.card_id),
         cards:cards.map(c=>({id:c.card_id,code:c.code,sha256:c.sha256}))};
     const widget = node.widgets.find(w=>w.name==='photo_choices');
+    gallery.selectedId = '';
+    lower.widgets[0].value = JSON.stringify({scope:'previous',choices:{0:{id:'3',sha256:'hash2'}}});
+    gallery.receivePhotoPlan({...plan, scope:'single', slots:slots.slice(0,1), unconfirmed:['previous']});
+    assert.match(preview.header.textContent, /подтверждения фото.*Vision Director/);
+    assert.strictEqual(gallery.selectedId,'1');
+    const keep = gallery.detail.children[1].children.find(el => el.textContent.includes('Оставить выбор'));
+    keep.fire('click');
+    assert.strictEqual(lower.widgets[0].value,'');
+    assert.strictEqual(gallery.queuedChoices(),'');
+    assert.doesNotMatch(preview.header.textContent, /подтверждения фото/);
     gallery.receivePhotoPlan(plan);
     control.receive(doc,editor);
     gallery.selectedId = '2';

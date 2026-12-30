@@ -676,6 +676,9 @@ export class ShotGallery {
     receivePhotoPlan(plan, bindings = []) {
         if (plan && plan.library_id !== widgetValue(this.node, "library")) return;
         if (this.photoPlan?.scope !== plan?.scope) this.targetSlot = plan?.slots.length === 1 ? 0 : null;
+        if (plan?.unconfirmed && plan.slots.length === 1 && !this.selectedId) {
+            this.selectedId = plan.slots[0].card_uuid;
+        }
         this.photoPlan = plan;
         this.directorBindings = plan?.slots || bindings;
         this.directorSignature = contextSignature(this.node);
@@ -720,7 +723,13 @@ export class ShotGallery {
 
     refreshPhotoControls(focusSlot = null) {
         for (const control of this.photoControls()) {
-            if (!control.document || !control.editor) continue;
+            if (!control.document) {
+                control.preview.clear(this.photoPlan?.unconfirmed
+                    ? "Таймлайн ждёт подтверждения фото. Выберите фото в Vision Director и нажмите кнопку под галереей."
+                    : undefined);
+                continue;
+            }
+            if (!control.editor) continue;
             const slot = control.owner() === this && this.photoPlan?.slots[focusSlot];
             control.render(slot ? slot.time_s : control.preview.previewTime);
         }

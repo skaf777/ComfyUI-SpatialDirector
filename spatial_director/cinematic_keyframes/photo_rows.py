@@ -239,6 +239,14 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
     legacy = stored.get('_legacy', [])
     if not isinstance(legacy, list) or not all(isinstance(item, dict) for item in legacy):
         raise ValueError('Invalid saved PHOTO selection.')
+    # Legacy indices refer to one complete plan. An index beyond the last
+    # slot proves that plan was longer, even if some other indices overlap.
+    slot_indices = {str(i) for i in range(len(slots))}
+    other_plans = {item['scope'] for item in legacy
+                   if isinstance(item.get('choices'), dict) and any(
+                       key not in slot_indices and re.fullmatch(r'[1-9][0-9]*', key)
+                       for key in item['choices'])}
+    legacy = [item for item in legacy if item['scope'] not in other_plans]
     def legacy_scope(prompt):
         digest = sha256_text(canonical_json(dict(doc, prompt=prompt)))
         return photo_overrides.choice_scope(manifest['library_id'], [take, digest], editor['originals'])
@@ -304,6 +312,8 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
             f'DIRECTOR KEYS: {len(rows)+len(removed)}', f'DUPLICATE KEYS REMOVED: {len(removed)}',
             f'FINAL KEYS: {len(rows)}', f"UNIQUE PHOTOS: {len({r['image'] for r in rows})}",
             f"SHOTS: {len(doc['shots'])}"]
+    if other_plans:
+        report.append('Прежние замены фото сохранены для другого плана с большим числом ключевых кадров.')
     for r, slot in zip(rows, slots):
         manual = f" (Ваш выбор, исходное {slot['code']})" if r['image'] != slot['code'] else ''
         report.append(f"S{r['shot']:02} | {r['frame']:03} | {r['frame']/24:.3f}s | {r['image']}{manual}")
