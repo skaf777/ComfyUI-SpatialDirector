@@ -217,6 +217,22 @@ export function isConvertedWidget(node, target) {
 
 // --- the gallery -----------------------------------------------------------------------------------------------------
 
+export function photoBatchStart(source) {
+    if (Number.isInteger(source?.batch_first_number)) return source.batch_first_number;
+    // Saved previews from earlier versions only contain the permanent codes.
+    let first = Infinity;
+    for (const card of source?.cards || []) {
+        if (/^K\d+$/.test(card.code)) first = Math.min(first, Number(card.code.slice(1)));
+    }
+    return Number.isFinite(first) ? first : null;
+}
+
+export function photoNumber(code, first) {
+    if (!first || !/^K\d+$/.test(code)) return code;
+    const number = Number(code.slice(1)) - first + 1;
+    return number > 0 ? "№" + String(number).padStart(2, "0") : code;
+}
+
 export class ShotGallery {
     constructor(node) {
         this.node = node;
@@ -515,7 +531,7 @@ export class ShotGallery {
             const previous = this.manifest;
             this.manifest = manifest;
             if (previous?.library_id !== manifest.library_id || previous.revision !== manifest.revision) {
-                this.refreshPhotoControls();
+                this.syncPhotoLibrary();
             }
             await this.refreshAutonomous(false);
             if (this.selectedId && !(manifest.cards || []).some((card) => card.card_id === this.selectedId)) {
@@ -627,16 +643,18 @@ export class ShotGallery {
             this.setStatus(`Added ${added} of ${files.length} image(s).${where} ${error.message || error}`, true);
         } finally {
             this.uploading = false;
+            if (added) this.syncPhotoLibrary();
         }
     }
 
     async removeCard(card) {
         const name = widgetValue(this.node, "library");
         if (!name) return;
-        if (!window.confirm(`Delete ${card.code} and its image?`)) return;
+        if (!window.confirm(`Delete ${this.photoLabel(card.code)} and its image?`)) return;
         try {
             this.manifest = await postJSON("/delete", { library: name, card_ids: [card.card_id] });
             if (this.selectedId === card.card_id) this.selectedId = "";
+            this.syncPhotoLibrary();
             this.render();
         } catch (error) {
             this.setStatus(String(error.message || error), true);
@@ -653,6 +671,7 @@ export class ShotGallery {
                 library: name, card_ids: cards.map((card) => card.card_id),
             });
             this.selectedId = "";
+            this.syncPhotoLibrary();
             this.render();
         } catch (error) {
             this.setStatus(String(error.message || error), true);
@@ -675,6 +694,16 @@ export class ShotGallery {
     selectCard(card) {
         this.selectedId = card.card_id === this.selectedId ? "" : card.card_id;
         this.render();
+    }
+
+    photoLabel(code) {
+        return photoNumber(code, photoBatchStart(this.manifest));
+    }
+
+    syncPhotoLibrary() {
+        const ids = new Set(this.manifest.cards.map(card => card.card_id));
+        if (this.photoPlan?.slots.some(slot => !ids.has(slot.card_uuid))) this.receivePhotoPlan(null);
+        else this.refreshPhotoControls();
     }
 
     receivePhotoPlan(plan, bindings = []) {
@@ -847,7 +876,9 @@ export class ShotGallery {
             "position:absolute", "left:4px", "top:4px", "font:700 10px ui-sans-serif,system-ui,sans-serif",
             "color:#7fc7ff", "background:rgba(10,16,22,0.84)", `border:1px solid ${BORDER}`,
             "border-radius:4px", "padding:0 4px", "line-height:15px",
-        ].join(";"), card.code);
+        ].join(";"), this.photoLabel(card.code));
+        code.title = card.code;
+        wrapper.title = card.code;
         const statusText = this.cardStatus(card);
         const status = make("span", [
             "position:absolute", "left:4px", "bottom:4px", "font:10px ui-sans-serif,system-ui,sans-serif",
@@ -894,7 +925,9 @@ export class ShotGallery {
         }
         this.detail.style.color = COLOR;
         const head = make("div", "display:flex;gap:6px;align-items:center;margin-bottom:4px");
-        head.append(make("span", "font:700 11px ui-sans-serif,system-ui,sans-serif;color:#7fc7ff", card.code));
+        const label = make("span", "font:700 11px ui-sans-serif,system-ui,sans-serif;color:#7fc7ff", this.photoLabel(card.code));
+        label.title = card.code;
+        head.append(label);
         const status = this.cardStatus(card);
         head.append(make("span", `font:${SMALL};color:${AUTONOMOUS_COLORS[status] || (status === "COMPLETE" ? "#5fd18a" : MUTED)}`, status));
         head.append(make("span", "flex:1 1 auto"));
@@ -941,7 +974,7 @@ export class ShotGallery {
             const select = make("select", `font:${SMALL};background:${PANEL};color:${COLOR};max-width:100%`);
             select.setAttribute("aria-label", "Ключ раскадровки");
             select.append(new Option("Выберите ключ раскадровки", ""));
-            slots.forEach((slot, i) => select.append(new Option(`${describe(slot)} · ${currentCode(slot, i)}`, String(i))));
+            slots.forEach((slot, i) => select.append(new Option(`${describe(slot)} · ${this.photoLabel(currentCode(slot, i))}`, String(i))));
             select.value = this.targetSlot == null ? "" : String(this.targetSlot);
             select.addEventListener("change", () => {
                 this.targetPhoto(select.value === "" ? null : Number(select.value));
@@ -954,12 +987,12 @@ export class ShotGallery {
             const choice = choices[index];
             const current = currentCode(slot, index);
             if (current !== card.code && card.enabled !== false) {
-                group.append(this.button(`Заменить ${current} на ${card.code} · ${describe(slot)}`,
+                group.append(this.button(`Заменить ${this.photoLabel(current)} на ${this.photoLabel(card.code)} · ${describe(slot)}`,
                     () => this.choosePhoto(index, card.card_id), "Применить к промпту и ключу при следующем Run"));
             }
-            if (choice) group.append(this.button(`Вернуть выбор раскадровщика · ${slot.code}`,
+            if (choice) group.append(this.button(`Вернуть выбор раскадровщика · ${this.photoLabel(slot.code)}`,
                 () => this.choosePhoto(index, slot.card_uuid), describe(slot)));
-            else if (this.photoPlan.unconfirmed) group.append(this.button(`Оставить выбор раскадровщика · ${slot.code}`,
+            else if (this.photoPlan.unconfirmed) group.append(this.button(`Оставить выбор раскадровщика · ${this.photoLabel(slot.code)}`,
                 () => this.choosePhoto(index, slot.card_uuid), describe(slot)));
         }
         this.detail.append(group);
@@ -978,8 +1011,8 @@ export class ShotGallery {
                 this.receivePhotoPlan(null);
                 this.reviewSaving = false;
                 await this.refresh();
-                this.setStatus(action === "retry" ? `${card.code}: queued for analysis on the next Run.`
-                    : `${card.code}: character assignment saved.`);
+                this.setStatus(action === "retry" ? `${this.photoLabel(card.code)}: queued for analysis on the next Run.`
+                    : `${this.photoLabel(card.code)}: character assignment saved.`);
             } catch (error) {
                 this.setStatus(String(error.message || error), true);
             } finally {
@@ -1019,7 +1052,7 @@ export class ShotGallery {
         }
         if (["FAILED", "REVIEW", "ANALYZED"].includes(entry.status)) {
             head.append(this.button("RETRY PHOTO", () => {
-                if (window.confirm(`Analyze ${card.code} again on the next Run? This replaces its current description and manual assignments.`)) {
+                if (window.confirm(`Analyze ${this.photoLabel(card.code)} again on the next Run? This replaces its current description and manual assignments.`)) {
                     submit("retry");
                 }
             }, "Request a fresh description of this photo on the next Run"));
@@ -1326,7 +1359,8 @@ export class TimelinePreview {
             this.previewImage.replaceChildren(image);
             this.currentImage = image;
         }
-        this.previewInfo.textContent = segment.code + " | " + (segment.shot || "shot n/a") + " | "
+        this.previewInfo.title = segment.code;
+        this.previewInfo.textContent = photoNumber(segment.code, this.timeline?.batch_first_number) + " | " + (segment.shot || "shot n/a") + " | "
             + this.previewTime.toFixed(3) + " s | " + (frame === null ? "Frame n/a" : "Frame " + String(frame).padStart(3, "0"));
     }
 
@@ -1489,7 +1523,7 @@ export class TimelinePreview {
                 const content = make("div", "height:100%;display:flex;align-items:center;gap:4px;overflow:hidden;min-width:0");
                 const thumb = thumbnail(libraryId, segment.guide.card_id || segment.code, {width:"52px",height:"48px"});
                 thumb.className = "sd-timeline-thumb";
-                const label = make("div", "min-width:0;overflow:hidden;white-space:nowrap;font:700 10px ui-sans-serif,system-ui,sans-serif", segment.code);
+                const label = make("div", "min-width:0;overflow:hidden;white-space:nowrap;font:700 10px ui-sans-serif,system-ui,sans-serif", photoNumber(segment.code, document.batch_first_number));
                 const detail = make("div", `font:${SMALL};white-space:nowrap`, `${segment.start.toFixed(3)}–${segment.end.toFixed(3)}s`);
                 detail.className = "sd-timeline-detail";
                 label.append(detail);
@@ -1543,7 +1577,7 @@ export class TimelinePreview {
             const body = make("div", "display:flex;flex-direction:column;gap:2px;min-width:0;flex:1 1 auto");
             const head = make("div", "display:flex;gap:6px;align-items:center;flex-wrap:wrap");
             head.append(make("span", `font:700 11px ui-sans-serif,system-ui,sans-serif;color:${style.color}`,
-                String(guide.code || guide.card_id || "?")));
+                String(photoNumber(guide.code, document.batch_first_number) || guide.card_id || "?")));
             const time = Number.isFinite(Number(guide.start_s)) ? formatSeconds(guide.start_s) : "time n/a";
             const frame = Number.isInteger(guide.frame_index)
                 ? `Frame ${String(guide.frame_index).padStart(3, "0")}` : "Frame n/a";
@@ -1615,7 +1649,7 @@ export class TimelinePreview {
             const frame = shot && Number.isInteger(shot.frame_start)
                 ? `Frame ${String(shot.frame_start).padStart(3, "0")}` : "Frame n/a";
             text.append(make("div", `font:${SMALL};color:#7fc7ff`,
-                `${time}  \u00b7  ${frame}  \u00b7  ${binding.shot_id}  \u00b7  ${code}`));
+                `${time}  \u00b7  ${frame}  \u00b7  ${binding.shot_id}  \u00b7  ${photoNumber(code, photoBatchStart(library))}`));
             text.append(make("div", `font:${SMALL};color:${MUTED};overflow:hidden;`
                 + "text-overflow:ellipsis;white-space:nowrap", card?.description || binding.reason || ""));
             row.append(text);

@@ -77,6 +77,27 @@ class ManifestTests(LibraryTestCase):
         self.assertEqual(manifest["cards"][-1]["code"], "K04")
         self.assertEqual(manifest["next_card_number"], 5)
 
+    def test_batch_numbers_survive_partial_deletion_and_restart_after_clearing(self):
+        manifest = self.add()
+        # An existing gallery after two batches, written before display numbers.
+        del manifest["batch_first_number"]
+        manifest["cards"][0]["code"] = "K98"
+        manifest["next_card_number"] = 99
+        store.save_manifest("LAB03", manifest)
+        old = self.add()
+        self.assertEqual(old["batch_first_number"], 98)
+        second = old["cards"][1]
+        store.update_card("LAB03", old["cards"][0]["card_id"], enabled=False)
+        remaining = store.delete_cards("LAB03", [old["cards"][0]["card_id"]])
+        self.assertEqual((remaining["batch_first_number"], second["code"]), (98, "K99"))
+        self.assertEqual(store.load_manifest("LAB03")["cards"][0]["card_id"], second["card_id"])
+        self.assertEqual(self.add()["batch_first_number"], 98)
+        store.delete_cards("LAB03", ["K99", "K100"])
+        current = self.add()
+        self.assertEqual((current["batch_first_number"], current["cards"][0]["code"]), (101, "K101"))
+        self.assertIsNone(store.find_card(current, "K99"))
+        self.assertEqual(self.add()["batch_first_number"], 101)
+
     def test_an_old_manifest_migrates_the_counter_after_its_highest_code(self):
         manifest = store.create_library("LAB03")
         manifest["cards"] = [

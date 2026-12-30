@@ -15,7 +15,7 @@ def editor_context(manifest, take_identity, originals):
     cards = [{'id': c['card_id'], 'code': c['code'], 'sha256': c['sha256']}
              for c in library.enabled_cards(manifest)]
     return {'scope': choice_scope(manifest['library_id'], take_identity, originals),
-            'cards': cards, 'originals': originals}
+            'cards': cards, 'originals': originals, 'batch_first_number': library.batch_first_number(manifest)}
 
 
 def storyboard_editor(manifest, take, slots):

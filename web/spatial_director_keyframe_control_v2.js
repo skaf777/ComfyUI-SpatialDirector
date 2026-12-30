@@ -11,6 +11,8 @@ import {
     TimelinePreview,
     hideWidget,
     make,
+    photoBatchStart,
+    photoNumber,
     readJSON,
     setWidgetValue,
     thumbnail,
@@ -105,6 +107,7 @@ class PhotoReplacement {
             this.select.disabled = !guide || !this.editor || (this.managed() &&
                 (!gallery || gallery.manifest?.library_id !== this.document?.library_id));
             this.select.value = guide?.card_id || "";
+            this.select.title = guide?.code || "PHOTO";
         };
         preview.onKeyNavigation = guide => {
             const gallery = this.owner();
@@ -185,11 +188,16 @@ class PhotoReplacement {
         return scope === this.editor.scope ? gallery : null;
     }
 
-    showOptions(cards) {
-        if (this.optionCards === cards) return;
+    showOptions(cards, first) {
+        if (this.optionCards === cards && this.optionFirst === first) return;
         this.optionCards = cards;
+        this.optionFirst = first;
         this.select.replaceChildren(...(cards || []).filter(c => c.enabled !== false)
-            .map(c => new Option(c.code, c.card_id ?? c.id)));
+            .map(c => {
+                const option = new Option(photoNumber(c.code, first), c.card_id ?? c.id);
+                option.title = c.code;
+                return option;
+            }));
     }
 
     renderPlan(gallery, plan) {
@@ -200,12 +208,14 @@ class PhotoReplacement {
         const id = gallery.choices()[index]?.id ?? slot.card_uuid;
         const card = cards?.find(c => c.card_id === id);
         const code = card?.code ?? slot.code;
-        this.showOptions(cards);
+        const first = cards && photoBatchStart(gallery.manifest);
+        this.showOptions(cards, first);
         preview.timeline = null;
         preview.clear(plan.unconfirmed ? "Подтвердите фото в Vision Director или выберите замену в PHOTO."
             : "План Vision Director · фотографии будут применены при запуске");
         preview.previewImage.replaceChildren(thumbnail(plan.library_id, id, {width:"100%", height:"100%"}));
-        preview.previewInfo.textContent = `${code} · ${slot.shot_id} · кадр ${slot.frame} · ключ ${index + 1} из ${plan.slots.length}`;
+        preview.previewInfo.textContent = `${photoNumber(code, first)} · ${slot.shot_id} · кадр ${slot.frame} · ключ ${index + 1} из ${plan.slots.length}`;
+        preview.previewInfo.title = code;
         preview.detailsSummary.textContent = `Ключи в плане (${plan.slots.length})`;
         for (const key of plan.slots) preview.list.append(make("div", "", `${key.shot_id} · кадр ${key.frame} · ${key.role}`));
         preview.stepPlannedKey = direction => {
@@ -213,6 +223,7 @@ class PhotoReplacement {
         };
         this.select.disabled = !this.select.children.length;
         this.select.value = id;
+        this.select.title = code;
     }
 
     render(time) {
@@ -224,13 +235,30 @@ class PhotoReplacement {
             this.renderPlan(gallery, plan);
             return;
         }
-        this.showOptions(editor?.cards);
+        const manifest = gallery?.manifest;
+        let first = editor?.batch_first_number ?? document?.batch_first_number;
+        if (editor && manifest && manifest.library_id === document?.library_id) {
+            const ids = new Set(manifest.cards.map(c => c.card_id));
+            if (editor.cards.length && !editor.cards.some(c => ids.has(c.id))) {
+                this.showOptions(manifest.cards, photoBatchStart(manifest));
+                preview.timeline = null;
+                preview.clear(ids.size ? "Новая партия фото. Нажмите Run, чтобы получить раскадровку."
+                    : "Галерея пуста.");
+                this.select.disabled = true;
+                this.select.value = "";
+                preview.previewInfo.title = "";
+                return;
+            }
+            first ??= photoBatchStart(manifest);
+        }
+        first ??= photoBatchStart(editor);
+        this.showOptions(editor?.cards, first);
         if (!document) {
             preview.clear();
             return;
         }
         if (!editor || (this.managed() && !this.owner())) {
-            preview.applyTimeline(document);
+            preview.applyTimeline({...document, batch_first_number:first});
             this.select.disabled = true;
             return;
         }
@@ -245,7 +273,7 @@ class PhotoReplacement {
             return {...guide, card_id:id, code:card.code, card_key:card.code, sha256:card.sha256,
                 description:"", reason:"Photo change pending the next Run."};
         });
-        preview.applyTimeline({...document, guides});
+        preview.applyTimeline({...document, guides, batch_first_number:first});
         if (pending) preview.header.textContent += " · photo change pending Run";
         if (time != null) { preview.pinned = true; preview.showTime(time); }
     }

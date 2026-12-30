@@ -9,6 +9,8 @@ cycle — implemented here for this node pack, with no third-party code copied.
 The manifest keeps a permanent ``next_card_number`` counter. Deleting ``K05`` therefore does
 not make the next upload ``K05`` again; the counter is only ever raised. A manifest written
 before the counter existed is migrated once from its highest surviving code.
+The UI numbers photos relative to the first code of the batch. Emptying the gallery
+starts a new batch, while a partial deletion preserves the numbers of the survivors.
 
 ``content_revision`` changes when the set sent to the director changes (upload, delete, card
 enable/disable). ``analysis_revision`` changes only when a model analysis is stored. The cache
@@ -141,6 +143,7 @@ def empty_manifest(name: str) -> dict:
         "content_revision": 0,
         "analysis_revision": 0,
         "next_card_number": 1,
+        "batch_first_number": 1,
         "enabled": True,
         "cards": [],
     }
@@ -247,7 +250,18 @@ def _normalise(name: str, payload: dict) -> dict:
     payload["next_card_number"] = int(stored_next)
     payload["enabled"] = bool(payload.get("enabled", True))
     payload["cards"] = normalised
+    payload["batch_first_number"] = batch_first_number(payload)
     return payload
+
+
+def batch_first_number(manifest):
+    cards = manifest.get("cards") or []
+    if not cards:
+        return manifest.get("next_card_number") or 1
+    # Older manifests only recorded permanent codes.
+    lowest = min((_code_number(card) for card in cards), default=1)
+    first = manifest.get("batch_first_number")
+    return first if type(first) is int and 0 < first <= lowest else lowest
 
 
 def _highest_code_number(cards) -> int:

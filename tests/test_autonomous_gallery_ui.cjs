@@ -136,7 +136,7 @@ function checkPhotoReplacement() {
     node.graph = graph;
     node.__sdGallery = gallery;
     node.widgets.push({name:'photo_choices',value:''});
-    const cards = ['K01','K02','K03','K04'].map((code,i) =>
+    const cards = ['K98','K99','K100','K101'].map((code,i) =>
         ({code, card_id:String(i+1), sha256:'hash'+i}));
     gallery.manifest.cards = cards;
     const frames = [0,12,18,24];
@@ -171,21 +171,25 @@ function checkPhotoReplacement() {
     control.receive(doc,editor);
     gallery.selectedId = '2';
     gallery.render();
+    assert.deepStrictEqual(Array.from(control.select.children,c=>[c.text,c.title,c.value]),
+        [['№01','K98','1'],['№02','K99','2'],['№03','K100','3'],['№04','K101','4']]);
+    assert.strictEqual(gallery.detail.children[0].children[0].textContent,'№02');
+    assert.strictEqual(gallery.detail.children[0].children[0].title,'K99');
     let selector = gallery.detail.children[1].children[0];
     assert.strictEqual(selector.value,'');
-    assert.match(selector.children[3].text,/S01.*кадр 18.*K03/);
+    assert.match(selector.children[3].text,/S01.*кадр 18.*№03/);
     selector.value = '2';
     selector.fire('change');
     assert.strictEqual(preview.currentGuide.frame_index,18);
     assert.strictEqual(control.select.value,'3');
     const replace = gallery.detail.children[1].children[1];
-    assert.match(replace.textContent,/Заменить K03 на K02/);
+    assert.match(replace.textContent,/Заменить №03 на №02/);
     replace.fire('click');
     assert.strictEqual(control.select.value,'2');
     assert.match(preview.header.textContent,/pending Run/);
     assert.match(gallery.detail.children[2].textContent,/Ваш выбор/);
     assert.deepStrictEqual(JSON.parse(widget.value),{take5:{2:{id:'2',sha256:'hash1'}}});
-    // Both keys now show K02. The arrows must still visit each position.
+    // Both keys now show the second photo. The arrows must still visit each position.
     preview.previousButton.fire('click');
     assert.strictEqual(preview.currentGuide.frame_index,12);
     assert.strictEqual(gallery.targetSlot,1);
@@ -202,9 +206,9 @@ function checkPhotoReplacement() {
     gallery.receivePhotoPlan({...plan,scope:'other',slots:[slots[1],slots[0]]});
     assert.strictEqual(control.select.disabled,false);
     assert.strictEqual(control.select.value,'2');
-    assert.match(preview.previewInfo.textContent,/K02.*кадр 12/);
+    assert.match(preview.previewInfo.textContent,/№02.*кадр 12/);
     preview.nextButton.fire('click');
-    assert.match(preview.previewInfo.textContent,/K01.*кадр 0/);
+    assert.match(preview.previewInfo.textContent,/№01.*кадр 0/);
     control.select.value = '4';
     control.select.fire('change');
     assert.deepStrictEqual(JSON.parse(widget.value).other, {1:{id:'4',sha256:'hash3'}});
@@ -242,6 +246,19 @@ function checkPhotoReplacement() {
     gallery.receivePhotoPlan({...plan,scope:'single',slots:slots.slice(0,1)});
     assert.strictEqual(gallery.targetSlot,0);
     assert.strictEqual(gallery.detail.children[1].children[0].tag,'button');
+
+    gallery.manifest.cards = [];
+    gallery.syncPhotoLibrary();
+    assert.strictEqual(gallery.photoPlan,null);
+    assert.strictEqual(control.select.children.length,0);
+    assert.strictEqual(control.select.disabled,true);
+    gallery.manifest.cards = [{code:'K158',card_id:'new',enabled:true}];
+    gallery.manifest.batch_first_number = 158;
+    gallery.syncPhotoLibrary();
+    assert.strictEqual(control.select.children[0].text,'№01');
+    assert.strictEqual(control.select.children[0].value,'new');
+    assert.strictEqual(control.select.disabled,true);
+    assert.match(preview.header.textContent,/Новая партия/);
 }
 checkReviewButtons().then(checkStatusRefresh).then(checkPhotoReplacement).then(() => console.log('Gallery status, review and synchronized PHOTO tests passed'))
     .catch(error => { console.error(error); process.exitCode = 1; });
