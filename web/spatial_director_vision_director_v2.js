@@ -4,6 +4,7 @@ import {
     CollapsibleSections,
     ModelPicker,
     ShotGallery,
+    hideWidget,
     VISION_V2_NODE,
 } from "./spatial_director_keyframes_shared.js";
 
@@ -68,7 +69,7 @@ function wrapApiKeyMask(node) {
 
 function summarizeDiagnostics(text) {
     const raw = String(text || "");
-    if (raw.includes("AUTONOMOUS — STAGE 2B")) return raw;
+    if (raw.startsWith("PHOTO ROWS /") || raw.includes("AUTONOMOUS — STAGE 2B")) return raw;
     const match = (pattern) => {
         const found = raw.match(pattern);
         return found ? String(found[1] || "").trim() : "";
@@ -98,6 +99,7 @@ function summarizeDiagnostics(text) {
 
 function applyVisionV2Output(node, output) {
     if (!node) return;
+    if (output?.sd_photo_plan) node.__sdGallery?.receivePhotoPlan(output.sd_photo_plan[0]);
     const text = output?.text?.[0] ?? output?.text;
     if (typeof text === "string" && node.__sdSections) {
         node.__sdSections.setDiagnostics(summarizeDiagnostics(text));
@@ -125,6 +127,9 @@ app.registerExtension({
 
         const gallery = new ShotGallery(node);
         node.__sdGallery = gallery;
+        hideWidget(node, "photo_choices");
+        const choices = node.widgets?.find(w => w.name === "photo_choices");
+        if (choices) choices.serializeValue = () => gallery.queuedChoices();
         const picker = new ModelPicker(node);
         const sections = new CollapsibleSections(node, [
             {

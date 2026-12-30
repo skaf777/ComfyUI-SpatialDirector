@@ -98,8 +98,16 @@ class PhotoReplacement {
         label.append(this.select);
         preview.controls.append(label);
         preview.onGuideSelected = guide => {
-            this.select.disabled = !guide || !this.editor;
+            this.select.disabled = !guide || !this.editor || (this.managed() && !this.owner());
             this.select.value = guide?.card_id || "";
+        };
+        preview.onKeyNavigation = guide => {
+            const gallery = this.owner();
+            const index = preview.timeline?.guides.indexOf(guide) ?? -1;
+            if (gallery && index >= 0 && gallery.targetSlot !== index) {
+                gallery.targetSlot = index;
+                gallery.renderDetail();
+            }
         };
         hideWidget(node, "photo_overrides");
     }
@@ -125,6 +133,7 @@ class PhotoReplacement {
 
     receive(document, editor, restored = false) {
         if (document === this.document && editor === this.editor) return;
+        const time = editor?.scope && this.editor?.scope === editor.scope ? this.preview.previewTime : null;
         this.document = document;
         this.editor = editor;
         this.select.replaceChildren(...(editor?.cards || []).map(c => new Option(c.code, c.id)));
@@ -133,18 +142,48 @@ class PhotoReplacement {
             const persist = () => api.storeUserData(file, editor ? {document, editor} : {});
             this.saving = (this.saving || Promise.resolve()).then(persist).catch(() => {});
         }
-        this.render();
+        this.render(time);
         if (restored) this.preview.header.textContent += " · last run";
     }
 
     choices() {
+        if (this.managed()) return this.owner()?.choices() || {};
         const saved = readJSON(widgetValue(this.node, "photo_overrides"));
         return saved?.scope === this.editor?.scope ? saved?.choices || {} : {};
     }
 
+    linkedGallery() {
+        const index = this.node.inputs?.findIndex(input => input.name === "keyframe_data");
+        let source = index >= 0 ? this.node.getInputNode?.(index) : null;
+        const seen = new Set();
+        while (source && !seen.has(source)) {
+            seen.add(source);
+            if (source.type === "Reroute") source = source.getInputNode?.(0);
+            else if (source.type === "GetNode") source = source.findSetter?.(source.graph)?.getInputNode?.(0);
+            else break;
+        }
+        return source?.__sdGallery || null;
+    }
+
+    managed() {
+        return this.editor?.source === "director" || Boolean(this.linkedGallery()?.photoPlan);
+    }
+
+    owner() {
+        const gallery = this.linkedGallery();
+        const plan = gallery?.photoPlan;
+        if (!plan || !this.editor) return null;
+        const scope = this.editor.source === "director" ? plan.scope : plan.legacy_scope;
+        return scope === this.editor.scope ? gallery : null;
+    }
+
     render(time) {
         const {document, editor, preview} = this;
-        if (!editor) { preview.applyTimeline(document); return; }
+        if (!editor || (this.managed() && !this.owner())) {
+            preview.applyTimeline(document);
+            this.select.disabled = true;
+            return;
+        }
         const cards = new Map(editor.cards.map(c => [c.id, c]));
         const choices = this.choices();
         let pending = false;
@@ -168,6 +207,10 @@ class PhotoReplacement {
         if (!guide || !card) return;
         const index = preview.timeline.guides.indexOf(guide);
         if (index < 0) return;
+        if (this.managed()) {
+            this.owner()?.choosePhoto(index, id);
+            return;
+        }
         const choices = {...this.choices()};
         if (card.id === editor.originals[index]) delete choices[index];
         else choices[index] = {id:card.id, sha256:card.sha256};

@@ -7,11 +7,19 @@ from . import autonomous, library
 from .contracts import canonical_json, sha256_text
 
 
+def choice_scope(library_id, take_identity, originals):
+    return sha256_text(canonical_json([library_id, take_identity, originals]))
+
+
 def editor_context(manifest, take_identity, originals):
     cards = [{'id': c['card_id'], 'code': c['code'], 'sha256': c['sha256']}
              for c in library.enabled_cards(manifest)]
-    return {'scope': sha256_text(canonical_json([manifest['library_id'], take_identity, originals])),
+    return {'scope': choice_scope(manifest['library_id'], take_identity, originals),
             'cards': cards, 'originals': originals}
+
+
+def storyboard_editor(manifest, take, slots):
+    return editor_context(manifest, [take, slots], [slot['card_uuid'] for slot in slots])
 
 
 def selected_cards(text, editor, manifest):
@@ -22,7 +30,10 @@ def selected_cards(text, editor, manifest):
         raise ValueError('Invalid photo replacements. Reset the selection in Keyframe Control.')
     if data.get('scope') != editor['scope']:
         return {}
-    choices = data.get('choices')
+    return resolve_choices(data.get('choices'), editor, manifest)
+
+
+def resolve_choices(choices, editor, manifest):
     if not isinstance(choices, dict):
         raise ValueError('Invalid photo replacement list.')
     if not choices:
@@ -49,6 +60,27 @@ def selected_cards(text, editor, manifest):
 def autonomous_packet(packet, overrides):
     originals = [g['card_uuid'] for g in packet['guides']]
     editor = editor_context(packet['manifest'], [packet['take_context'], packet['timeline_sha256']], originals)
+    if 'photo_plan' in packet:
+        plan = packet['photo_plan']
+        slots = plan.get('slots') if isinstance(plan, dict) else None
+        if not isinstance(slots, list) or len(slots) != len(originals) or plan.get('library_id') != packet['manifest']['library_id']:
+            raise ValueError('Storyboard photo plan does not match the guide list.')
+        available = {c['id']: c['code'] for c in editor['cards']}
+        for slot, guide in zip(slots, packet['guides']):
+            if (not isinstance(slot, dict) or not isinstance(slot.get('card_uuid'), str)
+                    or slot['card_uuid'] not in available or slot.get('code') != available[slot['card_uuid']]
+                    or slot.get('frame') != guide['frame_index']
+                    or any(slot.get(k) != guide[k] for k in ('shot_id', 'time_s', 'role'))):
+                raise ValueError('Storyboard photo position or original photo is inconsistent.')
+        baseline = storyboard_editor(packet['manifest'], packet['take_context'], slots)
+        if plan.get('scope') != baseline['scope']:
+            raise ValueError('Storyboard photo choices belong to a different take or plan.')
+        # A saved override from the old, downstream-only selector must never
+        # attach a different photo behind the writer's back.
+        legacy = selected_cards(overrides, editor, packet['manifest'])
+        if any(originals[i] != card['id'] for i, card in legacy.items()):
+            raise ValueError('Previous PHOTO selection: confirm the replacement in Vision Director and run again.')
+        return packet, dict(baseline, source='director')
     changes = selected_cards(overrides, editor, packet['manifest'])
     if changes:
         timeline = copy.deepcopy(packet['timeline'])

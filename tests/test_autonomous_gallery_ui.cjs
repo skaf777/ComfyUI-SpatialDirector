@@ -7,16 +7,21 @@ class Element {
     appendChild(item) { this.children.push(item); }
     replaceChildren(...items) { this.children = items; this.textContent = ''; }
     addEventListener(name, callback) { this.listeners[name] = callback; }
+    setAttribute(name, value) { this[name] = value; }
     fire(name) { this.listeners[name]({ preventDefault() {}, stopPropagation() {} }); }
 }
 const api = { addEventListener() {}, removeEventListener() {}, apiURL: (url) => url };
 const code = fs.readFileSync('web/spatial_director_keyframes_shared.js', 'utf8')
     .replace(/^import .*;\s*/m, '').replace(/\bexport\s+(?=(class|function|const|async)\b)/g, '')
     + '\nthis.ShotGallery = ShotGallery; this.analysisSignature = analysisSignature;';
-const context = { api, document: { createElement: (tag) => new Element(tag) },
+const context = { api, app:{registerExtension() {}}, document: { createElement: (tag) => new Element(tag) },
+    Image:class extends Element { constructor() { super('img'); } },
+    ResizeObserver:class { observe() {} },
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     window: { confirm: () => true }, globalThis, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval };
 vm.runInNewContext(code, context);
+vm.runInContext(fs.readFileSync('web/spatial_director_keyframe_control_v2.js','utf8')
+    .replace(/^import [\s\S]*?;\r?\n/gm,'') + '\nthis.PhotoReplacement = PhotoReplacement;', context);
 const gallery = Object.create(context.ShotGallery.prototype);
 gallery.node = { widgets: [{name:'autonomous', value:true}, {name:'enabled', value:true}], inputs: [] };
 gallery.autonomousToggle = new Element('button');
@@ -125,5 +130,87 @@ async function checkStatusRefresh() {
     assert.strictEqual(gallery.cardStatus(gallery.manifest.cards[0]), 'ANALYZED');
     assert.doesNotMatch(gallery.status.textContent, /status update unavailable/);
 }
-checkReviewButtons().then(checkStatusRefresh).then(() => console.log('Autonomous gallery status and review tests passed'))
+function checkPhotoReplacement() {
+    const graph = {_nodes:[]};
+    const node = gallery.node;
+    node.graph = graph;
+    node.__sdGallery = gallery;
+    node.widgets.push({name:'photo_choices',value:''});
+    const cards = ['K01','K02','K03','K04'].map((code,i) =>
+        ({code, card_id:String(i+1), sha256:'hash'+i}));
+    gallery.manifest.cards = cards;
+    const frames = [0,12,18,24];
+    const slots = cards.map((c,i) => ({card_uuid:c.card_id, code:c.code, shot_id:i === 3 ? 'S02' : 'S01',
+        role:i === 0 || i === 3 ? 'START' : 'ACTION', frame:frames[i], time_s:frames[i]/24}));
+    const plan = {library_id:'TEST',scope:'take5',slots};
+    const lower = {graph, inputs:[{name:'keyframe_data'}], widgets:[{name:'photo_overrides',value:''}],
+        getInputNode:() => ({type:'Reroute',getInputNode:() => node}), addDOMWidget:() => ({})};
+    graph._nodes.push(node,lower);
+    const Timeline = vm.runInContext('TimelinePreview',context);
+    const preview = new Timeline(lower,{source:'execution'});
+    const control = lower.__sdPhotoReplacement = new context.PhotoReplacement(lower,preview);
+    const doc = {library_id:'TEST',take:{duration_s:2,fps:24,frame_count:48},
+        shots:[{shot_id:'S01',start_s:0,end_s:1},{shot_id:'S02',start_s:1,end_s:2}],
+        guides:slots.map(s=>({status:'APPLIED',code:s.code,card_id:s.card_uuid,shot_id:s.shot_id,frame_index:s.frame}))};
+    const editor = {source:'director',scope:plan.scope,originals:cards.map(c=>c.card_id),
+        cards:cards.map(c=>({id:c.card_id,code:c.code,sha256:c.sha256}))};
+    const widget = node.widgets.find(w=>w.name==='photo_choices');
+    gallery.receivePhotoPlan(plan);
+    control.receive(doc,editor);
+    gallery.selectedId = '2';
+    gallery.render();
+    let selector = gallery.detail.children[1].children[0];
+    assert.strictEqual(selector.value,'');
+    assert.match(selector.children[3].text,/S01.*кадр 18.*K03/);
+    selector.value = '2';
+    selector.fire('change');
+    assert.strictEqual(preview.currentGuide.frame_index,18);
+    assert.strictEqual(control.select.value,'3');
+    const replace = gallery.detail.children[1].children[1];
+    assert.match(replace.textContent,/Заменить K03 на K02/);
+    replace.fire('click');
+    assert.strictEqual(control.select.value,'2');
+    assert.match(preview.header.textContent,/pending Run/);
+    assert.match(gallery.detail.children[2].textContent,/Ваш выбор/);
+    assert.deepStrictEqual(JSON.parse(widget.value),{take5:{2:{id:'2',sha256:'hash1'}}});
+    // Both keys now show K02. The arrows must still visit each position.
+    preview.previousButton.fire('click');
+    assert.strictEqual(preview.currentGuide.frame_index,12);
+    assert.strictEqual(gallery.targetSlot,1);
+    preview.nextButton.fire('click');
+    assert.strictEqual(gallery.targetSlot,2);
+    preview.nextButton.fire('click');
+    assert.strictEqual(preview.currentGuide.shot_id,'S02');
+    control.select.value = '1';
+    control.select.fire('change');
+    assert.strictEqual(gallery.assignmentsFor(cards[0]).length,2);
+    assert.deepStrictEqual(Object.keys(JSON.parse(widget.value).take5),['2','3']);
+    assert.strictEqual(lower.widgets[0].value,'');
+    const saved = JSON.parse(JSON.stringify(node.properties.sdPhotoPlan));
+    gallery.receivePhotoPlan({...plan,scope:'other'});
+    assert.strictEqual(control.select.disabled,true);
+    assert.strictEqual(gallery.assignmentsFor(cards[0]).length,1);
+    node.widgets.find(w=>w.name==='seed').value++;
+    gallery.receivePhotoPlan(saved.plan);
+    assert.strictEqual(node.properties.sdPhotoPlan.signature,saved.signature);
+    assert.strictEqual(control.select.disabled,false);
+    gallery.targetPhoto(2);
+    gallery.detail.children[1].children.find(el=>el.textContent.startsWith('Вернуть')).fire('click');
+    assert.deepStrictEqual(Object.keys(JSON.parse(widget.value).take5),['3']);
+    assert.strictEqual(control.select.value,'3');
+    gallery.choosePhoto(3,'4');
+    assert.strictEqual(widget.value,'');
+
+    // Old saved PHOTO selection is sent upstream and adopted only for the matching take.
+    const old = {scope:'old',choices:{1:{id:'4',sha256:'hash3'}}};
+    lower.widgets[0].value = JSON.stringify(old);
+    assert.deepStrictEqual(JSON.parse(gallery.queuedChoices())._legacy,[old]);
+    gallery.receivePhotoPlan({...plan,legacy_scopes:['old'],adopted:old.choices});
+    assert.strictEqual(lower.widgets[0].value,'');
+    assert.deepStrictEqual(JSON.parse(gallery.queuedChoices()),{take5:old.choices});
+    gallery.receivePhotoPlan({...plan,scope:'single',slots:slots.slice(0,1)});
+    assert.strictEqual(gallery.targetSlot,0);
+    assert.strictEqual(gallery.detail.children[1].children[0].tag,'button');
+}
+checkReviewButtons().then(checkStatusRefresh).then(checkPhotoReplacement).then(() => console.log('Gallery status, review and synchronized PHOTO tests passed'))
     .catch(error => { console.error(error); process.exitCode = 1; });

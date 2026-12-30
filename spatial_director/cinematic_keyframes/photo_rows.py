@@ -4,7 +4,8 @@ import math
 import re
 from . import autonomous as stage, autonomous_analysis as analysis
 from . import autonomous_analysis_cache as cache, autonomous_catalog as catalog
-from . import director_cache as disk, vision_client as client, library
+from . import director_cache as disk, vision_client as client, library, photo_overrides
+from .contracts import canonical_json, sha256_text
 
 HEADERS = ('subject_definitions:', 'summary:', 'retention_analysis:',
            'detailed_description:', 'overall_soundscape:', 'non_diegetic_music:')
@@ -139,7 +140,8 @@ def check_settings(skill, settings):
     return director, writer, url
 
 
-def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=lambda:None):
+def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=lambda:None,
+        photo_choices="", on_plan=None):
     director,writer,url=check_settings(skill, settings)
     cards={c['code']:c for c in cat['cards']}
     duration=take['duration_s']
@@ -223,17 +225,88 @@ def run(take,manifest,cat,skill,settings,api_key,raw,send=request,interrupted=la
         parse,tools=[dict(type='function',function=fn)],
         tool_choice={'type':'function','function':{'name':'timeline'}})
     stage._check_gallery(manifest)
+    slots = [dict(shot_id=shot['shot_id'], frame=stage._frame(key['time_s']), time_s=key['time_s'],
+                  role=key['role'], code=key['card_id'], card_uuid=cards[key['card_id']]['card_id'])
+             for shot in doc['shots'] for key in shot['keyframes']]
+    editor = photo_overrides.storyboard_editor(manifest, take, slots)
+    plan = dict(scope=editor['scope'], library_id=manifest['library_id'], slots=slots)
+    if on_plan:
+        on_plan(plan)
+    stored = json.loads(photo_choices) if photo_choices else {}
+    if not isinstance(stored, dict):
+        raise ValueError('Invalid saved photo choices in Vision Director.')
+    choices = stored.get(editor['scope'], {})
+    legacy = stored.get('_legacy', [])
+    if not isinstance(legacy, list) or not all(isinstance(item, dict) for item in legacy):
+        raise ValueError('Invalid saved PHOTO selection.')
+    def legacy_scope(prompt):
+        digest = sha256_text(canonical_json(dict(doc, prompt=prompt)))
+        return photo_overrides.choice_scope(manifest['library_id'], [take, digest], editor['originals'])
+
+    if legacy and not choices:
+        # Older workflows keyed PHOTO by the original writer's text, which could
+        # have been generated with a different seed. Match its exact local receipt.
+        pending = {item['scope'] for item in legacy}
+        matches = []
+        folder = cache.root().parent/'photo_rows_v1'/'writer'
+        for path in folder.glob('*.json'):
+            try:
+                entry = json.loads(path.read_text(encoding='utf-8'))
+                prompt = entry['value']
+                scope = legacy_scope(prompt)
+                if scope not in pending or entry['key'] != path.stem or entry['checksum'] != cache.digest(prompt):
+                    continue
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            matches.extend(item['choices'] for item in legacy if item['scope'] == scope)
+            pending.remove(scope)
+            if not pending:
+                break
+        if not matches or any(m != matches[0] for m in matches):
+            plan['unconfirmed'] = sorted({item['scope'] for item in legacy})
+            if on_plan:
+                on_plan(plan)
+            raise ValueError('Подтвердите фото в галерее Vision Director: прежний выбор PHOTO не удалось однозначно привязать к этому дублю.')
+        choices = matches[0]
+        plan['legacy_scopes'] = sorted({item['scope'] for item in legacy} - pending)
+    try:
+        replacements = photo_overrides.resolve_choices(choices, editor, manifest)
+    except ValueError:
+        if plan.get('legacy_scopes') and on_plan:
+            plan['unconfirmed'] = plan['legacy_scopes']
+            on_plan(plan)
+        raise
+    if legacy and replacements and editor['scope'] not in stored:
+        plan['adopted'] = choices
+        if on_plan:
+            on_plan(plan)
+    if replacements:
+        rows = [dict(row, image=replacements[i]['code']) if i in replacements else row
+                for i, row in enumerate(rows)]
+        doc = timeline(rows, cards, duration)
     selected=[dict(**r,time_s=r['frame']/24) for r in rows]
+    if replacements:
+        for i in replacements:
+            selected[i]['selected_by_user'] = True
+        writer += ("\nFor each timeline row marked selected_by_user, use the assigned photograph's "
+                   "analysis as the visual reference at that exact shot and frame. Describe its "
+                   "composition, viewpoint and visible subjects there. Maintain visual continuity "
+                   "between the listed keys. Preserve the take's action, spoken words, speakers, "
+                   "speech timing and shot boundaries.")
     doc['prompt']=call('writer',writer,dict(take=take,timeline=selected,
         photos={r['image']:cards[r['image']] for r in rows}),lambda x:checked_prompt(x,len(doc['shots'])))
+    if not replacements:
+        plan['legacy_scope'] = legacy_scope(doc['prompt'])
     interrupted()
     doc={key:doc[key] for key in ("schema","fps","duration_s","prompt","shots")}
-    data=stage.build_autonomous_keyframe_data(doc,manifest,take)
+    data=stage.build_autonomous_keyframe_data(doc,manifest,take,{k:plan[k] for k in ('scope','library_id','slots')})
     report=['PHOTO ROWS / STAGE 1',*(k+' '+v['cache'] for k,v in raw.items()),
             f'DIRECTOR KEYS: {len(rows)+len(removed)}', f'DUPLICATE KEYS REMOVED: {len(removed)}',
             f'FINAL KEYS: {len(rows)}', f"UNIQUE PHOTOS: {len({r['image'] for r in rows})}",
             f"SHOTS: {len(doc['shots'])}"]
-    report.extend(f"S{r['shot']:02} | {r['frame']:03} | {r['frame']/24:.3f}s | {r['image']}" for r in rows)
+    for r, slot in zip(rows, slots):
+        manual = f" (Ваш выбор, исходное {slot['code']})" if r['image'] != slot['code'] else ''
+        report.append(f"S{r['shot']:02} | {r['frame']:03} | {r['frame']/24:.3f}s | {r['image']}{manual}")
     return doc['prompt'],data,'\n'.join(report)
 
 

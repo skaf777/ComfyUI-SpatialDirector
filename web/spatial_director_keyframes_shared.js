@@ -77,7 +77,7 @@ function contextSignature(node, analysisOnly = false) {
         if (!current || visited.has(current.id)) return null;
         visited.add(current.id);
         const root = current === node;
-        const relevant = ({ name }) => name !== "api_key" && name !== "shot_gallery"
+        const relevant = ({ name }) => name !== "api_key" && name !== "shot_gallery" && name !== "photo_choices"
             && (!root || (name !== "seed" && name !== "control_after_generate"))
             && (!analysisOnly || !root || ANALYSIS_INPUTS.has(name));
         const values = (current.widgets || []).filter(relevant)
@@ -227,9 +227,7 @@ export class ShotGallery {
         this.onDirectorEvent = (event) => {
             if (event.detail?.library_id !== widgetValue(this.node, "library")
                 || String(event.detail?.node_id) !== String(this.node.id)) return;
-            this.directorBindings = event.detail.bindings || [];
-            this.directorSignature = contextSignature(this.node);
-            this.render();
+            this.receivePhotoPlan(event.detail.plan, event.detail.bindings || []);
         };
         api.addEventListener("spatialdirector-autonomous-director", this.onDirectorEvent);
         this.contextVerified = false;
@@ -251,8 +249,7 @@ export class ShotGallery {
         this.contextTimer = setInterval(() => {
             if (!this.node.graph) return;
             if (this.directorBindings.length && this.directorSignature !== contextSignature(this.node)) {
-                this.directorBindings = [];
-                this.render();
+                this.receivePhotoPlan(null, []);
             }
             const baseline = this.verifiedSignature || this.unverifiedSignature;
             if (baseline) {
@@ -282,6 +279,8 @@ export class ShotGallery {
                 clearTimeout(this.configureTimer);
                 this.configureTimer = setTimeout(() => {
                     this.syncSwitch();
+                    const saved = node.properties?.sdPhotoPlan;
+                    if (saved?.signature === contextSignature(node)) this.receivePhotoPlan(saved.plan);
                     this.refreshAutonomous();
                 }, 0);
                 return result;
@@ -674,6 +673,108 @@ export class ShotGallery {
         this.render();
     }
 
+    receivePhotoPlan(plan, bindings = []) {
+        if (plan && plan.library_id !== widgetValue(this.node, "library")) return;
+        if (this.photoPlan?.scope !== plan?.scope) this.targetSlot = plan?.slots.length === 1 ? 0 : null;
+        this.photoPlan = plan;
+        this.directorBindings = plan?.slots || bindings;
+        this.directorSignature = contextSignature(this.node);
+        const props = this.node.properties ||= {};
+        if (plan) {
+            const {adopted, legacy_scopes, ...stable} = plan;
+            props.sdPhotoPlan = {plan:stable, signature:this.directorSignature};
+            if (adopted) {
+                const saved = readJSON(widgetValue(this.node, "photo_choices")) || {};
+                const controls = this.photoControls().filter(control => {
+                    const old = readJSON(widgetValue(control.node, "photo_overrides"));
+                    return legacy_scopes?.includes(old?.scope) && JSON.stringify(old.choices) === JSON.stringify(adopted);
+                });
+                if (controls.length) {
+                    this.node.graph?.beforeChange?.(this.node);
+                    saved[plan.scope] ||= adopted;
+                    delete saved._legacy;
+                    setWidgetValue(this.node, "photo_choices", JSON.stringify(saved));
+                    for (const control of controls) setWidgetValue(control.node, "photo_overrides", "");
+                    this.node.graph?.afterChange?.(this.node);
+                }
+            }
+        }
+        else delete props.sdPhotoPlan;
+        this.render();
+        this.refreshPhotoControls();
+    }
+
+    photoControls() {
+        return (this.node.graph?._nodes || []).map(node => node.__sdPhotoReplacement)
+            .filter(control => control?.linkedGallery() === this);
+    }
+
+    queuedChoices() {
+        const saved = readJSON(widgetValue(this.node, "photo_choices")) || {};
+        const legacy = this.photoControls().map(control => readJSON(widgetValue(control.node, "photo_overrides")))
+            .filter(entry => entry?.scope && entry.choices);
+        if (legacy.length) saved._legacy = legacy;
+        else delete saved._legacy;
+        return Object.keys(saved).length ? JSON.stringify(saved) : "";
+    }
+
+    refreshPhotoControls(focusSlot = null) {
+        for (const control of this.photoControls()) {
+            if (!control.document || !control.editor) continue;
+            const slot = control.owner() === this && this.photoPlan?.slots[focusSlot];
+            control.render(slot ? slot.time_s : control.preview.previewTime);
+        }
+    }
+
+    targetPhoto(index) {
+        this.targetSlot = index;
+        this.renderDetail();
+        this.refreshPhotoControls(index);
+    }
+
+    choices() {
+        return readJSON(widgetValue(this.node, "photo_choices"))?.[this.photoPlan?.scope] || {};
+    }
+
+    choosePhoto(index, id) {
+        const plan = this.photoPlan;
+        const slot = plan?.slots[index];
+        const card = this.manifest?.cards.find(c => c.card_id === id && c.enabled !== false);
+        if (!slot || !card || plan.library_id !== this.manifest.library_id) return;
+        const saved = readJSON(widgetValue(this.node, "photo_choices")) || {};
+        delete saved._legacy;
+        const choices = {...saved[plan.scope]};
+        if (id === slot.card_uuid) delete choices[index];
+        else choices[index] = {id, sha256:card.sha256};
+        if (Object.keys(choices).length) saved[plan.scope] = choices;
+        else delete saved[plan.scope];
+        const graph = this.node.graph;
+        graph?.beforeChange?.(this.node);
+        if (plan.unconfirmed) {
+            for (const control of this.photoControls()) {
+                const old = readJSON(widgetValue(control.node, "photo_overrides"));
+                if (plan.unconfirmed.includes(old?.scope)) setWidgetValue(control.node, "photo_overrides", "");
+            }
+            delete plan.unconfirmed;
+            if (this.node.properties?.sdPhotoPlan) delete this.node.properties.sdPhotoPlan.plan.unconfirmed;
+        }
+        setWidgetValue(this.node, "photo_choices", Object.keys(saved).length ? JSON.stringify(saved) : "");
+        this.targetSlot = index;
+        graph?.afterChange?.(this.node);
+        this.render();
+        this.refreshPhotoControls(index);
+    }
+
+    assignmentsFor(card) {
+        if (!this.photoPlan) return (this.directorBindings || []).filter(item => item.card_uuid === card.card_id);
+        if (this.photoPlan.library_id !== this.manifest?.library_id) return [];
+        const choices = this.choices();
+        return this.photoPlan.slots.flatMap((slot, index) => {
+            const choice = choices[index];
+            return (choice?.id || slot.card_uuid) === card.card_id ? [{...slot, index, manual:!!choice}] : [];
+        });
+    }
+
     render() {
         this.grid.replaceChildren();
         this.syncSwitch();
@@ -719,7 +820,7 @@ export class ShotGallery {
 
     cardElement(card, manifest) {
         const selected = card.card_id === this.selectedId;
-        const assignments = (this.directorBindings || []).filter((item) => item.card_uuid === card.card_id);
+        const assignments = this.assignmentsFor(card);
         const wrapper = make("div", [
             "position:relative", "display:flex", "flex-direction:column", "min-width:0",
             `background:${PANEL}`, `border:1px solid ${assignments.length ? "#e9b64d" : selected ? "#4ea1ff" : (card.enabled !== false ? BORDER : "#20262e")}`,
@@ -758,9 +859,18 @@ export class ShotGallery {
 
         thumbBox.append(code, status, remove);
         if (assignments.length) {
-            const first = assignments[0];
-            const badge = make("span", "position:absolute;right:4px;bottom:4px;color:#ffe29a;background:#342b17;font:700 10px sans-serif;padding:2px 4px;border-radius:3px", `${first.shot_id} · ${Number(first.time_s).toFixed(2)}s · ${first.role}`);
+            const first = assignments.find(item => item.index === this.targetSlot) || assignments[0];
+            const badge = make(this.photoPlan ? "button" : "span", "position:absolute;right:4px;bottom:4px;color:#ffe29a;background:#342b17;font:700 10px sans-serif;padding:2px 4px;border-radius:3px", `${first.shot_id} · ${Number(first.time_s).toFixed(2)}s · ${first.role}${first.manual ? " · Ваш выбор" : ""}${assignments.length > 1 ? " (+" + (assignments.length - 1) + ")" : ""}`);
             badge.title = assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}`).join("\n");
+            if (this.photoPlan) {
+                badge.type = "button";
+                badge.addEventListener("click", event => {
+                    event.stopPropagation();
+                    this.selectedId = card.card_id;
+                    this.targetPhoto(first.index);
+                    this.render();
+                });
+            }
             thumbBox.append(badge);
         }
         wrapper.append(thumbBox);
@@ -802,14 +912,51 @@ export class ShotGallery {
                     analysis.environment?.location && `Environment: ${analysis.environment.location}`].filter(Boolean).join("\n\n");
             } else detail = entry.reason ? `Reason: ${entry.reason}\nRepair attempts: ${entry.attempts || 0}` : "Waiting for analysis.";
         }
-        const assignments = (this.directorBindings || []).filter((item) => item.card_uuid === card.card_id);
-        if (assignments.length) detail += "\n\nDirector: " + assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}`).join("\n");
+        const assignments = this.assignmentsFor(card);
+        if (assignments.length) detail += "\n\n" + assignments.map((item) => `${item.shot_id} · ${Number(item.time_s).toFixed(2)}s · ${item.role}${item.manual ? " · Ваш выбор" : ""}`).join("\n");
         const text = make("div", "white-space:pre-wrap", detail);
-        this.detail.append(head, text);
+        this.detail.append(head);
+        if (this.photoPlan && this.photoPlan.library_id === manifest.library_id) this.photoActions(card);
+        this.detail.append(text);
         if (entry?.key && this.autonomousToggle && widgetValue(this.node, "autonomous")
             && !this.contextChanged && !this.stateUnavailable && !this.autonomousState.busy && !this.reviewSaving) {
             this.addReviewControls(head, card, entry);
         }
+    }
+
+    photoActions(card) {
+        const slots = this.photoPlan.slots;
+        const group = make("div", "display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:4px 0 8px");
+        const describe = slot => `${slot.shot_id} · кадр ${slot.frame} · ${slot.time_s.toFixed(2)}s · ${slot.role}`;
+        const choices = this.choices();
+        const codes = new Map(this.manifest.cards.map(c => [c.card_id, c.code]));
+        const currentCode = (slot, i) => codes.get(choices[i]?.id) || slot.code;
+        if (slots.length > 1) {
+            const select = make("select", `font:${SMALL};background:${PANEL};color:${COLOR};max-width:100%`);
+            select.setAttribute("aria-label", "Ключ раскадровки");
+            select.append(new Option("Выберите ключ раскадровки", ""));
+            slots.forEach((slot, i) => select.append(new Option(`${describe(slot)} · ${currentCode(slot, i)}`, String(i))));
+            select.value = this.targetSlot == null ? "" : String(this.targetSlot);
+            select.addEventListener("change", () => {
+                this.targetPhoto(select.value === "" ? null : Number(select.value));
+            });
+            group.append(select);
+        }
+        const index = this.targetSlot;
+        const slot = slots[index];
+        if (slot) {
+            const choice = choices[index];
+            const current = currentCode(slot, index);
+            if (current !== card.code && card.enabled !== false) {
+                group.append(this.button(`Заменить ${current} на ${card.code} · ${describe(slot)}`,
+                    () => this.choosePhoto(index, card.card_id), "Применить к промпту и ключу при следующем Run"));
+            }
+            if (choice) group.append(this.button(`Вернуть выбор раскадровщика · ${slot.code}`,
+                () => this.choosePhoto(index, slot.card_uuid), describe(slot)));
+            else if (this.photoPlan.unconfirmed) group.append(this.button(`Оставить выбор раскадровщика · ${slot.code}`,
+                () => this.choosePhoto(index, slot.card_uuid), describe(slot)));
+        }
+        this.detail.append(group);
     }
 
     addReviewControls(head, card, entry) {
@@ -822,7 +969,7 @@ export class ShotGallery {
                 await postJSON("/review", { action, assignments, library: this.manifest.library_id,
                     card_id: card.card_id, context_hash: this.autonomousState.context_hash,
                     key: entry.key, source_hash: entry.source_hash });
-                this.directorBindings = [];
+                this.receivePhotoPlan(null);
                 this.reviewSaving = false;
                 await this.refresh();
                 this.setStatus(action === "retry" ? `${card.code}: queued for analysis on the next Run.`
@@ -1070,8 +1217,8 @@ export class TimelinePreview {
             element.addEventListener("click", (event) => { event.preventDefault(); action(); });
             return element;
         };
-        this.previousButton = button("◀", "Previous photo", () => this.stepPreview(-1));
-        this.nextButton = button("▶", "Next photo", () => this.stepPreview(1));
+        this.previousButton = button("◀", "Previous keyframe", () => this.stepPreview(-1));
+        this.nextButton = button("▶", "Next keyframe", () => this.stepPreview(1));
         this.toggleButton = button("PREVIEW ON", "Toggle photo preview", () => {
             this.previewEnabled = !this.previewEnabled;
             this.preview.style.display = this.previewEnabled ? "block" : "none";
@@ -1148,6 +1295,7 @@ export class TimelinePreview {
         this.raf = requestAnimationFrame(() => {
             this.raf = 0;
             this.showTime(this.pendingTime);
+            if (this.pinned) this.onKeyNavigation?.(this.currentGuide);
         });
     }
 
@@ -1158,7 +1306,7 @@ export class TimelinePreview {
         const segment = this.segments.find((item) => this.previewTime >= item.start && this.previewTime < item.end)
             || (this.previewTime === this.duration ? this.segments.findLast((item) => item.end === this.duration) : null);
         const frame = this.fps > 0 && this.frameCount > 0
-            ? Math.min(Math.floor(this.previewTime * this.fps), this.frameCount - 1) : null;
+            ? Math.min(Math.floor(this.previewTime * this.fps + 1e-8), this.frameCount - 1) : null;
         this.currentGuide = segment?.keys.findLast(key => key.frame_index <= frame) || segment?.guide || null;
         this.onGuideSelected?.(this.currentGuide);
         if (!segment) {
@@ -1178,15 +1326,15 @@ export class TimelinePreview {
 
     stepPreview(direction) {
         if (!this.segments.length) return;
-        let index = this.segments.findIndex((item) => this.previewTime >= item.start && this.previewTime < item.end);
-        if (index < 0 && this.previewTime === this.duration) index = this.segments.length - 1;
-        if (index < 0) index = direction > 0 ? -1 : this.segments.length;
-        const current = this.segments[index]?.identity;
-        let next = index + direction;
-        while (next >= 0 && next < this.segments.length && this.segments[next].identity === current) next += direction;
-        if (next < 0 || next >= this.segments.length) return;
+        const keys = this.segments.flatMap(segment => segment.keys);
+        const timeOf = key => this.fps > 0 ? key.frame_index / this.fps : key.start_s;
+        const key = this.currentGuide ? keys[keys.indexOf(this.currentGuide) + direction]
+            : direction > 0 ? keys.find(k => timeOf(k) >= this.previewTime)
+            : keys.findLast(k => timeOf(k) < this.previewTime);
+        if (!key) return;
         this.pinned = true;
-        this.showTime(this.segments[next].start);
+        this.showTime(timeOf(key));
+        this.onKeyNavigation?.(this.currentGuide);
     }
 
     preparePreview(segments, libraryId, duration, fps, frameCount) {

@@ -272,6 +272,8 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                                tooltip="Thinking for new photo descriptions. For DeepSeek, start with OFF, "
                                        "then select LOW, HIGH or MAX and run again to analyze unfinished photos. "
                                        "Completed descriptions are reused when only thinking changes."),
+                io.String.Input("photo_choices", default="", optional=True, socketless=True,
+                                dynamic_prompts=False, tooltip="Photo choices saved for each storyboard."),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_RESULT",
@@ -335,19 +337,23 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                 temperature=0.7, top_p=0.95, top_k=0, max_tokens=8192, seed=0, thinking="AUTO",
                 timeout=180, image_analysis_size="1024 px", image_quality=90,
                 max_request_mb=0.0, autonomous=False, autonomous_timeline="",
-                image_analysis_thinking="OFF", **kwargs) -> io.NodeOutput:
+                image_analysis_thinking="OFF", photo_choices="", **kwargs) -> io.NodeOutput:
         node_id = getattr(getattr(cls, 'hidden', None), 'unique_id', None)
         server = sys.modules.get('server')
         instance = getattr(getattr(server, 'PromptServer', None), 'instance', None)
-        def director_event(bindings):
+        def director_event(bindings, plan=None):
             if instance is not None:
                 instance.send_sync('spatialdirector-autonomous-director', {
-                    'node_id': node_id, 'library_id': str(library or '').strip(), 'bindings': bindings})
-        director_event([])
+                    'node_id': node_id, 'library_id': str(library or '').strip(), 'bindings': bindings, 'plan': plan})
         if (autonomous and enabled and not str(autonomous_timeline or "").strip()
                 and "[PHOTO_ROWS_V1]" in (keyframe_skill or "")):
             from . import photo_rows
             rows_raw = {}
+            plan = None
+            def show_plan(value):
+                nonlocal plan
+                plan = value
+                director_event(value['slots'], value)
             try:
                 rows_take = autonomous_module.parse_take_packet(storyboard_input)
                 rows_manifest = _runtime_manifest(str(library or "").strip(), True)
@@ -373,15 +379,15 @@ class SpatialDirectorVisionDirectorV2(io.ComfyNode):
                         raise ValueError(report)
                 rows_prompt, rows_data, rows_text = photo_rows.run(
                     rows_take, rows_manifest, rows_catalog, keyframe_skill, rows_options, api_key, rows_raw,
-                    interrupted=comfy.model_management.throw_exception_if_processing_interrupted)
-                assignments = photo_rows.gallery_assignments(rows_data)
-                director_event([dict(item, card_uuid=uuid) for uuid, items in assignments.items() for item in items])
+                    interrupted=comfy.model_management.throw_exception_if_processing_interrupted,
+                    photo_choices=photo_choices, on_plan=show_plan)
             except (ValueError, KeyError, TypeError, IndexError, OSError, store.LibraryError, vision_client.VisionClientError) as exc:
                 rows_prompt, rows_data = ExecutionBlocker(None), ExecutionBlocker(None)
                 rows_text = "PHOTO ROWS / BLOCKED\n" + vision_client.redact(str(exc), api_key)
             return io.NodeOutput(rows_prompt, rows_data, rows_text,
                 vision_client.redact(json.dumps(rows_raw, ensure_ascii=False), api_key),
-                ui=ui.PreviewText(rows_text))
+                ui={"text": [rows_text], "sd_photo_plan": [plan]})
+        director_event([])
         if autonomous and enabled:
             take = autonomous_module.parse_take_packet(storyboard_input)
             manifest = _runtime_manifest(str(library or "").strip(), True)

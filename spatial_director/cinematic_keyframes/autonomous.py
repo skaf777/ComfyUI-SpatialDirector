@@ -156,7 +156,7 @@ def _check_gallery(manifest):
         raise ValueError('gallery changed since timeline was resolved')
 
 
-def build_autonomous_keyframe_data(document, manifest, take):
+def build_autonomous_keyframe_data(document, manifest, take, photo_plan=None):
     doc = validate_autonomous_timeline(document, take)
     _check_gallery(manifest)
     guides = resolve_autonomous_cards(doc, manifest)
@@ -166,6 +166,8 @@ def build_autonomous_keyframe_data(document, manifest, take):
               'take_id': take.get('take_id'), 'take_context': take, 'manifest': copy.deepcopy(manifest),
               'shots': copy.deepcopy(doc['shots']), 'guides': guides, 'prompt': doc['prompt'], 'timeline': doc,
               'prompt_sha256': _hash(doc['prompt']), 'timeline_sha256': _hash(canonical_json(doc))}
+    if photo_plan is not None:
+        packet['photo_plan'] = photo_plan
     return json.dumps(packet, ensure_ascii=False, indent=2)
 
 
