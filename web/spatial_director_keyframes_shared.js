@@ -512,7 +512,11 @@ export class ShotGallery {
                 if (error.status !== 404) throw error;
                 manifest = await postJSON("/create", { library: name });
             }
+            const previous = this.manifest;
             this.manifest = manifest;
+            if (previous?.library_id !== manifest.library_id || previous.revision !== manifest.revision) {
+                this.refreshPhotoControls();
+            }
             await this.refreshAutonomous(false);
             if (this.selectedId && !(manifest.cards || []).some((card) => card.card_id === this.selectedId)) {
                 this.selectedId = "";
@@ -723,13 +727,6 @@ export class ShotGallery {
 
     refreshPhotoControls(focusSlot = null) {
         for (const control of this.photoControls()) {
-            if (!control.document) {
-                control.preview.clear(this.photoPlan?.unconfirmed
-                    ? "Таймлайн ждёт подтверждения фото. Выберите фото в Vision Director и нажмите кнопку под галереей."
-                    : undefined);
-                continue;
-            }
-            if (!control.editor) continue;
             const slot = control.owner() === this && this.photoPlan?.slots[focusSlot];
             control.render(slot ? slot.time_s : control.preview.previewTime);
         }
@@ -741,15 +738,15 @@ export class ShotGallery {
         this.refreshPhotoControls(index);
     }
 
-    choices() {
-        return readJSON(widgetValue(this.node, "photo_choices"))?.[this.photoPlan?.scope] || {};
+    choices(scope = this.photoPlan?.scope) {
+        return readJSON(widgetValue(this.node, "photo_choices"))?.[scope] || {};
     }
 
-    choosePhoto(index, id) {
-        const plan = this.photoPlan;
+    choosePhoto(index, id, plan = this.photoPlan) {
         const slot = plan?.slots[index];
         const card = this.manifest?.cards.find(c => c.card_id === id && c.enabled !== false);
-        if (!slot || !card || plan.library_id !== this.manifest.library_id) return;
+        if (!slot || !card || plan.library_id !== this.manifest.library_id ||
+            plan.library_id !== widgetValue(this.node, "library")) return;
         const saved = readJSON(widgetValue(this.node, "photo_choices")) || {};
         delete saved._legacy;
         const choices = {...saved[plan.scope]};
@@ -1334,6 +1331,7 @@ export class TimelinePreview {
     }
 
     stepPreview(direction) {
+        if (this.stepPlannedKey) return this.stepPlannedKey(direction);
         if (!this.segments.length) return;
         const keys = this.segments.flatMap(segment => segment.keys);
         const timeOf = key => this.fps > 0 ? key.frame_index / this.fps : key.start_s;
@@ -1577,6 +1575,7 @@ export class TimelinePreview {
 
     refresh() {
         if (this.source !== "widgets") {
+            if (this.stepPlannedKey) return this.stepPlannedKey(0);
             if (this.timeline) this.applyTimeline(this.timeline);
             else this.clear();
             return;

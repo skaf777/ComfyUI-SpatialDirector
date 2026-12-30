@@ -21,7 +21,7 @@ const context = { api, app:{registerExtension() {}}, document: { createElement: 
     window: { confirm: () => true }, globalThis, URLSearchParams, setTimeout, clearTimeout, setInterval, clearInterval };
 vm.runInNewContext(code, context);
 vm.runInContext(fs.readFileSync('web/spatial_director_keyframe_control_v2.js','utf8')
-    .replace(/^import [\s\S]*?;\r?\n/gm,'') + '\nthis.PhotoReplacement = PhotoReplacement;', context);
+    .replace(/^import [\s\S]*?;\r?\n/gm,'') + '\nObject.assign(this, {PhotoReplacement, ControlDiagnostics});', context);
 const gallery = Object.create(context.ShotGallery.prototype);
 gallery.node = { widgets: [{name:'autonomous', value:true}, {name:'enabled', value:true}], inputs: [] };
 gallery.autonomousToggle = new Element('button');
@@ -149,6 +149,7 @@ function checkPhotoReplacement() {
     const Timeline = vm.runInContext('TimelinePreview',context);
     const preview = new Timeline(lower,{source:'execution'});
     const control = lower.__sdPhotoReplacement = new context.PhotoReplacement(lower,preview);
+    assert.strictEqual(new context.ControlDiagnostics(lower).root.children.length,2);
     const doc = {library_id:'TEST',take:{duration_s:2,fps:24,frame_count:48},
         shots:[{shot_id:'S01',start_s:0,end_s:1},{shot_id:'S02',start_s:1,end_s:2}],
         guides:slots.map(s=>({status:'APPLIED',code:s.code,card_id:s.card_uuid,shot_id:s.shot_id,frame_index:s.frame}))};
@@ -158,13 +159,14 @@ function checkPhotoReplacement() {
     gallery.selectedId = '';
     lower.widgets[0].value = JSON.stringify({scope:'previous',choices:{0:{id:'3',sha256:'hash2'}}});
     gallery.receivePhotoPlan({...plan, scope:'single', slots:slots.slice(0,1), unconfirmed:['previous']});
-    assert.match(preview.header.textContent, /подтверждения фото.*Vision Director/);
+    assert.match(preview.header.textContent, /Подтвердите фото.*Vision Director/);
+    assert.strictEqual(control.select.disabled,false);
     assert.strictEqual(gallery.selectedId,'1');
     const keep = gallery.detail.children[1].children.find(el => el.textContent.includes('Оставить выбор'));
     keep.fire('click');
     assert.strictEqual(lower.widgets[0].value,'');
     assert.strictEqual(gallery.queuedChoices(),'');
-    assert.doesNotMatch(preview.header.textContent, /подтверждения фото/);
+    assert.doesNotMatch(preview.header.textContent, /Подтвердите фото/);
     gallery.receivePhotoPlan(plan);
     control.receive(doc,editor);
     gallery.selectedId = '2';
@@ -197,8 +199,17 @@ function checkPhotoReplacement() {
     assert.deepStrictEqual(Object.keys(JSON.parse(widget.value).take5),['2','3']);
     assert.strictEqual(lower.widgets[0].value,'');
     const saved = JSON.parse(JSON.stringify(node.properties.sdPhotoPlan));
-    gallery.receivePhotoPlan({...plan,scope:'other'});
-    assert.strictEqual(control.select.disabled,true);
+    gallery.receivePhotoPlan({...plan,scope:'other',slots:[slots[1],slots[0]]});
+    assert.strictEqual(control.select.disabled,false);
+    assert.strictEqual(control.select.value,'2');
+    assert.match(preview.previewInfo.textContent,/K02.*кадр 12/);
+    preview.nextButton.fire('click');
+    assert.match(preview.previewInfo.textContent,/K01.*кадр 0/);
+    control.select.value = '4';
+    control.select.fire('change');
+    assert.deepStrictEqual(JSON.parse(widget.value).other, {1:{id:'4',sha256:'hash3'}});
+    control.select.value = '1';
+    control.select.fire('change');
     assert.strictEqual(gallery.assignmentsFor(cards[0]).length,1);
     node.widgets.find(w=>w.name==='seed').value++;
     gallery.receivePhotoPlan(saved.plan);
@@ -209,6 +220,16 @@ function checkPhotoReplacement() {
     assert.deepStrictEqual(Object.keys(JSON.parse(widget.value).take5),['3']);
     assert.strictEqual(control.select.value,'3');
     gallery.choosePhoto(3,'4');
+    assert.strictEqual(widget.value,'');
+    gallery.receivePhotoPlan(null);
+    assert.strictEqual(control.select.disabled,false);
+    preview.showTime(0);
+    preview.stepPreview(1);
+    control.select.value = '3';
+    control.select.fire('change');
+    assert.deepStrictEqual(JSON.parse(widget.value), {take5:{1:{id:'3',sha256:'hash2'}}});
+    control.select.value = '2';
+    control.select.fire('change');
     assert.strictEqual(widget.value,'');
 
     // Old saved PHOTO selection is sent upstream and adopted only for the matching take.

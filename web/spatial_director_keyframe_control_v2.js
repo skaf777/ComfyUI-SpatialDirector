@@ -13,6 +13,7 @@ import {
     make,
     readJSON,
     setWidgetValue,
+    thumbnail,
     widgetValue,
 } from "./spatial_director_keyframes_shared.js";
 
@@ -57,8 +58,8 @@ class ControlDiagnostics {
             "white-space:pre-wrap", "word-break:break-word", "overflow-y:auto",
             "max-height:130px", "box-sizing:border-box", "flex:1 1 auto",
         ].join(";"), "No execution result yet.");
-        this.root.append(this.button, this.content);
-        return this.root;
+        root.append(this.button, this.content);
+        return root;
     }
 
     updateSize() {
@@ -94,17 +95,21 @@ class PhotoReplacement {
         this.select = make("select", preview.toggleButton.style.cssText + ";min-width:58px");
         this.select.title = "Replace the photo at the selected key";
         this.select.disabled = true;
+        this.select.setAttribute("aria-label", "PHOTO");
+        this.select.addEventListener("pointerdown", event => event.stopPropagation());
         this.select.addEventListener("change", () => this.selectPhoto(this.select.value));
         label.append(this.select);
         preview.controls.append(label);
         preview.onGuideSelected = guide => {
-            this.select.disabled = !guide || !this.editor || (this.managed() && !this.owner());
+            const gallery = this.owner();
+            this.select.disabled = !guide || !this.editor || (this.managed() &&
+                (!gallery || gallery.manifest?.library_id !== this.document?.library_id));
             this.select.value = guide?.card_id || "";
         };
         preview.onKeyNavigation = guide => {
             const gallery = this.owner();
             const index = preview.timeline?.guides.indexOf(guide) ?? -1;
-            if (gallery && index >= 0 && gallery.targetSlot !== index) {
+            if (gallery?.photoPlan && index >= 0 && gallery.targetSlot !== index) {
                 gallery.targetSlot = index;
                 gallery.renderDetail();
             }
@@ -136,18 +141,20 @@ class PhotoReplacement {
         const time = editor?.scope && this.editor?.scope === editor.scope ? this.preview.previewTime : null;
         this.document = document;
         this.editor = editor;
-        this.select.replaceChildren(...(editor?.cards || []).map(c => new Option(c.code, c.id)));
         const file = this.cacheFile();
         if (!restored && file) {
             const persist = () => api.storeUserData(file, editor ? {document, editor} : {});
             this.saving = (this.saving || Promise.resolve()).then(persist).catch(() => {});
         }
         this.render(time);
-        if (restored) this.preview.header.textContent += " · last run";
+        if (restored && !this.preview.stepPlannedKey) this.preview.header.textContent += " · last run";
     }
 
     choices() {
-        if (this.managed()) return this.owner()?.choices() || {};
+        if (this.managed()) {
+            const gallery = this.owner();
+            return gallery?.choices(gallery.photoPlan?.scope ?? this.editor.scope) || {};
+        }
         const saved = readJSON(widgetValue(this.node, "photo_overrides"));
         return saved?.scope === this.editor?.scope ? saved?.choices || {} : {};
     }
@@ -172,13 +179,56 @@ class PhotoReplacement {
     owner() {
         const gallery = this.linkedGallery();
         const plan = gallery?.photoPlan;
-        if (!plan || !this.editor) return null;
+        if (!this.editor || !gallery || this.document?.library_id !== widgetValue(gallery.node, "library")) return null;
+        if (!plan) return this.editor.source === "director" ? gallery : null;
         const scope = this.editor.source === "director" ? plan.scope : plan.legacy_scope;
         return scope === this.editor.scope ? gallery : null;
     }
 
+    showOptions(cards) {
+        if (this.optionCards === cards) return;
+        this.optionCards = cards;
+        this.select.replaceChildren(...(cards || []).filter(c => c.enabled !== false)
+            .map(c => new Option(c.code, c.card_id ?? c.id)));
+    }
+
+    renderPlan(gallery, plan) {
+        const preview = this.preview;
+        const index = gallery.targetSlot ?? 0;
+        const slot = plan.slots[index];
+        const cards = gallery.manifest?.library_id === plan.library_id ? gallery.manifest.cards : null;
+        const id = gallery.choices()[index]?.id ?? slot.card_uuid;
+        const card = cards?.find(c => c.card_id === id);
+        const code = card?.code ?? slot.code;
+        this.showOptions(cards);
+        preview.timeline = null;
+        preview.clear(plan.unconfirmed ? "Подтвердите фото в Vision Director или выберите замену в PHOTO."
+            : "План Vision Director · фотографии будут применены при запуске");
+        preview.previewImage.replaceChildren(thumbnail(plan.library_id, id, {width:"100%", height:"100%"}));
+        preview.previewInfo.textContent = `${code} · ${slot.shot_id} · кадр ${slot.frame} · ключ ${index + 1} из ${plan.slots.length}`;
+        preview.detailsSummary.textContent = `Ключи в плане (${plan.slots.length})`;
+        for (const key of plan.slots) preview.list.append(make("div", "", `${key.shot_id} · кадр ${key.frame} · ${key.role}`));
+        preview.stepPlannedKey = direction => {
+            if (plan.slots[index + direction]) gallery.targetPhoto(index + direction);
+        };
+        this.select.disabled = !this.select.children.length;
+        this.select.value = id;
+    }
+
     render(time) {
         const {document, editor, preview} = this;
+        const gallery = this.linkedGallery();
+        const plan = gallery?.photoPlan;
+        preview.stepPlannedKey = null;
+        if (plan?.slots.length && plan.library_id === widgetValue(gallery.node, "library") && !this.owner()) {
+            this.renderPlan(gallery, plan);
+            return;
+        }
+        this.showOptions(editor?.cards);
+        if (!document) {
+            preview.clear();
+            return;
+        }
         if (!editor || (this.managed() && !this.owner())) {
             preview.applyTimeline(document);
             this.select.disabled = true;
@@ -202,13 +252,22 @@ class PhotoReplacement {
 
     selectPhoto(id) {
         const {editor, preview, node} = this;
+        const gallery = this.linkedGallery();
+        if (preview.stepPlannedKey && gallery?.photoPlan) {
+            gallery.choosePhoto(gallery.targetSlot ?? 0, id);
+            return;
+        }
         const guide = preview.currentGuide;
         const card = editor?.cards.find(c => c.id === id);
         if (!guide || !card) return;
         const index = preview.timeline.guides.indexOf(guide);
         if (index < 0) return;
         if (this.managed()) {
-            this.owner()?.choosePhoto(index, id);
+            const owner = this.owner();
+            if (owner) owner.choosePhoto(index, id, owner.photoPlan ?? {
+                library_id:this.document.library_id, scope:editor.scope,
+                slots:editor.originals.map(card_uuid => ({card_uuid})),
+            });
             return;
         }
         const choices = {...this.choices()};
@@ -251,7 +310,8 @@ app.registerExtension({
         api.addEventListener("execution_start", () => {
             for (const node of app.graph?._nodes || []) {
                 if (!isControlV2(node)) continue;
-                if (!node.__sdPhotoReplacement?.document) node.__sdTimelinePreview?.clear("Waiting for the Keyframe Control result\u2026");
+                const control = node.__sdPhotoReplacement;
+                if (control && !control.document) control.render();
             }
         });
         api.addEventListener("executing", (event) => {
