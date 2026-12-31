@@ -17,6 +17,7 @@ from .spatial_director.cinematic_keyframes.unified_nodes import (SpatialDirector
                                                                 SpatialDirectorVisionDirectorV2)
 from .spatial_director.cinematic_keyframes.server import register_routes
 from .spatial_director.mundo.nodes import MundoH3Ref2VA, SpatialDirectorMundoPrevis
+from .spatial_director.bloodshot.nodes import SpatialDirectorBloodshotDirector, SpatialDirectorBloodshotSwitch
 
 
 def _branch_nodes():
@@ -38,7 +39,8 @@ class SpatialDirectorWithStructureControl(SpatialDirectorExtension):
                 SpatialDirectorVisionDirector,
                 SpatialDirectorKeyframeResolver, SpatialDirectorCinematicKeyframeControl,
                 SpatialDirectorVisionDirectorV2, SpatialDirectorKeyframeControlV2,
-                SpatialDirectorMundoPrevis, MundoH3Ref2VA, *_branch_nodes()]
+                SpatialDirectorMundoPrevis, MundoH3Ref2VA,
+                SpatialDirectorBloodshotDirector, SpatialDirectorBloodshotSwitch, *_branch_nodes()]
 
 
 async def comfy_entrypoint():

@@ -11,7 +11,22 @@ a spatial report for a prompt compiler.
 | `SpatialDirector H3 Compiler` | Compiles `SPATIAL_FACTS_JSON` with Semantic Compiler V2.0, or `PROMPT` with the explicit legacy V4 path, into the six-field MiniMax H3 prompt. No LLM is used. |
 | `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
 
-Version 1.16.0. Versions follow Semantic Versioning.
+Version 1.17.0. Versions follow Semantic Versioning.
+
+### Bloodshot action previs
+
+Two optional nodes add an action previs computed by [Bloodshot](https://github.com/anomalyco/bloodshot) on another
+computer. The existing nodes do not change, and with the switch OFF both nodes pass their inputs on unchanged.
+
+- **SpatialDirector Bloodshot** goes between the storyboarder and `SpatialDirector Render`. It holds the `BLOODSHOT`
+  switch and the `SERVER` address. ON sends the scene, the storyboard and the optional `ACTION` text to the service.
+  `ACTION` can be typed or come from any language model node; these nodes call no model themselves.
+  The service's camera, `object_tracks` and `character_actions` replace the `[CAMERA JSON]` block, so `Render`
+  describes the motion that the previs shows.
+- **SpatialDirector Bloodshot Switch** goes on the wire that carries the clay previs into the H3 reference. ON passes the
+  Bloodshot frames, repeated to a valid 17n+5 length, and does not request the clay render.
+
+The service is not part of this pack. Its request and answer are described in `spatial_director/bloodshot/client.py`.
 
 ### Mundo for MiniMax H3
 
