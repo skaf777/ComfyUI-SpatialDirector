@@ -389,12 +389,48 @@ def _holds(item, person):
             and abs(x * item.forward[0] + z * item.forward[2]) <= item.half[2])
 
 
+OFF_THE_FLOOR = 0.1  # a thing standing lower than this share of the body height stands on the floor
+CONTACT_M = 0.03
+
+
+def held_by(item, entities):
+    """The person who has this loose OBJECT subject in their hands or on them in the scene pose, or None.
+
+    Only geometry decides: the thing is within the person's body envelope, no larger than the body, off the
+    floor, and nothing in the scene carries it. A thing on a table, a chair or a vehicle is never held.
+    """
+    if not item.is_rigid or not item.present:
+        return None
+    base = item.center[1] - item.half[1]
+    holders = []
+    for person in entities:
+        if not person.is_human or not person.present or max(item.half) > person.half[1]:
+            continue
+        distance = math.hypot(item.center[0] - person.center[0], item.center[2] - person.center[2])
+        if (abs(item.center[1] - person.center[1]) <= person.half[1]
+                and base > person.center[1] - person.half[1] + 2 * person.half[1] * OFF_THE_FLOOR
+                and distance <= math.hypot(person.half[0], person.half[2]) + SAFETY_GAP):
+            holders.append((distance, person))
+    if not holders:
+        return None
+    person = min(holders, key=lambda pair: pair[0])[1]
+    for other in entities:
+        if (other is item or other.is_human or not other.present or other.kind in ('opening', 'placeholder')
+                or other.center[1] - other.half[1] >= base or other.center[1] + other.half[1] < base - CONTACT_M
+                or not _holds(other, item) or _holds(other, person)):
+            continue
+        if held_by(other, entities) is not person:
+            return None
+    return person
+
+
 def carrier_of(person, entities):
     """The OBJECT subject this person sits in or rides on in the scene pose, or None.
 
     A person can never walk into such a footprint, so the scene pose decides until they leave the seat.
     """
-    carriers = [item for item in obstacles_for(person, entities) if item.is_rigid and _holds(item, person)]
+    carriers = [item for item in obstacles_for(person, entities)
+                if item.is_rigid and _holds(item, person) and held_by(item, entities) is None]
     return min(carriers, default=None, key=lambda item: math.hypot(item.center[0] - person.center[0],
                                                                    item.center[2] - person.center[2]))
 
@@ -493,6 +529,11 @@ class CharacterMotion:
         self.radii = {e.key: mannequin_radius(e) for e in entities if e.is_human and e.present} if actions or self.rigid_tracks else {}
         self.timelines = {}
         self.turned_seats = {}  # OBJECT key -> key of the person whose turns carry it
+        self.held = {}  # OBJECT key -> key of the person who has it in the scene pose
+        for entity in entities if actions or self.rigid_tracks else ():
+            person = held_by(entity, entities)
+            if person is not None:
+                self.held[entity.key] = person.key
         self.results = []
         by_id = {entity.key: entity for entity in entities}
         if len(by_id) != len(entities):
@@ -663,8 +704,10 @@ class CharacterMotion:
 
     def _movement_obstacles(self, entity, start_s, end_s, positions):
         static = [other for other in obstacles_for(entity, self.entities)
-                  if not other.is_human and other.key not in self.rigid_tracks]
+                  if not other.is_human and other.key not in self.rigid_tracks and other.key not in self.held]
         for track in self.rigid_tracks.values():
+            if self.held.get(track.entity.key) == entity.key:
+                continue
             times = [start_s, end_s] + [key[0] for key in track.keys if start_s < key[0] < end_s]
             times = sorted(set(times))
             radius = math.sqrt(sum(value * value for value in track.entity.half))
@@ -915,6 +958,11 @@ class CharacterMotion:
             results.append(result)
         self.timelines = {**tracks, **self.rides}
         self.results = results
+
+    def carried_objects(self):
+        """OBJECT key -> timeline of its holder, for held things that travel or turn with the person."""
+        return {key: self.timelines[person] for key, person in self.held.items()
+                if key not in self.rigid_tracks and (self.timelines[person].has_movement or self.timelines[person].has_turn)}
 
     # --- per-frame state ---------------------------------------------------------------------------------------------
 

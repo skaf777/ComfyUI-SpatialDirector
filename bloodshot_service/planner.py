@@ -334,16 +334,10 @@ def _on_feet(actor):
 
 
 def _carried(items, chosen):
-    """Small things that lie within a person's body in the Blocking Map and have no motion of their own: in a pocket, in hand."""
-    result = {}
-    for item in items:
-        if item["human"] or (chosen.get(item["id"]) or {}).get("moves", "still") != "still":
-            continue
-        for person in items:
-            box = {"center": person["center"], "half": person["half"], "yaw": person["yaw"]}
-            if person["human"] and max(item["half"]) < person["half"][1] / 2 and inside(box, item["center"], 0.05):
-                result[item["id"]] = person["id"]
-    return result
+    """What people have in their hands or pockets and what has no motion of its own in the scenario."""
+    people = {item["id"] for item in items if item["human"]}
+    return {item["id"]: item["held_by"] for item in items if item.get("held_by") in people
+            and (chosen.get(item["id"]) or {}).get("moves", "still") == "still"}
 
 
 def _toward(reach, stand, solids):

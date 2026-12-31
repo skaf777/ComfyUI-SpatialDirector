@@ -102,6 +102,56 @@ class SeatTrack(RigidTrack):
                 yaw + turned, pitch, roll)
 
 
+class HeldTrack(RigidTrack):
+    """A thing in a person's hands or on them: it keeps its place on the body while the person walks and turns.
+
+    The pose is exact at every moment. The written keyframes are only those that linear interpolation needs.
+    """
+
+    STEP_S, TOLERANCE = 0.1, (0.05, 0.05, 0.05, 8.0)
+
+    def __init__(self, entity, holder, duration):
+        self.scene_pose = (tuple(entity.center), entity.orientation_deg, entity.pitch_deg, entity.roll_deg)
+        self.holder = holder
+        self.start = holder.state_at(0.0)
+        times = {0.0}
+        for segment in holder.segments:
+            steps = max(1, math.ceil((segment.end_s - segment.start_s) / self.STEP_S))
+            times.update(segment.start_s + (segment.end_s - segment.start_s) * i / steps for i in range(steps + 1))
+        rows, yaw = [], entity.orientation_deg
+        for t in sorted(times):
+            center, angle, _, _ = self.values_at(t)
+            yaw = _shortest(yaw, angle)
+            rows.append((t, *center, yaw))
+        keyframes = [{"time_s": round(row[0], 6), "center_m": [round(value, 4) for value in row[1:4]],
+                      "yaw_deg": round(row[4], 3), "pitch_deg": entity.pitch_deg, "roll_deg": entity.roll_deg}
+                     for row in self._needed(rows)]
+        self.document = {"char_id": entity.key, "keyframes": keyframes}
+        super().__init__(entity, self.document, duration)
+
+    @classmethod
+    def _needed(cls, rows):
+        kept, spans = {0, len(rows) - 1}, [(0, len(rows) - 1)]
+        while spans:
+            a, b = spans.pop()
+            worst = max(((max(abs(rows[a][k] + (rows[b][k] - rows[a][k]) * (rows[n][0] - rows[a][0]) / (rows[b][0] - rows[a][0])
+                                  - rows[n][k]) / cls.TOLERANCE[k - 1] for k in range(1, 5)), n) for n in range(a + 1, b)),
+                        default=(0.0, None))
+            if worst[0] > 1.0:
+                kept.add(worst[1])
+                spans += [(a, worst[1]), (worst[1], b)]
+        return [rows[n] for n in sorted(kept)]
+
+    def values_at(self, t):
+        center, yaw, pitch, roll = self.scene_pose
+        (origin, before), (position, angle) = self.start, self.holder.state_at(t)
+        turned = (angle - before + 180.0) % 360.0 - 180.0
+        x, z = center[0] - origin[0], center[2] - origin[2]
+        c, s = math.cos(math.radians(turned)), math.sin(math.radians(turned))
+        return ((position[0] + x * c + z * s, center[1] + position[1] - origin[1], position[2] - x * s + z * c),
+                yaw + turned, pitch, roll)
+
+
 TURN_RATE_DEG_S = 240.0  # same body turn rate as walking characters
 
 
@@ -382,6 +432,11 @@ class CombinedMotion:
                 seat = SeatTrack(by_id[key], self.human.timelines[person], duration)
                 self.rigid[key] = seat
                 self.clean_tracks.append(seat.document)
+        for key, holder in self.human.carried_objects().items():
+            if key not in self.rigid:
+                item = HeldTrack(by_id[key], holder, duration)
+                self.rigid[key] = item
+                self.clean_tracks.append(item.document)
         self.results = self.human.results
         self.skipped = skipped_tracks + list(self.human.skipped)
         self.timelines = dict(self.human.timelines)

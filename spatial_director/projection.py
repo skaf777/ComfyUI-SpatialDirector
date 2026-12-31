@@ -1367,8 +1367,9 @@ def analyze_scene(scene, camera, duration_s, perspective=None, cinematic_motion=
             camera.document["object_tracks"] = motion.clean_tracks
         else:
             motion = CharacterMotion(initial_entities, camera.document.get("character_actions", []), duration_s)
-            if motion.turned_seats:
-                # A seated person's chair turns with them and is published like any other moving object.
+            if motion.turned_seats or motion.carried_objects():
+                # A seated person's chair and the things a person holds move with them and are published
+                # like any other moving object.
                 motion = CombinedMotion(initial_entities, camera.document["character_actions"], [], duration_s)
                 camera.document["object_tracks"] = motion.clean_tracks
     except (ValueError, TypeError) as error:

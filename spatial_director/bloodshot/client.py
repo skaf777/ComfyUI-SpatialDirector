@@ -23,6 +23,7 @@ import urllib.request
 import numpy as np
 
 from ..camera import CAMERA_CLOSE, CAMERA_OPEN, CAMERA_SCHEMA, read_camera, split_camera
+from ..character_motion import held_by
 from ..projection import scene_entities
 from ..render import build_mesh, opaque_components, uses_visual_proxy, visual_proxy_mesh
 
@@ -70,8 +71,9 @@ def _mesh(entity, local):
 def scene_geometry(scene):
     """Every visible entity of the scene as plain numbers."""
     result = []
+    entities = scene_entities(scene, [])
     people = {item.get("char_id") or item.get("object_id"): item for item in scene.get("characters") or [] if isinstance(item, dict)}
-    for entity in scene_entities(scene, []):
+    for entity in entities:
         if entity.kind == "placeholder" or (entity.is_character and not entity.present):
             continue
         item = {"id": entity.key, "name": entity.label, "about": entity.description, "center": _numbers(entity.center),
@@ -84,6 +86,9 @@ def scene_geometry(scene):
             sync = source.get("sync") if isinstance(source.get("sync"), dict) else {}
             start = next((sync[name] for name in ("storyboard_take_start", "storyboard_initial") if isinstance(sync.get(name), dict)), {})
             item.update(eye=source.get("eye_height_m"), ground=start.get("y"))
+        holder = held_by(entity, entities)
+        if holder is not None:
+            item["held_by"] = holder.key
         if entity.is_character:
             item.update(pitch=round(float(entity.pitch_deg), 4), roll=round(float(entity.roll_deg), 4),
                         right=_numbers(entity.right, 6), up=_numbers(entity.up, 6), forward=_numbers(entity.forward, 6))
