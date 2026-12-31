@@ -15,13 +15,26 @@ class PlanError(ValueError):
     """The scenario cannot be performed; the text goes back to the language model."""
 
 
+def _number(value):
+    """A number the language model wrote as text is still that number."""
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return value
+    return value
+
+
 def _finite(value, fallback, low, high):
+    value = _number(value)
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         value = fallback
     return min(high, max(low, float(value)))
 
 
 def _point(value):
+    if isinstance(value, (list, tuple)):
+        value = [_number(x) for x in value]
     if (not isinstance(value, (list, tuple)) or len(value) != 3
             or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in value)):
         raise PlanError(f"a point must be three finite numbers [x, y, z], not {value!r}")
@@ -364,6 +377,8 @@ def build(take, scenario):
     hits = {item.get("crash_into"): item.get("id") for item in scenario.get("actors") or [] if isinstance(item, dict) and item.get("crash_into")}
     for event in scenario.get("events") or []:
         target, kind = event.get("target"), event.get("type")
+        if kind == "fall" and not target:
+            target = event.get("actor")   # the one who falls is named in either field
         when, cause = _finite(event.get("time_s"), secs / 2, 0.0, secs), event.get("after_crash_of") or hits.get(target)
         if cause in actors:
             when = NEVER
