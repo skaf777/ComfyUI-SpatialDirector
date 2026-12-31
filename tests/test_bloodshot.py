@@ -154,7 +154,7 @@ class ServiceTests(unittest.TestCase):
 
     def script(self, **changes):
         actor = {"id": "ship", "moves": "fly", "body": "ship", "speed_mps": 40, "turning": "sharp", "start_s": 0,
-                 "already_moving": True, "route": [[0, 11, 60]], "chases": "", "ending": "stop"}
+                 "already_moving": True, "route": [[0, 11, 60]], "chases": "", "ending": "stop", "crash_into": ""}
         shot = {"view": "follow", "subject": "ship", "look_at": "", "distance_m": 20, "height_m": 4, "fov_deg": 50,
                 "orbit_deg_per_s": 0, "position": [0, 0, 0]}
         return {"idea": "", "actors": [{**actor, **changes}], "events": [], "cuts": [], "shots": [shot]}
@@ -168,8 +168,20 @@ class ServiceTests(unittest.TestCase):
         self.assertGreater(len(route), 2)
         for a, b in zip(route, route[1:]):
             self.assertTrue(planner.sees(plan["solids"], a, b), (a, b))
-        crash = planner.build(self.take, self.script(route=[[0, 11, 30]], ending="crash"))["actors"][0]["route"]
+        crash = planner.build(self.take, self.script(crash_into="tower"))["actors"][0]["route"]
         self.assertTrue(planner.inside(plan["solids"][0], crash[-1]))
+
+    def test_a_crash_starts_the_explosions_it_causes(self):
+        script = self.script(crash_into="tower")
+        script["events"] = [{"type": "explode", "target": "tower", "time_s": 0.1, "after_crash_of": ""}]
+        plan = planner.build(self.take, script)
+        self.assertEqual(plan["gone"]["tower"], planner.NEVER)
+        self.assertTrue(planner.link_events(plan, {"hits": [{"actor": 0, "time": 0.6, "prop": 0, "wrecked": True}]}))
+        self.assertEqual(plan["gone"]["tower"], 0.65)
+
+    def test_a_moving_camera_gives_way_to_another_actor(self):
+        self.assertTrue(planner._covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))
+        self.assertFalse(planner._covered([0, 0, -20], [0, 0, 0], [([0, 0, 15], 3)]))
 
     def test_impossible_scenarios_are_refused_with_a_reason(self):
         with self.assertRaisesRegex(planner.PlanError, "nobody"):
@@ -190,11 +202,11 @@ class ServiceTests(unittest.TestCase):
     def test_packed_answer_is_what_the_node_reads(self):
         with tempfile.TemporaryDirectory() as name:
             part = Path(name) / "part"
-            part.write_bytes(bytes(range(256)) * (24 * 144 * 256 * 3 // 256))
-            data = service.pack([part], (24, 144, 256, 3), CAMERA, ["привет"])
+            part.write_bytes(bytes(range(256)) * (24 * 144))
+            data = service.pack([part], (24, 144, 256), CAMERA, ["привет"])
         document = {"duration_s": 1.0, "fps": 24, "width": 256, "height": 144}
         frames, camera, notes = client.read_result(data, document)
-        self.assertEqual((int(frames[0, 0, 1, 0]), notes, camera["shots"][0]["shot_id"]), (3, ["привет"], "b"))
+        self.assertEqual((int(frames[0, 0, 3, 2]), notes, camera["shots"][0]["shot_id"]), (3, ["привет"], "b"))
 
 
 @unittest.skipIf(nodes is None, "ComfyUI API is not available in this interpreter")

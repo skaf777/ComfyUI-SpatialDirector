@@ -24,10 +24,12 @@ def schema(actor_ids, target_ids, shot_count):
         "already_moving": {"type": "boolean"},
         "route": {"type": "array", "items": point, "maxItems": 12},
         "chases": {"type": "string", "enum": ["", *actor_ids]},
-        "ending": {"type": "string", "enum": ["stop", "continue", "crash"]},
+        "ending": {"type": "string", "enum": ["stop", "continue"]},
+        "crash_into": {"type": "string", "enum": ["", *target_ids]},
     })
     event = _object({"type": {"type": "string", "enum": ["explode", "fall"]},
-                     "target": {"type": "string", "enum": target_ids}, "time_s": number})
+                     "target": {"type": "string", "enum": target_ids}, "time_s": number,
+                     "after_crash_of": {"type": "string", "enum": ["", *actor_ids]}})
     shot = _object({
         "view": {"type": "string", "enum": list(VIEWS)},
         "subject": {"type": "string", "enum": actor_ids},
@@ -61,12 +63,17 @@ ACTORS
   The route must be long enough for the time: about speed times duration in total length. Use the free space between
   the listed solids. Put points in the middle of streets and rooms, never inside a solid.
 - chases: the id of the actor that is pursued, otherwise "". A chasing actor follows the other one's path and needs no route.
-- ending: stop at the last point, continue past it, or crash. crash means that this actor is wrecked by what it hits:
-  give it a route whose last point is inside the solid it must hit, or let it chase and be too heavy for a turn.
-  Without crash an actor never hits anything.
+- ending: stop at the last point or continue past it.
+- crash_into: the id of the solid or actor this actor smashes into and is wrecked by, otherwise "". Name exactly the
+  thing that the take says is hit. The program leads the actor from the last route point into it, so the route only
+  brings the actor near. An actor that chases somebody but hits a wall or building needs its own route.
+  Without crash_into an actor never hits anything.
 
 EVENTS
-- explode: a solid or an actor bursts into pieces at time_s. fall: a person drops to the ground at time_s.
+- explode: a solid or an actor bursts into pieces . fall: a person drops to the ground.
+- after_crash_of: the id of the actor whose crash causes the event; it then happens at the moment of that crash and
+  time_s is ignored. Otherwise "" and the event happens at time_s.
+- What an actor crashes into is damaged by itself; do not make it explode before the actor gets there.
 - Use an event only if the take asks for it.
 
 SHOTS

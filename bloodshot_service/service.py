@@ -178,14 +178,15 @@ def perform(engine, folder, take, script):
             planner.steer_clear(take, plan, index)
     for index in bumped:
         notes.append(f"{names[index]}: задевает препятствие")
-    if planner.place_cameras(take, plan, motion):
+    linked = planner.link_events(plan, motion)
+    if planner.place_cameras(take, plan, motion) or linked:
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
     targets = [p["name"] for p in take["props"]] + names
     wrecks = [hit for hit in motion["hits"] if hit["wrecked"]]
     for hit in wrecks:
         notes.append(f"{names[hit['actor']]}: столкновение ({targets[hit['prop']]}), {hit['time']:.1f} с")
     done = {hit["actor"] for hit in wrecks}
-    missed = [a["id"] for n, a in enumerate(plan["actors"]) if a["crash"] and n not in done]
+    missed = [a["id"] for n, a in enumerate(plan["actors"]) if a["crash"] is not None and n not in done]
     return plan, motion, notes, missed
 
 
@@ -211,9 +212,9 @@ def make(engine, writer, take, log):
                 best = result
                 if not result[3]:
                     break
-                late = "; ".join(f"{key} was told to crash but hit nothing within {take['duration_s']:g} s" for key in result[3])
-                raise planner.PlanError(late + ". Its route must end inside the solid it hits and be short enough to get there in time "
-                                               "(length = speed times time), counting from its present position")
+                late = "; ".join(f"{key} did not reach what it must crash into within {take['duration_s']:g} s" for key in result[3])
+                raise planner.PlanError(late + ". Give it a shorter route or a higher speed "
+                                               "(length = speed times time, counted from its present position)")
             except planner.PlanError as error:
                 problem = str(error)
                 log("scenario refused: " + problem)
@@ -227,14 +228,17 @@ def make(engine, writer, take, log):
             notes.append(f"{key}: авария не успела случиться")
         for index, actor in enumerate(plan["actors"]):
             track = motion["bodies"][index]
-            top = max((math.dist(a[:3], b[:3]) * take["fps"] for a, b in zip(track, track[1:])), default=0)
+            down = min([actor["fall"], actor["gone"]] + [h["time"] for h in motion["hits"] if h["wrecked"] and index in
+                                                         (h["actor"], h["prop"] - len(take["props"]))])
+            steps = track[:max(1, int(down * take["fps"]))] if down < take["duration_s"] else track
+            top = max((math.dist(a[:3], b[:3]) * take["fps"] for a, b in zip(steps, steps[1:])), default=0)
             if actor["actor"]["human"] and top > WALK_LIMIT * 1.15:
                 notes.append(f"{actor['actor']['name']}: бежит {top:.1f} м/с, в тексте промпта путь будет короче")
         (folder / "take.txt").write_text(planner.take_text(take, plan))
         began, frames = time.time(), len(motion["lenses"])
         parts = engine.draw(folder, frames)
         log(f"drew {frames} frames in {time.time() - began:.1f} s")
-        return pack(parts, (frames, take["height"], take["width"], 3), planner.camera_document(take, plan, motion), notes)
+        return pack(parts, (frames, take["height"], take["width"]), planner.camera_document(take, plan, motion), notes)
 
 
 def _header(shape):

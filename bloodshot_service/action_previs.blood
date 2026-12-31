@@ -2,7 +2,7 @@
 /// Axes are SpatialDirector's: metres, +Y up, right-handed. `service.py` writes the input and reads the output.
 ///
 ///   action_previs <take.txt> <motion.txt>                       simulate only
-///   action_previs <take.txt> <motion.txt> <out.raw> <from> <to>  also draw frames [from, to) as RGB24
+///   action_previs <take.txt> <motion.txt> <out.raw> <from> <to>  also draw frames [from, to), one grey byte per pixel
 namespace bloodshot.action_previs
 
 priv const HZ: f32 = 240.0
@@ -74,7 +74,8 @@ priv struct Actor {
     priv ahead_s: f32
     priv start_s: f32
     priv rolling: bool
-    priv crash: bool
+    /// What the actor is wrecked by: a prop, or props + actor for another actor.
+    priv target: Option<u64>
     /// 0 stop at the end of the route, 1 keep going.
     priv onward: bool
     priv chase: Option<u64>
@@ -173,7 +174,7 @@ priv fn read_take(text: str) -> Option<Take> {
         let ahead_s = num(mut r)
         let start_s = num(mut r)
         let rolling = count(mut r) == 1
-        let crash = count(mut r) == 1
+        let target = pick(mut r)
         let onward = count(mut r) == 1
         let chase = pick(mut r)
         let fall_s = num(mut r)
@@ -181,7 +182,7 @@ priv fn read_take(text: str) -> Option<Take> {
         let route: Vec<bloodshot.V3> = []
         for _ in 0u64..count(mut r) { route.push(vec(mut r)) }
         let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
-        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, crash, onward, chase, fall_s, gone_s, route: move route, mesh: move mesh })
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, route: move route, mesh: move mesh })
     }
     for _ in 0u64..count(mut r) {
         let from = num(mut r)
@@ -397,7 +398,7 @@ priv fn simulate(t: Take) -> Run {
                 trail[i] = k
                 goal = run.tracks[j][k].p
                 let near = now[j].p.sub(b.p).length()
-                if !a.crash && near < gap*1.6 { pace = minf(pace, now[j].v.length()*(near/(gap*1.6))) }
+                if a.target != .Some(t.props.len() + j) && near < gap*1.6 { pace = minf(pace, now[j].v.length()*(near/(gap*1.6))) }
             } else if a.route.len() > 1 {
                 let total = length_of(a.route.view_of())
                 while gone[i] < total && along(a.route.view_of(), gone[i]).sub(b.p).length() < reach { gone[i] = gone[i] + maxf(a.speed*dt, 0.002)*4.0 }
@@ -406,7 +407,7 @@ priv fn simulate(t: Take) -> Run {
                 } else {
                     let tip = a.route[a.route.len() - 1]
                     let d = unit_or(tip.sub(a.route[a.route.len() - 2]), b.f)
-                    if a.onward || a.crash { goal = tip.add(d.mul(reach*3.0)) } else {
+                    if a.onward || a.target is .Some(_) { goal = tip.add(d.mul(reach*3.0)) } else {
                         goal = tip
                         let left = tip.sub(b.p).length()
                         pace = minf(pace, std.f32.sqrt(2.0*a.thrust*0.6*left))
@@ -438,8 +439,8 @@ priv fn simulate(t: Take) -> Run {
                 let s = t.solids[k]
                 if !touches(s, a, p) { continue }
                 struck[i*m + k] = true
-                run.hits.push(Hit { actor: i, secs, prop: s.prop, wrecked: a.crash })
-                if !a.crash { continue }
+                run.hits.push(Hit { actor: i, secs, prop: s.prop, wrecked: a.target == .Some(s.prop) })
+                if a.target != .Some(s.prop) { continue }
                 let q = into_box(s, p)
                 let gx = s.h.x - absf(q.x)
                 let gy = s.h.y - absf(q.y)
@@ -457,7 +458,8 @@ priv fn simulate(t: Take) -> Run {
                 }
                 break
             }
-            if a.crash && a.chase is .Some(j) && j < n && run.down[i] > secs && secs < t.actors[j].gone_s {
+            if a.target is .Some(q) && q >= t.props.len() && q - t.props.len() < n && q - t.props.len() != i && run.down[i] > secs && secs < t.actors[q - t.props.len()].gone_s {
+                let j = q - t.props.len()
                 let r = (minf(a.h.x, a.h.z) + minf(t.actors[j].h.x, t.actors[j].h.z))*1.1
                 if now[j].p.sub(p).length() < r {
                     let mix = vel.add(now[j].v).mul(0.5)
@@ -729,7 +731,7 @@ priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
                 total = total + (c.tone[i]*relief)*(1.0 - haze) + SKY*haze
             }
             let g = (std.f32.clamp(total*0.25, 0.0, 1.0)*255.0 + 0.5).to_u8()
-            out.push(g); out.push(g); out.push(g)
+            out.push(g)
         }
     }
 }
@@ -828,7 +830,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
     let w = t.w*2
     let h = t.h*2
     let c = Clay { w, h, iz: Vec.filled(w*h, 0.0), tone: Vec.filled(w*h, 0.0), sum: Vec.filled(w*h + w, 0.0), soft: Vec.filled(w*h, 0.0) }
-    let out: Vec<u8> = Vec.with_capacity((to - from)*t.w*t.h*3)
+    let out: Vec<u8> = Vec.with_capacity((to - from)*t.w*t.h)
     let unit = bloodshot.Mesh3D {}
     unit.push_box(v(-0.5, -0.5, -0.5), v(0.5, 0.5, 0.5), 1.0)
     // Haze follows the size of the scene: a room and a city both read from near to far.

@@ -43,9 +43,9 @@ def main():
         with zipfile.ZipFile(BytesIO(answer)) as archive:
             frames, meta = array(archive, "frames.npy"), json.loads(array(archive, "meta.npy"))
         target = args.out / f"{name}.mp4"
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{take['width']}x{take['height']}",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{take['width']}x{take['height']}",
                         "-r", str(take["fps"]), "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(target)], input=frames, check=True)
-        print(f"{name}: OK {spent:.1f} s, {len(frames) // (take['width'] * take['height'] * 3)} frames, {target}")
+        print(f"{name}: OK {spent:.1f} s, {len(frames) // (take['width'] * take['height'] )} frames, {target}")
         for note in meta["notes"]:
             print("   " + note)
 

@@ -3,7 +3,7 @@
 Request   POST <server>/previs, application/json, schema REQUEST_SCHEMA. "entities" holds the finished geometry
           of the scene, built by the same code that draws the clay previs, so the service measures nothing itself.
 Answer    a NumPy .npz archive (no pickles) with
-            frames  uint8 [authored frames, height, width, 3]
+            frames  uint8 [authored frames, height, width], grey; a fourth axis of 3 colours is accepted too
             meta    uint8 bytes of a UTF-8 JSON object, schema RESULT_SCHEMA:
                       camera  a spatialdirector.camera/1 document with the shots, object_tracks and
                               character_actions that were actually rendered
@@ -161,6 +161,8 @@ def read_result(data, document):
         raise BloodshotError(f"Bloodshot ответил в другом формате, нужен {RESULT_SCHEMA}. Обновите службу Bloodshot.")
     count = max(1, round(document["duration_s"] * document["fps"]))
     expected = (count, document["height"], document["width"], 3)
+    if frames.shape == expected[:3]:
+        frames = np.broadcast_to(frames[..., None], expected)
     if frames.dtype != np.uint8 or frames.shape != expected:
         raise BloodshotError(f"Bloodshot прислал кадры {frames.dtype} {frames.shape}, а нужны uint8 {expected}.")
     camera = meta.get("camera")
