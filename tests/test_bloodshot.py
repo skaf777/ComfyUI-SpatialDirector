@@ -1,16 +1,24 @@
 """BLOODSHOT switch: OFF changes nothing, ON exchanges one checked request with the service."""
 import io as bytes_io
 import json
+import math
 import socket
+import sys
+import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import numpy as np
 
 from scene_fixtures import box, camera_doc, character, scene, shot, static_camera, storyboard
 from spatial_director.bloodshot import client
 from spatial_director.camera import read_camera
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bloodshot_service"))
+import planner  # noqa: E402
+import service  # noqa: E402
 
 try:
     from spatial_director.bloodshot import nodes
@@ -71,9 +79,9 @@ class ClientTests(unittest.TestCase):
         return client.build_request(STORYBOARD, SCENE, 1.0, 256, 144, " hit the tower ")
 
     def test_request_carries_the_scene_and_the_wish(self):
-        with Service() as service:
-            client.post(service.address, self.request())
-        path, sent = service.seen[0]
+        with Service() as host:
+            client.post(host.address, self.request())
+        path, sent = host.seen[0]
         self.assertEqual(path, "/previs")
         self.assertEqual(sent["schema"], client.REQUEST_SCHEMA)
         self.assertEqual(sent["scene"], json.loads(SCENE))
@@ -87,9 +95,9 @@ class ClientTests(unittest.TestCase):
                 client.read_result(data, request)
 
     def test_service_error_text_reaches_the_person(self):
-        with Service(500, json.dumps({"error": "no route"}).encode()) as service:
+        with Service(500, json.dumps({"error": "no route"}).encode()) as host:
             with self.assertRaisesRegex(client.BloodshotError, "no route"):
-                client.post(service.address, self.request())
+                client.post(host.address, self.request())
 
     def test_missing_and_silent_server(self):
         with self.assertRaisesRegex(client.BloodshotError, "SERVER"):
@@ -103,8 +111,8 @@ class ClientTests(unittest.TestCase):
     def test_waiting_can_be_cancelled(self):
         def cancel():
             raise KeyboardInterrupt
-        with Service() as service, self.assertRaises(KeyboardInterrupt):
-            client.post(service.address, self.request(), check_cancel=cancel)
+        with Service() as host, self.assertRaises(KeyboardInterrupt):
+            client.post(host.address, self.request(), check_cancel=cancel)
 
     def test_storyboard_keeps_its_text_and_takes_the_rendered_camera(self):
         text = client.merge_storyboard(STORYBOARD, CAMERA, 1.0)
@@ -113,6 +121,80 @@ class ClientTests(unittest.TestCase):
         self.assertEqual([item["shot_id"] for item in camera.document["shots"]], ["b"])
         self.assertEqual(camera.document["character_actions"], CAMERA["character_actions"])
         self.assertEqual(client.merge_storyboard(STORYBOARD, None, 1.0), STORYBOARD)
+
+
+TAKE_SCENE = {"scene_type": "SURFACE", "geometry": {"walls": [], "openings": [], "objects": [
+    {"id": "tower", "name": "Tower", "primitive_type": "box", "position": {"x": 0, "y": 0, "z": 30},
+     "size": {"x": 10, "y": 40, "z": 10}, "orientation_deg": 0}]},
+    "characters": [{"char_id": "ship", "object_id": "o", "name": "Ship", "subject_type": "OBJECT",
+                    "position": {"x": 0, "y": 10, "z": 0}, "size": {"x": 4, "y": 2, "z": 6}, "orientation_deg": 0,
+                    "present_in_take": True}]}
+
+
+class GeometryTests(unittest.TestCase):
+    def test_geometry_is_wound_outwards_and_bodies_are_local(self):
+        items = {item["id"]: item for item in client.scene_geometry(TAKE_SCENE)}
+        for item in items.values():
+            points, triangles = np.array(item["mesh"]["v"]), np.array(item["mesh"]["t"])
+            a, b, c = (points[triangles[:, n]] for n in range(3))
+            volume = np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6
+            self.assertGreater(volume, 0, item["id"])
+        self.assertEqual(items["tower"]["solids"][0]["shape"], "box")
+        self.assertEqual(items["tower"]["solids"][0]["half"], [5, 20, 5])
+        ship = np.array(items["ship"]["mesh"]["v"])
+        self.assertTrue(np.allclose(ship.max(axis=0), [2, 1, 3]) and np.allclose(ship.min(axis=0), [-2, -1, -3]))
+
+
+class ServiceTests(unittest.TestCase):
+    """The parts of bloodshot_service that need neither the engine nor a language model."""
+
+    def setUp(self):
+        document = client.build_request(STORYBOARD, json.dumps(TAKE_SCENE), 1.0, 256, 144)
+        self.take = service.read_take(json.loads(json.dumps(document)))
+
+    def script(self, **changes):
+        actor = {"id": "ship", "moves": "fly", "body": "ship", "speed_mps": 40, "turning": "sharp", "start_s": 0,
+                 "already_moving": True, "route": [[0, 11, 60]], "chases": "", "ending": "stop"}
+        shot = {"view": "follow", "subject": "ship", "look_at": "", "distance_m": 20, "height_m": 4, "fov_deg": 50,
+                "orbit_deg_per_s": 0, "position": [0, 0, 0]}
+        return {"idea": "", "actors": [{**actor, **changes}], "events": [], "cuts": [], "shots": [shot]}
+
+    def test_storyboard_shots_keep_their_ids_and_times(self):
+        self.assertEqual([(s["shot_id"], s["start_s"], s["end_s"]) for s in self.take["shots"]], [("a", 0.0, 1.0)])
+
+    def test_route_goes_around_a_tower_and_a_crash_goes_into_it(self):
+        plan = planner.build(self.take, self.script())
+        route = plan["actors"][0]["route"]
+        self.assertGreater(len(route), 2)
+        for a, b in zip(route, route[1:]):
+            self.assertTrue(planner.sees(plan["solids"], a, b), (a, b))
+        crash = planner.build(self.take, self.script(route=[[0, 11, 30]], ending="crash"))["actors"][0]["route"]
+        self.assertTrue(planner.inside(plan["solids"][0], crash[-1]))
+
+    def test_impossible_scenarios_are_refused_with_a_reason(self):
+        with self.assertRaisesRegex(planner.PlanError, "nobody"):
+            planner.build(self.take, {**self.script(), "actors": [{"id": "nobody"}]})
+        with self.assertRaisesRegex(planner.PlanError, "1 shots are required"):
+            planner.build(self.take, {**self.script(), "shots": self.script()["shots"] * 2})
+
+    def test_motion_becomes_a_readable_camera_block(self):
+        plan = planner.build(self.take, self.script())
+        lenses = [[0, 15, -20 + n, 0, 11, n, 50] for n in range(24)]
+        bodies = [[[0, 11, n, math.sin(n / 20), 0, math.cos(n / 20), 0, 1, 0] for n in range(24)]]
+        camera = planner.camera_document(self.take, plan, {"lenses": lenses, "bodies": bodies, "hits": []})
+        keys = camera["object_tracks"][0]["keyframes"]
+        self.assertEqual((keys[0]["time_s"], keys[0]["center_m"]), (0, [0, 11, 0]))
+        self.assertAlmostEqual(keys[-1]["yaw_deg"], math.degrees(23 / 20), places=1)
+        read_camera(client.merge_storyboard(STORYBOARD, camera, 1.0))
+
+    def test_packed_answer_is_what_the_node_reads(self):
+        with tempfile.TemporaryDirectory() as name:
+            part = Path(name) / "part"
+            part.write_bytes(bytes(range(256)) * (24 * 144 * 256 * 3 // 256))
+            data = service.pack([part], (24, 144, 256, 3), CAMERA, ["привет"])
+        document = {"duration_s": 1.0, "fps": 24, "width": 256, "height": 144}
+        frames, camera, notes = client.read_result(data, document)
+        self.assertEqual((int(frames[0, 0, 1, 0]), notes, camera["shots"][0]["shot_id"]), (3, ["привет"], "b"))
 
 
 @unittest.skipIf(nodes is None, "ComfyUI API is not available in this interpreter")
@@ -127,9 +209,9 @@ class NodeTests(unittest.TestCase):
             nodes.SpatialDirectorBloodshotSwitch.execute(data)
 
     def test_on_returns_aligned_frames_without_requesting_clay(self):
-        with Service() as service:
+        with Service() as host:
             text, data, info = nodes.SpatialDirectorBloodshotDirector.execute(
-                STORYBOARD, SCENE, 1.0, True, service.address, "", 256, 144).args
+                STORYBOARD, SCENE, 1.0, True, host.address, "", 256, 144).args
         self.assertIn('"shot_id": "b"', text)
         self.assertIn("ok", info)
         self.assertEqual(nodes.SpatialDirectorBloodshotSwitch.check_lazy_status(data), [])

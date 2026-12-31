@@ -1,0 +1,603 @@
+"""Turn a scenario into the numbers `action_previs` reads: free routes, thrust, cameras. Standard library only."""
+
+import heapq
+import math
+
+MOVES = {"still": 0, "fly": 1, "drive": 2, "walk": 3}
+BODIES = {"block": 0, "ship": 1, "car": 2, "person": 3}
+TURN_LENGTHS = {"sharp": 2.1, "normal": 3.8, "heavy": 6.4}   # turning radius in body lengths
+ANGLES = {"follow": 180.0, "front": 12.0, "side": 90.0, "orbit": 150.0}
+NEVER = 1.0e9
+END = 424242
+
+
+class PlanError(ValueError):
+    """The scenario cannot be performed; the text goes back to the language model."""
+
+
+def _finite(value, fallback, low, high):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        value = fallback
+    return min(high, max(low, float(value)))
+
+
+def _point(value):
+    if (not isinstance(value, (list, tuple)) or len(value) != 3
+            or any(isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) for x in value)):
+        raise PlanError(f"a point must be three finite numbers [x, y, z], not {value!r}")
+    return [min(1.0e5, max(-1.0e5, float(x))) for x in value]
+
+
+# --- free space -------------------------------------------------------------------------------------------------------
+def _into(solid, point):
+    x, z = point[0] - solid["center"][0], point[2] - solid["center"][2]
+    c, s = math.cos(math.radians(solid["yaw"])), math.sin(math.radians(solid["yaw"]))
+    return x * c - z * s, point[1] - solid["center"][1], x * s + z * c
+
+
+def inside(solid, point, grow=0.0):
+    return all(abs(value) < half + grow for value, half in zip(_into(solid, point), solid["half"]))
+
+
+def sees(solids, a, b, grow=0.05):
+    """The straight line from a to b meets no solid (one that contains b itself is ignored)."""
+    for solid in solids:
+        if inside(solid, b, grow):
+            continue
+        start, end = _into(solid, a), _into(solid, b)
+        low, high = 0.0, 1.0
+        for p, q, half in zip(start, end, solid["half"]):
+            half, d = half + grow, q - p
+            if abs(d) < 1e-9:
+                if abs(p) > half:
+                    low, high = 1.0, 0.0
+                continue
+            first, second = sorted(((-half - p) / d, (half - p) / d))
+            low, high = max(low, first), min(high, second)
+        if low < high:
+            return False
+    return True
+
+
+class Ground:
+    """Occupancy grid of one actor for one height band, with a shortest path over it."""
+
+    def __init__(self, solids, start, points, bottom, top, radius):
+        blocking = [s for s in solids if s["center"][1] + s["half"][1] > bottom and s["center"][1] - s["half"][1] < top
+                    and not self._over(s, start, radius)]
+        xs, zs = [start[0]] + [p[0] for p in points], [start[2]] + [p[2] for p in points]
+        span = max(max(xs) - min(xs), max(zs) - min(zs), 8 * radius)
+        margin = span * 0.6 + 6 * radius
+        self.x0, self.z0 = min(xs) - margin, min(zs) - margin
+        width, depth = max(xs) + margin - self.x0, max(zs) + margin - self.z0
+        self.cell = max(radius * 0.4, max(width, depth) / 220, 0.05)
+        self.nx, self.nz = int(width / self.cell) + 2, int(depth / self.cell) + 2
+        self.full = bytearray(self.nx * self.nz)
+        for solid in blocking:
+            reach = math.hypot(solid["half"][0], solid["half"][2]) + radius
+            i0, i1 = (int((solid["center"][0] + sign * reach - self.x0) / self.cell) for sign in (-1, 1))
+            k0, k1 = (int((solid["center"][2] + sign * reach - self.z0) / self.cell) for sign in (-1, 1))
+            for k in range(max(0, k0), min(self.nz - 1, k1 + 1) + 1):
+                for i in range(max(0, i0), min(self.nx - 1, i1 + 1) + 1):
+                    if self._over(solid, self._place(i, k), radius):
+                        self.full[k * self.nx + i] = 1
+
+    @staticmethod
+    def _over(solid, point, radius):
+        x, _, z = _into(solid, point)
+        dx, dz = max(abs(x) - solid["half"][0], 0.0), max(abs(z) - solid["half"][2], 0.0)
+        return dx * dx + dz * dz < radius * radius
+
+    def _place(self, i, k):
+        return self.x0 + i * self.cell, 0.0, self.z0 + k * self.cell
+
+    def _index(self, point):
+        i = min(self.nx - 1, max(0, round((point[0] - self.x0) / self.cell)))
+        return min(self.nz - 1, max(0, round((point[2] - self.z0) / self.cell))) * self.nx + i
+
+    def free_near(self, point):
+        """The point itself, or the nearest free place."""
+        index = self._index(point)
+        if not self.full[index]:
+            return point
+        i0, k0 = index % self.nx, index // self.nx
+        for ring in range(1, max(self.nx, self.nz)):
+            best = None
+            for k in range(k0 - ring, k0 + ring + 1):
+                for i in range(i0 - ring, i0 + ring + 1):
+                    if max(abs(i - i0), abs(k - k0)) != ring or not (0 <= i < self.nx and 0 <= k < self.nz):
+                        continue
+                    if not self.full[k * self.nx + i]:
+                        far = (i - i0) ** 2 + (k - k0) ** 2
+                        if best is None or far < best[0]:
+                            best = far, i, k
+            if best:
+                x, _, z = self._place(best[1], best[2])
+                return [x, point[1], z]
+        raise PlanError("there is no free space for the route")
+
+    def open_line(self, a, b):
+        steps = max(1, int(math.hypot(b[0] - a[0], b[2] - a[2]) / self.cell * 1.5))
+        return not any(self.full[self._index((a[0] + (b[0] - a[0]) * n / steps, 0, a[2] + (b[2] - a[2]) * n / steps))]
+                       for n in range(steps + 1))
+
+    def path(self, a, b):
+        """Corner points from a to b around the solids, without a itself."""
+        if self.open_line(a, b):
+            return [b]
+        start, goal = self._index(a), self._index(b)
+        nx, gx, gz = self.nx, goal % self.nx, goal // self.nx
+        cost, came, queue = {start: 0.0}, {}, [(0.0, start)]
+        while queue:
+            _, here = heapq.heappop(queue)
+            if here == goal:
+                break
+            i, k = here % nx, here // nx
+            for di, dk in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+                x, z = i + di, k + dk
+                if not (0 <= x < nx and 0 <= z < self.nz):
+                    continue
+                there = z * nx + x
+                if self.full[there] or (di and dk and (self.full[k * nx + x] or self.full[z * nx + i])):
+                    continue
+                value = cost[here] + (1.41421356 if di and dk else 1.0)
+                if value < cost.get(there, 1e18):
+                    cost[there], came[there] = value, here
+                    heapq.heappush(queue, (value + math.hypot(x - gx, z - gz), there))
+        else:
+            raise PlanError(f"no way leads from [{a[0]:.1f}, {a[2]:.1f}] to [{b[0]:.1f}, {b[2]:.1f}]: solids close it off")
+        cells = [goal]
+        while cells[-1] != start:
+            cells.append(came[cells[-1]])
+        points = [[*self._place(c % nx, c // nx)] for c in reversed(cells)]
+        points[0], points[-1] = list(a), list(b)
+        out, at = [], 0
+        while at < len(points) - 1:
+            step = next(n for n in range(len(points) - 1, at, -1) if n == at + 1 or self.open_line(points[at], points[n]))
+            out.append(points[step])
+            at = step
+        return out
+
+
+class Air:
+    """Shortest way of a flying body in three dimensions; climbing costs extra, so level flight wins."""
+
+    def __init__(self, solids, start, goal, radius, floor):
+        self.solids = [s for s in solids if self._gap(s, start) >= radius]
+        self.radius, self.floor, self.start = radius, floor, start
+        self.cell = max(radius * 0.8, math.dist(start, goal) / 40)
+        self.known = {}
+
+    @staticmethod
+    def _gap(solid, point):
+        return math.sqrt(sum(max(abs(value) - half, 0.0) ** 2 for value, half in zip(_into(solid, point), solid["half"])))
+
+    def free(self, point):
+        return point[1] >= self.floor and all(self._gap(s, point) >= self.radius for s in self.solids)
+
+    def open_line(self, a, b):
+        steps = max(1, int(math.dist(a, b) / self.radius * 2))
+        return all(self.free([p + (q - p) * n / steps for p, q in zip(a, b)]) for n in range(1, steps + 1))
+
+    def _place(self, key):
+        return [value + self.cell * n for value, n in zip(self.start, key)]
+
+    def _free_cell(self, key):
+        if key not in self.known:
+            self.known[key] = self.free(self._place(key))
+        return self.known[key]
+
+    def free_near(self, point):
+        if self.free(point):
+            return point
+        for ring in range(1, 40):
+            reach = ring * self.radius * 0.6
+            spots = [[point[0] + reach * math.cos(turn * math.pi / 8) * math.cos(tilt), point[1] + reach * math.sin(tilt),
+                      point[2] + reach * math.sin(turn * math.pi / 8) * math.cos(tilt)]
+                     for tilt in (0.0, 0.6, -0.6, 1.2, -1.2) for turn in range(16)]
+            for spot in spots:
+                if self.free(spot):
+                    return spot
+        raise PlanError("there is no free space for the route")
+
+    def path(self, goal, limit=60000):
+        if self.open_line(self.start, goal):
+            return [goal]
+        first, last = (0, 0, 0), tuple(round((q - p) / self.cell) for p, q in zip(self.start, goal))
+        moves = [(a, b, c, math.hypot(a, 1.6 * b, c)) for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1) if a or b or c]
+        cost, came, queue = {first: 0.0}, {}, [(0.0, first)]
+        while queue and len(cost) < limit:
+            _, here = heapq.heappop(queue)
+            if max(abs(p - q) for p, q in zip(here, last)) <= 1:
+                break
+            for a, b, c, far in moves:
+                there = here[0] + a, here[1] + b, here[2] + c
+                value = cost[here] + far
+                if value < cost.get(there, 1e18) and self._free_cell(there):
+                    cost[there], came[there] = value, here
+                    heapq.heappush(queue, (value + 1.2 * math.dist(there, last), there))
+        else:
+            raise PlanError("no way leads to [" + ", ".join(f"{x:.1f}" for x in goal) + "]: solids close it off")
+        cells = [here]
+        while cells[-1] != first:
+            cells.append(came[cells[-1]])
+        points = [self.start, *(self._place(c) for c in reversed(cells[:-1])), goal]
+        out, at = [], 0
+        while at < len(points) - 1:
+            step = next(n for n in range(len(points) - 1, at, -1) if n == at + 1 or self.open_line(points[at], points[n]))
+            out.append(points[step])
+            at = step
+        return out
+
+
+# --- scenario to plan -------------------------------------------------------------------------------------------------
+def _solids(take, gone):
+    return [dict(solid, prop=index) for index, prop in enumerate(take["props"]) for solid in prop["solids"]
+            if gone.get(prop["id"], NEVER) > 0.05]
+
+
+def _walk_legs(solids, here, goal, low, high, radius):
+    """Free path at one height band; the height changes evenly along it."""
+    ground = Ground(solids, here, [goal], low, high, radius)
+    goal = ground.free_near(goal)
+    legs, done, before, out = ground.path(here, goal), 0.0, here, []
+    total = sum(math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in zip([here, *legs], legs)) or 1.0
+    for leg in legs:
+        done += math.hypot(leg[0] - before[0], leg[2] - before[2])
+        before = leg
+        out.append([leg[0], here[1] + (goal[1] - here[1]) * done / total, leg[2]])
+    return out
+
+
+def _fly_legs(solids, here, goal, half, radius, space):
+    """Straight if it is clear, else around the buildings at the same height, else any way in three dimensions."""
+    air = Air(solids, here, goal, radius, -1.0e9 if space else half[1] * 1.1)
+    way = air.free_near(goal)
+    if not space and not air.open_line(here, way):
+        try:
+            return _walk_legs(solids, here, way, min(here[1], way[1]) - half[1] * 1.1, max(here[1], way[1]) + half[1], radius)
+        except PlanError:
+            pass
+    return air.path(way)
+
+
+def _route(actor, item, solids, crash, space, room=1.0):
+    """The scenario's points joined by free paths, starting at the actor's own place. `room` widens the berth."""
+    half, start, fly = actor["half"], list(actor["center"]), item["moves"] == "fly"
+    route = [start]
+    for goal in [_point(p) for p in item.get("route") or []]:
+        here = route[-1]
+        if fly:
+            goal = [goal[0], goal[1] if space else max(goal[1], half[1] * 1.2), goal[2]]
+            route += _fly_legs(solids, here, goal, half, (half[1] + min(half[0], half[2])) / 2 * 1.35 * room, space)
+        else:
+            goal = [goal[0], start[1], goal[2]]
+            route += _walk_legs(solids, here, goal, start[1] - half[1] + min(0.35, half[1] * 0.5), start[1] + half[1],
+                                (min(half[0], half[2]) * 1.25 + 0.1) * room)
+    if crash and len(route) > 1:
+        route.append(goal)   # the point inside the solid to be hit
+    return [p for n, p in enumerate(route) if n == 0 or math.dist(p, route[n - 1]) > 0.02]
+
+
+def build(take, scenario):
+    """Checked plan of the take. Raises PlanError with a sentence the language model can act on."""
+    if not isinstance(scenario, dict):
+        raise PlanError("the scenario must be a JSON object")
+    secs = take["duration_s"]
+    actors = {item["id"]: item for item in take["actors"]}
+    order = [item["id"] for item in take["actors"]]
+    props = {item["id"] for item in take["props"]}
+    gone, falls = {}, {}
+    for event in scenario.get("events") or []:
+        target, kind = event.get("target"), event.get("type")
+        when = _finite(event.get("time_s"), secs / 2, 0.0, secs)
+        if kind == "fall" and target in actors and actors[target]["human"]:
+            falls[target] = when
+        elif kind == "explode" and (target in actors or target in props):
+            gone[target] = when
+        else:
+            raise PlanError(f"event {kind!r} cannot happen to {target!r}")
+    solids = _solids(take, gone)
+    chosen = {}
+    for item in scenario.get("actors") or []:
+        key = item.get("id") if isinstance(item, dict) else None
+        if key not in actors:
+            raise PlanError(f"actor {key!r} is not in the scene; use one of {order}")
+        chosen.setdefault(key, item)
+    plan = {"actors": [], "gone": gone, "solids": solids, "shots": []}
+    for key in order:
+        actor, item = actors[key], dict(chosen.get(key) or {"moves": "still"})
+        moves = item.get("moves") if item.get("moves") in MOVES else "still"
+        if actor["human"] and moves in ("fly", "drive"):
+            moves = "walk"
+        if not actor["human"] and moves == "walk":
+            moves = "drive"
+        item["moves"] = moves
+        ending = item.get("ending")
+        crash = ending == "crash" and moves != "still"
+        chase = item.get("chases") if item.get("chases") in actors and item.get("chases") != key else None
+        body = "person" if actor["human"] else item.get("body") if item.get("body") in ("ship", "car", "block") else "block"
+        try:
+            route = [] if moves == "still" or chase else _route(actor, item, solids, crash, take["space"])
+        except PlanError as error:
+            raise PlanError(f"actor {key}: {error}") from error
+        if moves != "still" and not chase and len(route) < 2:
+            moves = "still"
+        limits = {"walk": (0.3, 8.0, 1.4), "drive": (0.5, 70.0, 12.0), "fly": (1.0, 400.0, 45.0), "still": (0, 0, 0)}[moves]
+        speed = _finite(item.get("speed_mps"), limits[2], limits[0], limits[1])
+        length = 2 * max(actor["half"][0], actor["half"][2])
+        radius = max(TURN_LENGTHS.get(item.get("turning"), 3.8) * length, 2.0)
+        thrust = max(4.0, 2.2 * speed) if moves == "walk" else max(speed * speed / radius, 3.0, speed * 0.6)
+        # A mannequin that never leaves its pose keeps the exact figure of the Blocking Map: sitting, lying, leaning.
+        own = body != "person" or moves != "still" or key in falls
+        plan["actors"].append({
+            "id": key, "moves": MOVES[moves], "body": BODIES[body] if own else 4, "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
+            "start": _finite(item.get("start_s"), 0.0, 0.0, secs), "rolling": bool(item.get("already_moving")) and moves != "still",
+            "crash": crash, "onward": ending == "continue", "chase": order.index(chase) if chase else -1,
+            "fall": falls.get(key, NEVER), "gone": gone.get(key, NEVER), "route": route, "actor": actor})
+    if all(a["moves"] == 0 for a in plan["actors"]) and not gone and not falls:
+        plan["quiet"] = True
+    plan["shots"] = _shots(take, scenario, plan, actors, order)
+    return plan
+
+
+def steer_clear(take, plan, index):
+    """After an unwanted contact: a wider berth, a shorter look ahead, stronger turning, a little less speed."""
+    actor = plan["actors"][index]
+    actor["thrust"] *= 1.45
+    actor["ahead"] *= 0.75
+    actor["speed"] *= 0.95
+    if actor["route"]:
+        try:
+            actor["route"] = _route(actor["actor"], actor["item"], plan["solids"], actor["crash"], take["space"], actor["room"] + 0.2)
+            actor["room"] += 0.2
+        except PlanError:
+            pass   # the passage is too narrow for more room
+
+
+def _shots(take, scenario, plan, actors, order):
+    raw, secs = [s for s in scenario.get("shots") or [] if isinstance(s, dict)], take["duration_s"]
+    if not raw:
+        raise PlanError("at least one shot is required")
+    if take["shots"]:
+        times = [(s["shot_id"], s["start_s"], s["end_s"]) for s in take["shots"]]
+        if len(raw) != len(times):
+            raise PlanError(f"{len(times)} shots are required, not {len(raw)}")
+    else:
+        cuts = sorted({round(_finite(c, 0, 0, secs), 3) for c in scenario.get("cuts") or []} - {0.0})
+        cuts = cuts[:len(raw) - 1]
+        if len(cuts) != len(raw) - 1 or any(b - a < 0.4 for a, b in zip([0.0, *cuts], [*cuts, secs])):
+            cuts = [secs * n / len(raw) for n in range(1, len(raw))]
+        edges = [0.0, *cuts, secs]
+        times = [(f"shot_{n + 1:02d}", edges[n], edges[n + 1]) for n in range(len(raw))]
+    shots = []
+    for shot, (name, start, end) in zip(raw, times):
+        subject = shot.get("subject")
+        if subject not in actors:
+            raise PlanError(f"shot subject {subject!r} is not an actor; use one of {order}")
+        look = shot.get("look_at") if shot.get("look_at") in actors and shot.get("look_at") != subject else None
+        view = shot.get("view") if shot.get("view") in (*ANGLES, "fixed", "shoulder") else "follow"
+        if view == "shoulder" and look is None:
+            view = "follow"
+        half = actors[subject]["half"]
+        size = 2 * max(half)
+        near, far, usual = (1.2, 25.0, 3.0) if actors[subject]["human"] else (size * 1.1, size * 14, size * 3)
+        if view == "shoulder":
+            near, far, usual = 0.5, 2.5, 0.9
+        dist = _finite(shot.get("distance_m"), usual, near, far)
+        spot = _point(shot["position"]) if view == "fixed" else [0.0, 0.0, 0.0]
+        shots.append({
+            "id": name, "start": start, "end": end, "view": {"fixed": 1, "shoulder": 2}.get(view, 0), "name": view,
+            "subject": order.index(subject), "look": order.index(look or subject), "angle": ANGLES.get(view, 180.0),
+            "orbit": _finite(shot.get("orbit_deg_per_s"), 25.0, -90.0, 90.0) if view == "orbit" else 0.0,
+            "dist": dist, "height": _finite(shot.get("height_m"), 0.0, -half[1] * 0.8, dist * 1.5) if view != "fixed" else 0.0,
+            "fov": _finite(shot.get("fov_deg"), 50.0, 18.0, 90.0), "spot": spot})
+    return shots
+
+
+# --- text for the engine ----------------------------------------------------------------------------------------------
+def _join(*values):
+    out = []
+    for value in values:
+        if isinstance(value, (list, tuple)):
+            out.append(_join(*value))
+        elif isinstance(value, bool):
+            out.append("1" if value else "0")
+        else:
+            out.append(f"{value:.6g}" if isinstance(value, float) else str(value))
+    return " ".join(filter(None, out))
+
+
+def _mesh(mesh):
+    return _join(len(mesh["v"]), len(mesh["t"])) + "\n" + "\n".join(_join(p) for p in mesh["v"]) + "\n" + "\n".join(
+        _join(t) for t in mesh["t"])
+
+
+def _ledges(prop):
+    """Floor lines on tall plain boxes; without them speed cannot be read off a blank wall."""
+    points, triangles = [], []
+    for solid in prop["solids"]:
+        hx, hy, hz = solid["half"]
+        if solid["shape"] != "box" or hy < 6 or min(hx, hz) < 2:
+            continue
+        c, s = math.cos(math.radians(solid["yaw"])), math.sin(math.radians(solid["yaw"]))
+        step, level = max(4.0, 2 * hy / 40), 4.0
+        while level < 2 * hy - 1:
+            first = len(points)
+            for y in (level, level + 0.6):
+                for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    x, z = x * (hx + 0.25), z * (hz + 0.25)
+                    points.append([solid["center"][0] + x * c + z * s, solid["center"][1] - hy + y, solid["center"][2] - x * s + z * c])
+            for a, b, d, e in ((0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0), (4, 7, 6, 5), (0, 1, 2, 3)):
+                triangles += [[first + a, first + b, first + d], [first + a, first + d, first + e]]
+            level += step
+    return points, triangles
+
+
+def take_text(take, plan):
+    """The complete input of `action_previs`."""
+    space = take["space"]
+    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), str(len(take["props"]))]
+    for index, prop in enumerate(take["props"]):
+        points, triangles = _ledges(prop)
+        first = len(prop["mesh"]["v"])
+        mesh = {"v": prop["mesh"]["v"] + points, "t": prop["mesh"]["t"] + [[n + first for n in t] for t in triangles]}
+        tone = 0.60 if prop["kind"] == "wall" else 0.62 + 0.035 * (index % 4)
+        out.append(_join(tone, plan["gone"].get(prop["id"], NEVER), prop["center"], prop["half"]) + "\n" + _mesh(mesh))
+    out.append(str(len(plan["solids"])))
+    out += [_join(s["prop"], s["center"], s["half"], s["yaw"]) for s in plan["solids"]]
+    out.append(str(len(plan["actors"])))
+    for a in plan["actors"]:
+        b = a["actor"]
+        out.append(_join(a["moves"], a["body"], b["center"], b["half"], b["right"], b["up"], b["forward"], a["speed"], a["thrust"], a["ahead"],
+                         a["start"], a["rolling"], a["crash"], a["onward"], a["chase"], a["fall"], a["gone"], len(a["route"])))
+        out += [_join(p) for p in a["route"]]
+        if a["body"] == 4:
+            out.append(_mesh(b["mesh"]))
+    out.append(str(len(plan["shots"])))
+    out += [_join(s["start"], s["end"], s["view"], s["subject"], s["look"], False, s["angle"], s["orbit"], s["dist"], s["height"],
+                  s["fov"], s["spot"], s["spot"], s["spot"]) for s in plan["shots"]]
+    out.append(str(END))
+    return "\n".join(out) + "\n"
+
+
+# --- what came back ---------------------------------------------------------------------------------------------------
+def read_motion(text, count):
+    lenses, bodies, hits = [], [[] for _ in range(count)], []
+    for line in text.splitlines():
+        kind, *rest = line.split()
+        if kind == "C":
+            lenses.append([float(x) for x in rest[1:]])
+        elif kind == "A":
+            bodies[int(rest[1])].append([float(x) for x in rest[2:]])
+        elif kind == "X":
+            hits.append({"actor": int(rest[0]), "time": float(rest[1]), "prop": int(rest[2]), "wrecked": rest[3] == "true"})
+    return {"lenses": lenses, "bodies": bodies, "hits": hits}
+
+
+def _visible(solids, eyes, marks):
+    return sum(sees(solids, eye, mark) for eye, mark in zip(eyes, marks)) / len(marks)
+
+
+def _place_fixed(shot, solids, marks, size, space):
+    base, reach = shot["spot"], max(3.0, min(math.dist(shot["spot"], m) for m in marks))
+    floor = -1.0e9 if space else 0.3
+
+    def score(eye):
+        if eye[1] < floor or any(inside(s, eye, max(0.35, 0.04 * reach)) for s in solids):
+            return -1.0
+        return _visible(solids, [eye] * len(marks), marks)
+
+    best, best_score = base, score(base)
+    if best_score < 0.65:
+        for ring in (0.15, 0.3, 0.5, 0.8, 1.2):
+            for step in range(12):
+                angle = step * math.pi / 6
+                for lift in (0.0, 0.25, -0.2):
+                    eye = [base[0] + math.cos(angle) * ring * reach, max(floor, base[1] + lift * reach), base[2] + math.sin(angle) * ring * reach]
+                    value = score(eye) - 0.12 * ring
+                    if value > best_score + 0.05:
+                        best, best_score = eye, value
+        shot["spot"] = [round(x, 3) for x in best]
+    # A standing camera may be far away; a longer lens keeps the subject readable at its nearest point.
+    near = max(min(math.dist(best, m) for m in marks), 0.1)
+    shot["fov"] = max(18.0, min(shot["fov"], math.degrees(2 * math.atan(size / (0.24 * near)))))
+
+
+def _place_moving(shot, solids, rows, marks):
+    """The angle nearest to the wanted one from which the subject is not hidden behind solids."""
+    def score(angle, height):
+        eyes = []
+        for row, mark in zip(rows, marks):
+            length = math.hypot(row[3], row[5]) or 1.0
+            f, turn = (row[3] / length, row[5] / length), math.radians(angle)
+            side = -f[1], f[0]
+            eyes.append([mark[0] + (f[0] * math.cos(turn) + side[0] * math.sin(turn)) * shot["dist"], mark[1] + height,
+                         mark[2] + (f[1] * math.cos(turn) + side[1] * math.sin(turn)) * shot["dist"]])
+        return _visible(solids, eyes, marks)
+
+    if score(shot["angle"], shot["height"]) >= 0.85:
+        return
+    options = [(score(shot["angle"] + turn, shot["height"] + lift * shot["dist"]) - abs(turn) / 400 - lift / 5, turn, lift)
+               for turn in (0, 25, -25, 50, -50, 180, 80, -80) for lift in (0.0, 0.35)]
+    _, turn, lift = max(options)
+    shot["angle"] += turn
+    shot["height"] += lift * shot["dist"]
+
+
+def place_cameras(take, plan, motion):
+    """Correct cameras that stand in a solid or cannot see their subject. True when something changed."""
+    before = [dict(shot) for shot in plan["shots"]]
+    for shot in plan["shots"]:
+        first, last = round(shot["start"] * take["fps"]), max(round(shot["end"] * take["fps"]) - 1, 0)
+        track = motion["bodies"][shot["subject"]]
+        rows = [track[min(len(track) - 1, first + (last - first) * n // 8)] for n in range(9)]
+        marks, size = [row[:3] for row in rows], 2 * max(plan["actors"][shot["subject"]]["actor"]["half"])
+        if shot["view"] == 1:
+            _place_fixed(shot, plan["solids"], marks, size, take["space"])
+        elif shot["view"] == 0 and shot["name"] != "orbit":
+            _place_moving(shot, plan["solids"], rows, marks)
+    return plan["shots"] != before
+
+
+def _thin(rows, tolerance, limit=20):
+    """Keyframes whose straight-line interpolation stays within the tolerance of every row (time first)."""
+    keep, spans = {0, len(rows) - 1}, [(0, len(rows) - 1)]
+    while spans and len(keep) < limit:
+        worst = None
+        for a, b in spans:
+            for n in range(a + 1, b):
+                f = (rows[n][0] - rows[a][0]) / (rows[b][0] - rows[a][0])
+                error = max(abs(rows[a][k] + f * (rows[b][k] - rows[a][k]) - rows[n][k]) / tolerance[k - 1] for k in range(1, len(rows[n])))
+                if error > 1 and (worst is None or error > worst[0]):
+                    worst = error, n, (a, b)
+        if worst is None:
+            break
+        _, n, span = worst
+        keep.add(n)
+        spans.remove(span)
+        spans += [(span[0], n), (n, span[1])]
+    return [rows[n] for n in sorted(keep)]
+
+
+def _angles(forward, up):
+    """Yaw, pitch and roll as SpatialDirector's rigid tracks define them."""
+    yaw, pitch = math.atan2(forward[0], forward[2]), math.asin(max(-1.0, min(1.0, forward[1])))
+    level = (math.cos(yaw), 0.0, -math.sin(yaw))
+    above = (-math.sin(yaw) * math.sin(pitch), math.cos(pitch), -math.cos(yaw) * math.sin(pitch))
+    roll = math.atan2(-sum(a * b for a, b in zip(up, level)), sum(a * b for a, b in zip(up, above)))
+    return [math.degrees(x) for x in (yaw, pitch, roll)]
+
+
+def camera_document(take, plan, motion):
+    """The rendered cameras and motion as a [CAMERA JSON] body."""
+    fps, secs = take["fps"], take["duration_s"]
+    document = {"shots": [], "object_tracks": [], "character_actions": []}
+    for shot in plan["shots"]:
+        rows = [[n / fps, *lens[:7]] for n, lens in enumerate(motion["lenses"]) if shot["start"] - 1e-6 <= n / fps < shot["end"] - 1e-6]
+        size = max(0.05, 0.01 * math.dist(rows[0][1:4], rows[0][4:7]))
+        keys = _thin(rows, [size] * 6 + [1.0], 10)
+        document["shots"].append({"shot_id": shot["id"], "start_s": shot["start"], "end_s": shot["end"], "mode": "metric", "keyframes": [
+            {"time_s": shot["start"] if n == 0 else round(row[0], 4), "position_m": [round(x, 3) for x in row[1:4]],
+             "look_at_m": [round(x, 3) for x in row[4:7]], "fov_y_deg": round(row[7], 2)} for n, row in enumerate(keys)]})
+    for index, item in enumerate(plan["actors"]):
+        track, actor = motion["bodies"][index], item["actor"]
+        if max(math.dist(row[:3], track[0][:3]) for row in track) < 0.05:
+            continue
+        if not actor["human"]:
+            rows, last = [], [actor["yaw"], actor["pitch"], actor["roll"]]
+            for n, row in enumerate(track):
+                now = last if n == 0 else [a + (b - a + 180) % 360 - 180 for a, b in zip(last, _angles(row[3:6], row[6:9]))]
+                rows.append([n / fps, *(actor["center"] if n == 0 else row[:3]), *now])
+                last = now
+            size = max(0.05, 0.12 * max(actor["half"]))
+            document["object_tracks"].append({"char_id": item["id"], "keyframes": [
+                {"time_s": round(r[0], 4), "center_m": [round(x, 4) for x in r[1:4]], "yaw_deg": round(r[4], 2),
+                 "pitch_deg": round(r[5], 2), "roll_deg": round(r[6], 2)} for r in _thin(rows, [size] * 3 + [5.0] * 3, 16)]})
+        else:
+            # SpatialDirector finds the way itself, so one walk is one command from the first step to the last.
+            moving = [n for n in range(1, len(track)) if math.dist(track[n][:3], track[n - 1][:3]) * fps > 0.1]
+            document["character_actions"].append({
+                "char_id": item["id"], "action": "move_to", "start_s": round((moving[0] - 1) / fps, 3),
+                "end_s": round(min(moving[-1] / fps, secs), 3), "position_m": [round(track[moving[-1]][k], 3) for k in (0, 2)]})
+    return {key: value for key, value in document.items() if value}

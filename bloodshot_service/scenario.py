@@ -1,0 +1,129 @@
+"""What the language model is asked for: a short action scenario, never code or geometry."""
+
+import json
+
+VIEWS = ("follow", "front", "side", "orbit", "fixed", "shoulder")
+TURNS = ("sharp", "normal", "heavy")
+
+
+def _object(properties):
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+def schema(actor_ids, target_ids, shot_count):
+    """JSON schema of a scenario. Ids are closed lists, so an invented id cannot appear."""
+    number, text = {"type": "number"}, {"type": "string"}
+    point = {"type": "array", "items": number, "minItems": 3, "maxItems": 3}
+    actor = _object({
+        "id": {"type": "string", "enum": actor_ids},
+        "moves": {"type": "string", "enum": ["fly", "drive", "walk", "still"]},
+        "body": {"type": "string", "enum": ["ship", "car", "block", "person"]},
+        "speed_mps": number,
+        "turning": {"type": "string", "enum": list(TURNS)},
+        "start_s": number,
+        "already_moving": {"type": "boolean"},
+        "route": {"type": "array", "items": point, "maxItems": 12},
+        "chases": {"type": "string", "enum": ["", *actor_ids]},
+        "ending": {"type": "string", "enum": ["stop", "continue", "crash"]},
+    })
+    event = _object({"type": {"type": "string", "enum": ["explode", "fall"]},
+                     "target": {"type": "string", "enum": target_ids}, "time_s": number})
+    shot = _object({
+        "view": {"type": "string", "enum": list(VIEWS)},
+        "subject": {"type": "string", "enum": actor_ids},
+        "look_at": {"type": "string", "enum": ["", *actor_ids]},
+        "distance_m": number, "height_m": number, "fov_deg": number, "orbit_deg_per_s": number,
+        "position": point,
+    })
+    return _object({
+        "idea": text,
+        "actors": {"type": "array", "items": actor, "minItems": 1, "maxItems": len(actor_ids)},
+        "events": {"type": "array", "items": event, "maxItems": 6},
+        "cuts": {"type": "array", "items": number, "maxItems": 5},
+        "shots": {"type": "array", "items": shot, "minItems": shot_count or 1, "maxItems": shot_count or 6},
+    })
+
+
+SYSTEM = """You are the action director of a rough 3D previs. You receive a scene measured in metres and a description \
+of one take. Answer with one JSON scenario. A physics program performs it: it computes inertia, banking in turns, \
+steps, collisions, falling and debris, and finds the way around walls and buildings by itself.
+
+AXES: +Y is up, the ground is y = 0, positions are [x, y, z]. Facing 0 degrees looks along +Z, 90 degrees along +X.
+
+ACTORS
+- List every actor that does something. An actor you leave out stays still.
+- moves: fly for aircraft and spaceships, drive for ground vehicles, walk for people on foot, still for no motion.
+- body: ship for anything with wings or engines, car for a ground vehicle, block for any other thing, person for a person.
+- speed_mps: walking 1.4, hurrying 2.5, running 4 to 7; a car in a city 10 to 25; a fighter between buildings 40 to 70.
+- turning: sharp for an agile craft, heavy for one that drifts wide in turns.
+- already_moving: true when the take opens with the actor in motion.
+- route: the points the actor passes, WITHOUT its present position. Fly: the height matters. Drive and walk: y is ignored.
+  The route must be long enough for the time: about speed times duration in total length. Use the free space between
+  the listed solids. Put points in the middle of streets and rooms, never inside a solid.
+- chases: the id of the actor that is pursued, otherwise "". A chasing actor follows the other one's path and needs no route.
+- ending: stop at the last point, continue past it, or crash. crash means that this actor is wrecked by what it hits:
+  give it a route whose last point is inside the solid it must hit, or let it chase and be too heavy for a turn.
+  Without crash an actor never hits anything.
+
+EVENTS
+- explode: a solid or an actor bursts into pieces at time_s. fall: a person drops to the ground at time_s.
+- Use an event only if the take asks for it.
+
+SHOTS
+- One camera per shot, in order. follow is behind the subject, front is ahead of it looking back, side is beside it,
+  orbit circles it at orbit_deg_per_s, shoulder looks over the subject's shoulder at look_at, fixed stands at position
+  and turns after the subject.
+- distance_m is measured from the subject: 2 to 5 for a person, about 3 times its length for a craft.
+- height_m is the camera height above the subject; for fixed the height is in position and height_m is 0.
+- fov_deg: 35 for a close view, 50 for a normal one, 65 for a wide one.
+- Choose cameras like a film editor: each cut shows the action from a clearly different place, and the important
+  moment (the hit, the turn, the meeting) is in frame. Use fixed when something rushes past or crashes.
+- position is read only for fixed; otherwise give [0, 0, 0].
+
+Do only what the take describes. Do not add actors, weapons or disasters of your own."""
+
+
+def _spot(values):
+    return "[" + ", ".join(f"{value:.1f}" for value in values) + "]"
+
+
+def user_text(take):
+    """The scene as short lines of text."""
+    lines = [f"DURATION: {take['duration_s']:g} s", "PLACE: " + ("outer space, no ground, no gravity" if take["space"] else "on the ground"), "", "ACTORS (centre, size as width x height x length, facing)"]
+    for item in take["actors"]:
+        size = [2 * half for half in item["half"]]
+        lines.append(f"- id {item['id']}: {item['name']}, {'person' if item['human'] else 'object'}, centre "
+                     f"{_spot(item['center'])}, size {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f}, facing {item['yaw']:.0f} deg"
+                     + (f", {item['about']}" if item["about"] else ""))
+    lines += ["", "SOLIDS (footprint x from..to, z from..to, height from..to)"]
+    solids = sorted(take["props"], key=lambda item: -item["half"][0] * item["half"][1] * item["half"][2])
+    for item in solids[:120]:
+        low, high = item["low"], item["high"]
+        lines.append(f"- id {item['id']}: {item['name']}, x {low[0]:.1f}..{high[0]:.1f}, z {low[2]:.1f}..{high[2]:.1f}, "
+                     f"y {low[1]:.1f}..{high[1]:.1f}")
+    if len(solids) > 120:
+        lines.append(f"- and {len(solids) - 120} smaller ones")
+    if take["openings"]:
+        lines += ["", "DOORS AND WINDOWS (centre, size)"]
+        lines += [f"- {item['name']}: {_spot(item['center'])}, {_spot([2 * half for half in item['half']])}" for item in take["openings"]]
+    if take["shots"]:
+        lines += ["", f"SHOTS: exactly {len(take['shots'])}, with these times; leave cuts empty"]
+        lines += [f"- shot {index + 1}: {shot['start_s']:g} to {shot['end_s']:g} s" for index, shot in enumerate(take["shots"])]
+    else:
+        lines += ["", "SHOTS: choose 1 to 4 shots; cuts holds the times between them, one fewer than the shots"]
+    lines += ["", "TAKE DESCRIPTION", take["storyboard"].strip() or "(none)"]
+    if take["action"]:
+        lines += ["", "WISH OF THE PERSON FOR THIS TAKE (it outranks the description)", take["action"]]
+    return "\n".join(lines)
+
+
+def ready_made(action):
+    """A scenario written by a language model outside this service, or None for ordinary words."""
+    text = action.strip()
+    if text.startswith("```"):
+        text = text.strip("`").partition("\n")[2] if "\n" in text else text
+    try:
+        value = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) and isinstance(value.get("actors"), list) and "shots" in value else None

@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Bloodshot service: SpatialDirector scene in, action previs out. Standard library only.
+
+    python3 service.py --engine <action_previs> --llm http://127.0.0.1:8080/v1 [--host 0.0.0.0] [--port 8765]
+
+GET /health tells whether the engine and the language model answer; POST /previs does the work, one take at a time.
+The key of the language model is read from the environment variable named by --llm-key-env and is never printed.
+"""
+
+import argparse
+import io
+import json
+import math
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.request
+import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import planner  # noqa: E402
+import scenario  # noqa: E402
+
+REQUEST_SCHEMA = "spatialdirector.bloodshot_request/1"
+RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
+MAX_BODY = 128 << 20
+LLM_TRIES = 3
+WALK_LIMIT = 1.6   # SpatialDirector describes a person's motion only up to this speed
+
+
+class ServiceError(Exception):
+    """A sentence for the person at the ComfyUI computer."""
+
+
+# --- request ----------------------------------------------------------------------------------------------------------
+def _camera_shots(storyboard, duration):
+    """Shot ids and times of the storyboard's camera block, or [] when it has none that fits the take."""
+    start, end = storyboard.rfind("[CAMERA JSON]"), storyboard.rfind("[/CAMERA JSON]")
+    if start < 0 or end < start:
+        return []
+    try:
+        block = storyboard[start + 13:end]
+        shots = json.loads(block[block.index("{"):block.rindex("}") + 1])["shots"]
+        out = [{"shot_id": str(s["shot_id"]), "start_s": float(s["start_s"]), "end_s": float(s["end_s"])} for s in shots]
+    except (ValueError, KeyError, TypeError):
+        return []
+    edges = [0.0, *[s["end_s"] for s in out]]
+    joined = all(abs(s["start_s"] - edges[n]) < 0.02 and s["end_s"] > s["start_s"] for n, s in enumerate(out))
+    return out if out and joined and abs(edges[-1] - duration) < 0.05 else []
+
+
+def read_take(document):
+    if not isinstance(document, dict) or document.get("schema") != REQUEST_SCHEMA:
+        raise ServiceError(f"запрос в другом формате, нужен {REQUEST_SCHEMA}")
+    if "entities" not in document:
+        raise ServiceError("узел SpatialDirector Bloodshot старой версии: обновите ComfyUI-SpatialDirector")
+    try:
+        storyboard = str(document.get("storyboard") or "")
+        take = {"duration_s": float(document["duration_s"]), "fps": int(document["fps"]), "width": int(document["width"]),
+                "height": int(document["height"]), "action": str(document.get("action") or "").strip(),
+                "storyboard": storyboard.split("[CAMERA JSON]")[0][:24000], "actors": [], "props": [], "openings": [],
+                "space": document["scene"].get("scene_type") == "SPACE"}
+        if not (0 < take["duration_s"] <= 60 and 1 <= take["fps"] <= 60 and 64 <= take["width"] <= 1920 and 64 <= take["height"] <= 1088):
+            raise ValueError("size or duration out of range")
+        for item in document["entities"]:
+            if item["kind"] == "opening":
+                take["openings"].append(item)
+            elif item["kind"] in ("human", "object"):
+                take["actors"].append(dict(item, human=item["kind"] == "human"))
+            else:
+                points = item["mesh"]["v"]
+                if points:
+                    take["props"].append(dict(item, low=[min(p[k] for p in points) for k in range(3)],
+                                              high=[max(p[k] for p in points) for k in range(3)]))
+        take["shots"] = _camera_shots(storyboard, take["duration_s"])
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as error:
+        raise ServiceError(f"запрос не читается: {error}") from error
+    if not take["actors"]:
+        raise ServiceError("в сцене нет ни одного героя: двигаться некому")
+    return take
+
+
+# --- language model ---------------------------------------------------------------------------------------------------
+class Writer:
+    """An OpenAI-compatible chat endpoint."""
+
+    def __init__(self, url, key, model=""):
+        self.url, self.key, self.model = url.rstrip("/"), key, model
+
+    def _call(self, path, body=None, timeout=300):
+        headers = {"Content-Type": "application/json"}
+        if self.key:
+            headers["Authorization"] = "Bearer " + self.key
+        request = urllib.request.Request(self.url + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        try:
+            with opener.open(request, timeout=timeout) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as error:
+            raise ServiceError(f"языковая модель ответила ошибкой {error.code}: {error.read(300).decode('utf-8', 'replace')}") from error
+        except (OSError, ValueError) as error:
+            raise ServiceError(f"языковая модель не отвечает: {getattr(error, 'reason', error)}") from error
+
+    def name(self):
+        if not self.model:
+            try:
+                self.model = self._call("/models", timeout=10)["data"][0]["id"]
+            except (KeyError, IndexError, TypeError) as error:
+                raise ServiceError("языковая модель не назвала себя") from error
+        return self.model
+
+    def write(self, messages, form):
+        body = {"model": self.name(), "messages": messages, "temperature": 0.4, "max_tokens": 6000, "stream": False,
+                "response_format": {"type": "json_schema", "json_schema": {"name": "scenario", "strict": True, "schema": form}}}
+        try:
+            return self._call("/chat/completions", body)["choices"][0]["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError) as error:
+            raise ServiceError("языковая модель прислала пустой ответ") from error
+
+
+# --- engine -----------------------------------------------------------------------------------------------------------
+class Engine:
+    def __init__(self, program, workers):
+        self.program, self.workers = str(program), workers
+
+    def _run(self, *args):
+        return subprocess.Popen([self.program, *map(str, args)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    @staticmethod
+    def _finish(process):
+        _, errors = process.communicate(timeout=1800)
+        if process.returncode:
+            raise ServiceError("движок остановился: " + errors.decode("utf-8", "replace").strip()[-400:])
+
+    def simulate(self, folder, text, count):
+        (folder / "take.txt").write_text(text)
+        self._finish(self._run(folder / "take.txt", folder / "motion.txt"))
+        return planner.read_motion((folder / "motion.txt").read_text(), count)
+
+    def draw(self, folder, frames):
+        """Every worker repeats the same exact simulation and draws its own part of the frames."""
+        workers = max(1, min(self.workers, frames // 6))
+        edges = [frames * n // workers for n in range(workers + 1)]
+        jobs = [self._run(folder / "take.txt", folder / f"motion{n}.txt", folder / f"part{n}.raw", edges[n], edges[n + 1])
+                for n in range(workers)]
+        try:
+            for job in jobs:
+                self._finish(job)
+        finally:
+            for job in jobs:
+                if job.poll() is None:
+                    job.kill()
+        return [folder / f"part{n}.raw" for n in range(workers)]
+
+
+# --- one take ---------------------------------------------------------------------------------------------------------
+def perform(engine, folder, take, script):
+    """Simulate until nobody hits what the scenario does not want hit. Returns plan, motion and notes."""
+    plan = planner.build(take, script)
+    names = [a["actor"]["name"] for a in plan["actors"]]
+    notes, frames = [], round(take["duration_s"] * take["fps"])
+    for attempt in range(6):
+        motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
+        if len(motion["lenses"]) != max(1, frames):
+            raise ServiceError("движок вернул не то число кадров")
+        bumped = sorted({hit["actor"] for hit in motion["hits"] if not hit["wrecked"]})
+        if not bumped or attempt == 5:
+            break
+        for index in bumped:
+            planner.steer_clear(take, plan, index)
+    for index in bumped:
+        notes.append(f"{names[index]}: задевает препятствие")
+    if planner.place_cameras(take, plan, motion):
+        motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
+    targets = [p["name"] for p in take["props"]] + names
+    wrecks = [hit for hit in motion["hits"] if hit["wrecked"]]
+    for hit in wrecks:
+        notes.append(f"{names[hit['actor']]}: столкновение ({targets[hit['prop']]}), {hit['time']:.1f} с")
+    done = {hit["actor"] for hit in wrecks}
+    missed = [a["id"] for n, a in enumerate(plan["actors"]) if a["crash"] and n not in done]
+    return plan, motion, notes, missed
+
+
+def make(engine, writer, take, log):
+    script = scenario.ready_made(take["action"])
+    messages = None
+    if script is None:
+        form = scenario.schema([a["id"] for a in take["actors"]], [x["id"] for x in take["actors"] + take["props"]][:400], len(take["shots"]))
+        messages = [{"role": "system", "content": scenario.SYSTEM}, {"role": "user", "content": scenario.user_text(take)}]
+    with tempfile.TemporaryDirectory(prefix="bloodshot-") as name:
+        folder, best, problem = Path(name), None, ""
+        for attempt in range(LLM_TRIES if messages else 1):
+            began, answer = time.time(), ""
+            try:
+                if messages:
+                    answer = writer.write(messages, form)
+                    log(f"scenario {time.time() - began:.1f} s: {answer}")
+                    try:
+                        script = json.loads(answer)
+                    except ValueError as error:
+                        raise planner.PlanError("the answer was not complete JSON; make the scenario shorter") from error
+                result = perform(engine, folder, take, script)
+                best = result
+                if not result[3]:
+                    break
+                late = "; ".join(f"{key} was told to crash but hit nothing within {take['duration_s']:g} s" for key in result[3])
+                raise planner.PlanError(late + ". Its route must end inside the solid it hits and be short enough to get there in time "
+                                               "(length = speed times time), counting from its present position")
+            except planner.PlanError as error:
+                problem = str(error)
+                log("scenario refused: " + problem)
+                if messages:
+                    messages = messages[:2] + [{"role": "assistant", "content": answer},
+                                               {"role": "user", "content": f"The program refused this scenario: {problem}. Send the corrected full scenario."}]
+        if best is None:
+            raise ServiceError("сценарий действия не получился: " + problem)
+        plan, motion, notes, missed = best
+        for key in missed:
+            notes.append(f"{key}: авария не успела случиться")
+        for index, actor in enumerate(plan["actors"]):
+            track = motion["bodies"][index]
+            top = max((math.dist(a[:3], b[:3]) * take["fps"] for a, b in zip(track, track[1:])), default=0)
+            if actor["actor"]["human"] and top > WALK_LIMIT * 1.15:
+                notes.append(f"{actor['actor']['name']}: бежит {top:.1f} м/с, в тексте промпта путь будет короче")
+        (folder / "take.txt").write_text(planner.take_text(take, plan))
+        began, frames = time.time(), len(motion["lenses"])
+        parts = engine.draw(folder, frames)
+        log(f"drew {frames} frames in {time.time() - began:.1f} s")
+        return pack(parts, (frames, take["height"], take["width"], 3), planner.camera_document(take, plan, motion), notes)
+
+
+def _header(shape):
+    text = f"{{'descr': '|u1', 'fortran_order': False, 'shape': {tuple(shape)!r}, }}"
+    text += " " * ((64 - (len(text) + 11) % 64) % 64) + "\n"
+    return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(text)) + text.encode("latin1")
+
+
+def pack(parts, shape, camera, notes):
+    if sum(p.stat().st_size for p in parts) != math.prod(shape):
+        raise ServiceError("движок записал не все кадры")
+    meta = json.dumps({"schema": RESULT_SCHEMA, "camera": camera, "notes": notes}, ensure_ascii=False).encode()
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+        entry = zipfile.ZipInfo("frames.npy")
+        entry.compress_type = zipfile.ZIP_DEFLATED
+        with archive.open(entry, "w", force_zip64=True) as file:
+            file.write(_header(shape))
+            for part in parts:
+                with part.open("rb") as source:
+                    while block := source.read(1 << 22):
+                        file.write(block)
+        archive.writestr("meta.npy", _header((len(meta),)) + meta)
+    return out.getvalue()
+
+
+# --- http -------------------------------------------------------------------------------------------------------------
+def handler(engine, writer):
+    busy = threading.Lock()
+
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 120
+
+        def log_message(self, form, *args):
+            print(time.strftime("%H:%M:%S"), form % args, flush=True)
+
+        def _send(self, status, data, kind="application/json"):
+            if isinstance(data, dict):
+                data = json.dumps(data, ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.path != "/health":
+                return self._send(404, {"error": "нет такого адреса"})
+            report = {"engine": os.access(engine.program, os.X_OK), "workers": engine.workers}
+            try:
+                report["llm"] = writer.name()
+                writer._call("/models", timeout=10)
+            except ServiceError as error:
+                report["llm_error"] = str(error)
+            report["ok"] = report["engine"] and "llm_error" not in report
+            return self._send(200 if report["ok"] else 503, report)
+
+        def do_POST(self):
+            if self.path != "/previs":
+                return self._send(404, {"error": "нет такого адреса"})
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= MAX_BODY:
+                    raise ServiceError("запрос пустой или слишком большой")
+                try:
+                    document = json.loads(self.rfile.read(size))
+                except ValueError as error:
+                    raise ServiceError(f"запрос не читается: {error}") from error
+                take = read_take(document)
+                with busy:
+                    began = time.time()
+                    data = make(engine, writer, take, lambda text: self.log_message("%s", text))
+                    self.log_message("%s", f"take of {take['duration_s']:g} s done in {time.time() - began:.1f} s, {len(data) >> 10} KiB")
+            except ServiceError as error:
+                self.log_message("%s", f"failed: {error}")
+                return self._send(422, {"error": str(error)})
+            except Exception as error:  # the service must outlive one bad take
+                traceback.print_exc()
+                return self._send(500, {"error": f"внутренняя ошибка службы: {type(error).__name__}: {error}"})
+            return self._send(200, data, "application/octet-stream")
+
+    return Handler
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--engine", required=True, help="the built action_previs program")
+    parser.add_argument("--llm", default="http://127.0.0.1:8080/v1", help="OpenAI-compatible address, ends with /v1")
+    parser.add_argument("--llm-key-env", default="STRATA_API_KEY", help="environment variable that holds the key")
+    parser.add_argument("--llm-model", default="", help="model name; empty takes the first one the server lists")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--workers", type=int, default=max(1, min(16, (os.cpu_count() or 2) // 2)))
+    args = parser.parse_args()
+    if not os.access(args.engine, os.X_OK):
+        parser.error(f"no program at {args.engine}")
+    server = ThreadingHTTPServer((args.host, args.port), handler(
+        Engine(Path(args.engine).resolve(), args.workers), Writer(args.llm, os.environ.get(args.llm_key_env, ""), args.llm_model)))
+    server.daemon_threads = True
+    print(f"Bloodshot service on http://{args.host}:{args.port}, {args.workers} workers", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

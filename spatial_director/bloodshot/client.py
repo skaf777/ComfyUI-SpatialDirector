@@ -1,6 +1,7 @@
 """Exchange with the Bloodshot service: one JSON request, one .npz answer.
 
-Request   POST <server>/previs, application/json, schema REQUEST_SCHEMA.
+Request   POST <server>/previs, application/json, schema REQUEST_SCHEMA. "entities" holds the finished geometry
+          of the scene, built by the same code that draws the clay previs, so the service measures nothing itself.
 Answer    a NumPy .npz archive (no pickles) with
             frames  uint8 [authored frames, height, width, 3]
             meta    uint8 bytes of a UTF-8 JSON object, schema RESULT_SCHEMA:
@@ -14,6 +15,7 @@ A failure is any other HTTP status with a JSON object {"error": "..."}.
 
 import io
 import json
+import math
 import threading
 import urllib.error
 import urllib.request
@@ -21,6 +23,8 @@ import urllib.request
 import numpy as np
 
 from ..camera import CAMERA_CLOSE, CAMERA_OPEN, CAMERA_SCHEMA, read_camera, split_camera
+from ..projection import scene_entities
+from ..render import build_mesh, opaque_components, uses_visual_proxy, visual_proxy_mesh
 
 REQUEST_SCHEMA = "spatialdirector.bloodshot_request/1"
 RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
@@ -46,6 +50,46 @@ def service_url(server):
     return text
 
 
+def _numbers(values, digits=4):
+    return [round(float(value), digits) for value in values]
+
+
+def _mesh(entity, local):
+    """Triangles wound outwards, in metres; `local` turns them into the body's axes (-right, up, -forward)."""
+    mesh = visual_proxy_mesh(entity) if uses_visual_proxy(entity) and not opaque_components(entity) else build_mesh([entity])
+    points, triangles = np.asarray(mesh.vertices, dtype=np.float64), np.asarray(mesh.triangles).astype(int)
+    a, b, c = (points[triangles[:, n]] for n in range(3))
+    inward = np.einsum("ij,ij->i", np.cross(b - a, c - a), np.asarray(mesh.normals, dtype=np.float64)) < 0
+    triangles[inward] = triangles[inward][:, [0, 2, 1]]
+    if local:
+        axes = np.array([[-value for value in entity.right], entity.up, [-value for value in entity.forward]])
+        points = (points - np.asarray(entity.center)) @ axes.T
+    return {"v": np.round(points, 4).tolist(), "t": triangles.tolist()}
+
+
+def scene_geometry(scene):
+    """Every visible entity of the scene as plain numbers."""
+    result = []
+    for entity in scene_entities(scene, []):
+        if entity.kind == "placeholder" or (entity.is_character and not entity.present):
+            continue
+        item = {"id": entity.key, "name": entity.label, "about": entity.description, "center": _numbers(entity.center),
+                "kind": "human" if entity.is_human else "object" if entity.is_rigid else
+                        entity.kind if entity.kind in ("wall", "opening") else "prop",
+                "half": _numbers(entity.half), "yaw": round(float(entity.orientation_deg), 4)}
+        if entity.is_character:
+            item.update(pitch=round(float(entity.pitch_deg), 4), roll=round(float(entity.roll_deg), 4),
+                        right=_numbers(entity.right, 6), up=_numbers(entity.up, 6), forward=_numbers(entity.forward, 6))
+        elif entity.kind != "opening":
+            item["solids"] = [{"shape": primitive, "center": _numbers(center), "half": _numbers(half),
+                               "yaw": round(math.degrees(math.atan2(forward[0], forward[2])), 4)}
+                              for primitive, center, half, _, forward in opaque_components(entity)]
+        if entity.kind != "opening":
+            item["mesh"] = _mesh(entity, entity.is_character)
+        result.append(item)
+    return result
+
+
 def build_request(storyboard_result, scene_json, duration, width, height, action=""):
     try:
         scene = json.loads(scene_json)
@@ -55,7 +99,7 @@ def build_request(storyboard_result, scene_json, duration, width, height, action
         raise BloodshotError("SCENE_JSON не содержит сцену. (SCENE_JSON does not hold a scene object.)")
     if not duration > 0:
         raise BloodshotError("Длительность дубля должна быть больше нуля. (DURATION must be positive.)")
-    return {"schema": REQUEST_SCHEMA, "scene": scene, "duration_s": float(duration), "fps": FPS,
+    return {"schema": REQUEST_SCHEMA, "scene": scene, "entities": scene_geometry(scene), "duration_s": float(duration), "fps": FPS,
             "width": int(width), "height": int(height), "storyboard": storyboard_result or "",
             "action": (action or "").strip()}
 

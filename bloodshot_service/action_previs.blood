@@ -1,0 +1,901 @@
+/// Action Previs. Reads one take as plain numbers, simulates it at 240 Hz and draws flat grey clay.
+/// Axes are SpatialDirector's: metres, +Y up, right-handed. `service.py` writes the input and reads the output.
+///
+///   action_previs <take.txt> <motion.txt>                       simulate only
+///   action_previs <take.txt> <motion.txt> <out.raw> <from> <to>  also draw frames [from, to) as RGB24
+namespace bloodshot.action_previs
+
+priv const HZ: f32 = 240.0
+priv const TRAIL: u64 = 24
+priv const SKY: f32 = 0.82
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+priv fn flat(a: bloodshot.V3) -> bloodshot.V3 { v(a.x, 0.0, a.z) }
+priv fn unit_or(a: bloodshot.V3, other: bloodshot.V3) -> bloodshot.V3 { if a.length() > 0.0001 { a.unit() } else { other } }
+priv fn maxf(a: f32, b: f32) -> f32 { std.f32.max(a, b) }
+priv fn minf(a: f32, b: f32) -> f32 { std.f32.min(a, b) }
+priv fn absf(a: f32) -> f32 { std.f32.abs(a) }
+
+// ---------------------------------------------------------------------------------------------------- input
+
+/// The last number of a complete take.
+priv const END: f32 = 424242.0
+
+priv struct Reader { priv nums: Vec<f32>, priv at: u64, priv bad: bool }
+
+priv fn parse(text: str) -> Reader {
+    let words = std.text.split_whitespace(text)
+    let r = Reader { nums: Vec.with_capacity(words.len()), at: 0, bad: false }
+    for w in words {
+        let x = try { std.num.parse_f64(w)?.to_f32() } catch { _ => { r.bad = true; 0.0 } }
+        r.nums.push(x)
+    }
+    r
+}
+
+priv fn num(mut r: Reader) -> f32 {
+    if r.at >= r.nums.len() { r.bad = true; return 0.0 }
+    let x = r.nums[r.at]
+    r.at = r.at + 1
+    x
+}
+
+/// Whole numbers; -1 stands for "none" in the text and becomes .None here.
+priv fn pick(mut r: Reader) -> Option<u64> {
+    let x = num(mut r)
+    if x < 0.0 { .None } else { .Some((x + 0.5).to_u64()) }
+}
+priv fn count(mut r: Reader) -> u64 { pick(mut r) ?? 0 }
+priv fn vec(mut r: Reader) -> bloodshot.V3 {
+    let x = num(mut r)
+    let y = num(mut r)
+    let z = num(mut r)
+    v(x, y, z)
+}
+
+priv struct Prop { priv mesh: bloodshot.Mesh3D, priv tone: f32, priv center: bloodshot.V3, priv half: bloodshot.V3, priv gone_s: f32 }
+
+@derive(Copy)
+priv struct Solid { priv c: bloodshot.V3, priv h: bloodshot.V3, priv cos: f32, priv sin: f32, priv prop: u64 }
+
+priv struct Actor {
+    /// 0 still, 1 fly, 2 ground vehicle, 3 person.
+    priv moves: u64
+    /// 0 block, 1 ship, 2 car, 3 person, 4 own mesh.
+    priv body: u64
+    priv c: bloodshot.V3
+    priv h: bloodshot.V3
+    priv x0: bloodshot.V3
+    priv y0: bloodshot.V3
+    priv z0: bloodshot.V3
+    priv speed: f32
+    priv thrust: f32
+    /// Seconds the actor looks ahead along its route.
+    priv ahead_s: f32
+    priv start_s: f32
+    priv rolling: bool
+    priv crash: bool
+    /// 0 stop at the end of the route, 1 keep going.
+    priv onward: bool
+    priv chase: Option<u64>
+    priv fall_s: f32
+    priv gone_s: f32
+    priv route: Vec<bloodshot.V3>
+    priv mesh: bloodshot.Mesh3D
+}
+
+@derive(Copy)
+priv struct Shot {
+    priv from: f32
+    priv to: f32
+    /// 0 attached to the subject, 1 fixed place, 2 over the shoulder.
+    priv view: u64
+    priv subject: u64
+    priv look: u64
+    priv aim: bool
+    priv angle: f32
+    priv orbit: f32
+    priv dist: f32
+    priv height: f32
+    priv fov: f32
+}
+
+priv struct Take {
+    priv secs: f32
+    priv fps: f32
+    priv w: u64
+    priv h: u64
+    priv gravity: f32
+    priv floor: bool
+    priv props: Vec<Prop>
+    priv solids: Vec<Solid>
+    priv actors: Vec<Actor>
+    priv shots: Vec<Shot>
+    priv spots: Vec<bloodshot.V3>
+}
+
+priv fn facet3(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3) {
+    let n = b.sub(a).cross(c.sub(a))
+    if n.length() < 1.0e-9 { return }
+    let k = m.positions.len()
+    m.vertex(a, n.unit(), 0.0, 0.0)
+    m.vertex(b, n.unit(), 0.0, 0.0)
+    m.vertex(c, n.unit(), 0.0, 0.0)
+    m.triangle(k, k + 1, k + 2)
+}
+
+priv fn read_mesh(mut r: Reader) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let nv = count(mut r)
+    let nt = count(mut r)
+    let pts: Vec<bloodshot.V3> = Vec.with_capacity(nv)
+    for _ in 0u64..nv { pts.push(vec(mut r)) }
+    for _ in 0u64..nt {
+        let a = count(mut r)
+        let b = count(mut r)
+        let c = count(mut r)
+        if a < nv && b < nv && c < nv { facet3(mut m, pts[a], pts[b], pts[c]) } else { r.bad = true }
+    }
+    m
+}
+
+priv fn read_take(text: str) -> Option<Take> {
+    let r = parse(text)
+    let t = Take {
+        secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1
+        props: [], solids: [], actors: [], shots: [], spots: []
+    }
+    for _ in 0u64..count(mut r) {
+        let tone = num(mut r)
+        let gone = num(mut r)
+        let c = vec(mut r)
+        let h = vec(mut r)
+        let mesh = read_mesh(mut r)
+        t.props.push(Prop { mesh: move mesh, tone, center: c, half: h, gone_s: gone })
+    }
+    for _ in 0u64..count(mut r) {
+        let prop = count(mut r)
+        let c = vec(mut r)
+        let h = vec(mut r)
+        let yaw = num(mut r) * std.f32.PI / 180.0
+        t.solids.push(Solid { c, h, cos: std.f32.cos(yaw), sin: std.f32.sin(yaw), prop })
+    }
+    for _ in 0u64..count(mut r) {
+        let moves = count(mut r)
+        let body = count(mut r)
+        let c = vec(mut r)
+        let h = vec(mut r)
+        let x0 = vec(mut r)
+        let y0 = vec(mut r)
+        let z0 = vec(mut r)
+        let speed = num(mut r)
+        let thrust = num(mut r)
+        let ahead_s = num(mut r)
+        let start_s = num(mut r)
+        let rolling = count(mut r) == 1
+        let crash = count(mut r) == 1
+        let onward = count(mut r) == 1
+        let chase = pick(mut r)
+        let fall_s = num(mut r)
+        let gone_s = num(mut r)
+        let route: Vec<bloodshot.V3> = []
+        for _ in 0u64..count(mut r) { route.push(vec(mut r)) }
+        let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, crash, onward, chase, fall_s, gone_s, route: move route, mesh: move mesh })
+    }
+    for _ in 0u64..count(mut r) {
+        let from = num(mut r)
+        let to = num(mut r)
+        let view = count(mut r)
+        let subject = count(mut r)
+        let look = count(mut r)
+        let aim = count(mut r) == 1
+        let angle = num(mut r)
+        let orbit = num(mut r)
+        let dist = num(mut r)
+        let height = num(mut r)
+        let fov = num(mut r)
+        t.shots.push(Shot { from, to, view, subject, look, aim, angle, orbit, dist, height, fov })
+        t.spots.push(vec(mut r))
+        t.spots.push(vec(mut r))
+        t.spots.push(vec(mut r))
+    }
+    if num(mut r) != END || r.bad || t.actors.len() == 0 || t.shots.len() == 0 { return .None }
+    .Some(move t)
+}
+
+// ---------------------------------------------------------------------------------------------------- bodies
+
+priv fn refit(p: bloodshot.V3, mid: bloodshot.V3, s: bloodshot.V3) -> bloodshot.V3 { v((p.x - mid.x)*s.x, (p.y - mid.y)*s.y, (p.z - mid.z)*s.z) }
+
+/// Fit a mesh modelled around its own origin into the box `h`.
+priv fn fitted(m: bloodshot.Mesh3D, h: bloodshot.V3) -> bloodshot.Mesh3D {
+    let lo = v(1.0e9, 1.0e9, 1.0e9)
+    let hi = v(-1.0e9, -1.0e9, -1.0e9)
+    for p in m.positions {
+        lo = v(minf(lo.x, p.x), minf(lo.y, p.y), minf(lo.z, p.z))
+        hi = v(maxf(hi.x, p.x), maxf(hi.y, p.y), maxf(hi.z, p.z))
+    }
+    let mid = lo.add(hi).mul(0.5)
+    let s = v(2.0*h.x/maxf(hi.x - lo.x, 0.001), 2.0*h.y/maxf(hi.y - lo.y, 0.001), 2.0*h.z/maxf(hi.z - lo.z, 0.001))
+    let out = bloodshot.Mesh3D {}
+    for t in 0u64..(m.indices.len() / 3) {
+        facet3(mut out, refit(m.positions[m.indices[t*3].to_u64()], mid, s), refit(m.positions[m.indices[t*3 + 1].to_u64()], mid, s), refit(m.positions[m.indices[t*3 + 2].to_u64()], mid, s))
+    }
+    out
+}
+
+/// Simple shapes that show where the front is. The nose points along -Z.
+priv fn shape(body: u64, h: bloodshot.V3) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    if body == 1 {
+        m.push_box_xform(v(2.2, 1.5, 8.0), bloodshot.Transform3D.at(v(0.0, 0.0, 0.6)), 1.0)
+        m.push_tube(v(0.0, -0.1, -3.2), v(0.0, -0.25, -7.0), bloodshot.TubeOptions { r0: 1.0, r1: 0.22, segments: 10, cap: true })
+        m.push_box_xform(v(1.1, 0.8, 2.6), bloodshot.Transform3D.at(v(0.0, 0.95, -1.2)), 1.0)
+        for i in 0u64..2u64 {
+            let s = if i == 0 { -1.0 } else { 1.0 }
+            m.push_box_xform(v(5.0, 0.26, 2.5), bloodshot.Transform3D.at(v(s*3.2, -0.1, 1.7)).yaw(-s*0.38), 1.0)
+            m.push_box_xform(v(0.22, 1.9, 1.9), bloodshot.Transform3D.at(v(s*5.3, 0.5, 2.9)), 1.0)
+            m.push_tube(v(s*1.55, 0.0, 1.6), v(s*1.55, 0.0, 5.6), bloodshot.TubeOptions { r0: 0.72, r1: 0.85, segments: 12, cap: true })
+        }
+    } else if body == 2 {
+        m.push_box_xform(v(1.8, 0.62, 4.4), bloodshot.Transform3D.at(v(0.0, 0.62, 0.0)), 1.0)
+        m.push_box_xform(v(1.5, 0.55, 2.1), bloodshot.Transform3D.at(v(0.0, 1.18, 0.35)), 1.0)
+        for i in 0u64..4u64 {
+            let x = if i % 2 == 0 { -0.92 } else { 0.68 }
+            let z = if i < 2 { -1.4 } else { 1.35 }
+            m.push_tube(v(x, 0.34, z), v(x + 0.24, 0.34, z), bloodshot.TubeOptions { r0: 0.34, r1: 0.34, segments: 12, cap: true })
+        }
+    } else {
+        m.push_box_xform(v(2.0, 2.0, 1.5), bloodshot.Transform3D.at(v(0.0, 0.0, 0.25)), 1.0)
+        m.push_box_xform(v(1.2, 1.2, 0.5), bloodshot.Transform3D.at(v(0.0, -0.2, -0.75)), 1.0)
+    }
+    fitted(m, h)
+}
+
+// ---------------------------------------------------------------------------------------------------- simulation
+
+@derive(Copy)
+priv struct State { priv p: bloodshot.V3, priv v: bloodshot.V3, priv f: bloodshot.V3, priv u: bloodshot.V3, priv gait: f32 }
+
+@derive(Copy)
+priv struct Shard { priv p: bloodshot.V3, priv v: bloodshot.V3, priv axis: bloodshot.V3, priv spin: f32, priv size: bloodshot.V3, priv born: f32, priv tone: f32 }
+
+priv struct Run { priv tracks: Vec<Vec<State>>, priv down: Vec<f32>, priv shards: Vec<Shard>, priv hits: Vec<Hit> }
+
+@derive(Copy)
+priv struct Hit { priv actor: u64, priv secs: f32, priv prop: u64, priv wrecked: bool }
+
+priv fn noise(i: u64, k: u64) -> f32 {
+    bloodshot.fract01(std.f32.sin((i*7 + k*131 + 3).to_f32() * 12.9898) * 43758.547) * 2.0 - 1.0
+}
+
+/// Point in the box's own axes.
+priv fn into_box(s: Solid, p: bloodshot.V3) -> bloodshot.V3 {
+    let d = p.sub(s.c)
+    v(d.x*s.cos - d.z*s.sin, d.y, d.x*s.sin + d.z*s.cos)
+}
+priv fn out_of_box(s: Solid, d: bloodshot.V3) -> bloodshot.V3 { v(d.x*s.cos + d.z*s.sin, d.y, -d.x*s.sin + d.z*s.cos) }
+
+priv fn touches(s: Solid, a: Actor, p: bloodshot.V3) -> bool {
+    let q = into_box(s, p)
+    if a.moves == 1 {
+        let r = (a.h.y + minf(a.h.x, a.h.z)) * 0.5
+        return absf(q.x) < s.h.x + r && absf(q.y) < s.h.y + a.h.y*0.9 && absf(q.z) < s.h.z + r
+    }
+    // On the ground a low step or road plate under the body is not an obstacle.
+    let r = minf(a.h.x, a.h.z) * 0.9
+    let foot = p.y - a.h.y + minf(0.35, a.h.y*0.5)
+    absf(q.x) < s.h.x + r && absf(q.z) < s.h.z + r && foot < s.c.y + s.h.y && p.y + a.h.y > s.c.y - s.h.y
+}
+
+priv fn length_of(route: [bloodshot.V3]) -> f32 {
+    let sum = 0.0
+    for i in 1u64..route.len { sum = sum + route[i].sub(route[i - 1]).length() }
+    sum
+}
+
+priv fn along(route: [bloodshot.V3], s: f32) -> bloodshot.V3 {
+    let left = s
+    for i in 1u64..route.len {
+        let d = route[i].sub(route[i - 1])
+        let n = d.length()
+        if left <= n && n > 0.0001 { return route[i - 1].add(d.mul(left/n)) }
+        left = left - n
+    }
+    route[route.len - 1]
+}
+
+priv fn burst(mut run: Run, at: bloodshot.V3, half: bloodshot.V3, drift: bloodshot.V3, out: bloodshot.V3, secs: f32, tone: f32, seed: u64, n: u64, kick: f32) {
+    let big = std.f32.cbrt(half.x*half.y*half.z)
+    for j in 0u64..n {
+        let k = j + seed*211
+        let s = big*(0.10 + 0.55*absf(noise(k, 5))*absf(noise(k, 6)))
+        let place = v(noise(k, 2)*half.x, noise(k, 3)*half.y, noise(k, 4)*half.z).mul(0.8)
+        let blow = v(noise(k, 9), noise(k, 10) + 0.55, noise(k, 11)).mul(kick).add(out.mul(kick*(0.6 + 1.6*absf(noise(k, 8)))))
+        run.shards.push(Shard {
+            p: at.add(place), v: drift.mul(0.25 + 0.55*absf(noise(k, 7))).add(blow)
+            axis: unit_or(v(noise(k, 12), noise(k, 13), noise(k, 14)), v(1.0, 0.0, 0.0)), spin: 4.0 + 9.0*noise(k, 15)
+            size: v(s, s*(0.35 + 0.4*absf(noise(k, 16))), s*(0.8 + 0.6*noise(k, 17))), born: secs, tone
+        })
+    }
+}
+
+priv fn simulate(t: Take) -> Run {
+    let dt = 1.0 / HZ
+    let steps = (t.secs*HZ).to_u64() + 2
+    let n = t.actors.len()
+    let run = Run { tracks: [], down: Vec.filled(n, 1.0e9), shards: [], hits: [] }
+    let now: Vec<State> = []
+    let gone: Vec<f32> = Vec.filled(n, 0.0)
+    let trail: Vec<u64> = Vec.filled(n, 0u64)
+    let spin: Vec<bloodshot.V3> = Vec.filled(n, v(0.0, 0.0, 0.0))
+    let free: Vec<bool> = []
+    let struck: Vec<bool> = Vec.filled(n*(t.solids.len() + 1), false)
+    for i in 0u64..n {
+        let a = t.actors[i]
+        let f = a.z0
+        now.push(State { p: a.c, v: if a.rolling && a.moves > 0 { f.mul(a.speed) } else { v(0.0, 0.0, 0.0) }, f, u: a.y0, gait: 0.0 })
+        run.tracks.push(Vec.with_capacity(steps))
+        // Whatever the body already touches in the Blocking Map is not a collision.
+        for s in t.solids { free.push(touches(s, a, a.c)) }
+    }
+    let m = t.solids.len()
+    let blown: Vec<bool> = Vec.filled(t.props.len(), false)
+    for step in 0u64..steps {
+        let secs = step.to_f32()*dt
+        for i in 0u64..t.props.len() {
+            if !blown[i] && secs >= t.props[i].gone_s {
+                blown[i] = true
+                burst(mut run, t.props[i].center, t.props[i].half, v(0.0, 0.0, 0.0), v(0.0, 0.3, 0.0), secs, t.props[i].tone, i + 40, 170, 3.0 + 1.6*std.f32.cbrt(t.props[i].half.x*t.props[i].half.y*t.props[i].half.z))
+            }
+        }
+        for i in 0u64..n { run.tracks[i].push(now[i]) }
+        for i in 0u64..n {
+            let a = t.actors[i]
+            let b = now[i]
+            if secs >= a.gone_s {
+                if run.down[i] > secs {
+                    run.down[i] = secs
+                    burst(mut run, b.p, a.h, b.v, v(0.0, 0.0, 0.0), secs, 0.92, i + 3, 130, 4.0 + 2.0*std.f32.cbrt(a.h.x*a.h.y*a.h.z))
+                }
+                continue
+            }
+            if a.moves == 3 && secs >= a.fall_s && run.down[i] > secs { run.down[i] = secs }
+            if run.down[i] <= secs {
+                // Wreck or fallen person: ballistic, then sliding to a halt.
+                let vel = b.v.add(v(0.0, -t.gravity*dt, 0.0))
+                let p = b.p.add(vel.mul(dt))
+                let rest = if a.moves == 3 { a.c.y } else { minf(a.h.x, a.h.y) }
+                if t.floor && p.y < rest {
+                    p = v(p.x, rest, p.z)
+                    vel = v(vel.x*(1.0 - 2.2*dt), if vel.y < -1.0 { -vel.y*0.28 } else { 0.0 }, vel.z*(1.0 - 2.2*dt))
+                    spin[i] = spin[i].mul(1.0 - 3.0*dt)
+                }
+                let rate = spin[i]
+                let turn = rate.length()*dt
+                let f = b.f
+                let u = b.u
+                if turn > 0.000001 {
+                    let q = bloodshot.Transform3D {}.rotated_about(rate.unit(), turn)
+                    f = q.vector(f)
+                    u = q.vector(u)
+                }
+                now[i] = State { p, v: vel, f, u, gait: b.gait }
+                continue
+            }
+            if a.moves == 0 || secs < a.start_s { if a.moves == 0 || !a.rolling { continue } }
+            let reach = maxf(a.speed*a.ahead_s, maxf(a.h.x, a.h.z)*0.5)
+            let goal = b.p.add(b.f.mul(reach))
+            let pace = a.speed
+            if a.chase is .Some(j) && j < n && j != i {
+                // Fly the prey's own trail, so the way is clear wherever the prey found it clear.
+                let gap = (maxf(a.h.z, a.h.x) + maxf(t.actors[j].h.z, t.actors[j].h.x))*1.25
+                let last = if step > TRAIL { step - TRAIL } else { 0 }
+                let k = trail[i]
+                while k < last && run.tracks[j][k].p.sub(b.p).length() < reach { k = k + 1 }
+                trail[i] = k
+                goal = run.tracks[j][k].p
+                let near = now[j].p.sub(b.p).length()
+                if !a.crash && near < gap*1.6 { pace = minf(pace, now[j].v.length()*(near/(gap*1.6))) }
+            } else if a.route.len() > 1 {
+                let total = length_of(a.route.view_of())
+                while gone[i] < total && along(a.route.view_of(), gone[i]).sub(b.p).length() < reach { gone[i] = gone[i] + maxf(a.speed*dt, 0.002)*4.0 }
+                if gone[i] < total {
+                    goal = along(a.route.view_of(), gone[i])
+                } else {
+                    let tip = a.route[a.route.len() - 1]
+                    let d = unit_or(tip.sub(a.route[a.route.len() - 2]), b.f)
+                    if a.onward || a.crash { goal = tip.add(d.mul(reach*3.0)) } else {
+                        goal = tip
+                        let left = tip.sub(b.p).length()
+                        pace = minf(pace, std.f32.sqrt(2.0*a.thrust*0.6*left))
+                        if left < 0.04 { pace = 0.0 }
+                    }
+                }
+            }
+            if a.moves != 1 { goal = v(goal.x, b.p.y, goal.z) }
+            let want = unit_or(goal.sub(b.p), b.f).mul(pace).sub(b.v).mul(5.0)
+            let pull = want.length()
+            let push = if pull > a.thrust { want.mul(a.thrust/pull) } else { want }
+            let vel = b.v.add(push.mul(dt))
+            let fast = vel.length()
+            let turn = if a.moves == 3 { 9.0 } else { 6.0 }
+            let f = if fast > 0.15 { unit_or(b.f.add(vel.unit().sub(b.f).mul(minf(1.0, turn*dt))), vel.unit()) } else { b.f }
+            let u = v(0.0, 1.0, 0.0)
+            if a.moves == 1 {
+                let lift = push.add(v(0.0, maxf(9.81, a.thrust*0.21), 0.0))
+                let up = unit_or(lift.sub(f.mul(lift.dot(f))), b.u)
+                let w = b.u.add(up.sub(b.u).mul(minf(1.0, 7.0*dt)))
+                u = unit_or(w.sub(f.mul(w.dot(f))), b.u)
+            } else { f = unit_or(flat(f), b.f) }
+            let p = b.p.add(vel.mul(dt))
+            let size = 2.0*a.h.y
+            let gait = b.gait + (if a.moves == 3 { 6.2831853*fast*dt/(0.6*size + 0.5*fast) } else { 0.0 })
+            now[i] = State { p, v: vel, f, u, gait }
+            for k in 0u64..m {
+                if free[i*m + k] || struck[i*m + k] || blown[t.solids[k].prop] { continue }
+                let s = t.solids[k]
+                if !touches(s, a, p) { continue }
+                struck[i*m + k] = true
+                run.hits.push(Hit { actor: i, secs, prop: s.prop, wrecked: a.crash })
+                if !a.crash { continue }
+                let q = into_box(s, p)
+                let gx = s.h.x - absf(q.x)
+                let gy = s.h.y - absf(q.y)
+                let gz = s.h.z - absf(q.z)
+                let face = if gy < gx && gy < gz { v(0.0, if q.y < 0.0 { -1.0 } else { 1.0 }, 0.0) } else if gx < gz { v(if q.x < 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0) } else { v(0.0, 0.0, if q.z < 0.0 { -1.0 } else { 1.0 }) }
+                let out = out_of_box(s, face)
+                let hit = vel.dot(out)
+                let slide = vel.sub(out.mul(hit))
+                now[i] = State { p, v: slide.mul(0.45).sub(out.mul(hit*0.22)), f, u, gait }
+                run.down[i] = secs
+                spin[i] = v(0.35, 0.9, 0.25).unit().mul(minf(6.0, 1.0 + fast*0.09))
+                if a.moves != 3 {
+                    burst(mut run, p, a.h, slide, out, secs, 0.92, i + 3, 60, minf(12.0, 2.0 + absf(hit)*0.3))
+                    burst(mut run, p.sub(out.mul(a.h.z*0.5)), a.h.mul(0.8), v(0.0, 0.0, 0.0), out, secs, 0.68, i + 90, 70, minf(12.0, 2.0 + absf(hit)*0.3))
+                }
+                break
+            }
+            if a.crash && a.chase is .Some(j) && j < n && run.down[i] > secs && secs < t.actors[j].gone_s {
+                let r = (minf(a.h.x, a.h.z) + minf(t.actors[j].h.x, t.actors[j].h.z))*1.1
+                if now[j].p.sub(p).length() < r {
+                    let mix = vel.add(now[j].v).mul(0.5)
+                    let away = unit_or(p.sub(now[j].p), u)
+                    now[i] = State { p, v: mix.add(away.mul(fast*0.18)), f, u, gait }
+                    now[j] = State { v: mix.sub(away.mul(fast*0.18)), ..now[j] }
+                    run.down[i] = secs
+                    run.down[j] = minf(run.down[j], secs)
+                    spin[i] = v(0.35, 0.9, 0.25).unit().mul(3.2)
+                    spin[j] = v(0.9, -0.3, 0.3).unit().mul(3.6)
+                    run.hits.push(Hit { actor: i, secs, prop: t.props.len() + j, wrecked: true })
+                    burst(mut run, p.add(now[j].p).mul(0.5), a.h, mix, v(0.0, 0.0, 0.0), secs, 0.92, i + 3, 90, minf(14.0, 3.0 + fast*0.2))
+                }
+            }
+        }
+    }
+    run
+}
+
+priv fn state_at(track: [State], t: f32) -> State {
+    let x = std.f32.clamp(t*HZ, 0.0, (track.len - 2).to_f32())
+    let i = x.to_u64()
+    let a = track[i]
+    let b = track[i + 1]
+    let s = x - i.to_f32()
+    State { p: a.p.lerp(b.p, s), v: a.v.lerp(b.v, s), f: unit_or(a.f.lerp(b.f, s), a.f), u: unit_or(a.u.lerp(b.u, s), a.u), gait: a.gait + (b.gait - a.gait)*s }
+}
+
+// ---------------------------------------------------------------------------------------------------- camera
+
+@derive(Copy)
+priv struct Lens { priv at: bloodshot.V3, priv to: bloodshot.V3, priv fov: f32, priv roll: f32 }
+
+/// First crossing of the segment a -> b with a solid, 1 when the way is clear.
+priv fn clear(t: Take, a: bloodshot.V3, b: bloodshot.V3, secs: f32, grow: f32) -> f32 {
+    let best = 1.0
+    for s in t.solids {
+        if secs >= t.props[s.prop].gone_s { continue }
+        let p = into_box(s, a)
+        let q = into_box(s, b).sub(p)
+        let h = v(s.h.x + grow, s.h.y + grow, s.h.z + grow)
+        // A solid around the subject itself (a doorway, a seat) cannot hide it from the camera.
+        if absf(p.x) < h.x && absf(p.y) < h.y && absf(p.z) < h.z { continue }
+        let lo = 0.0
+        let hi = best
+        let o: [f32; 3] = [p.x, p.y, p.z]
+        let d: [f32; 3] = [q.x, q.y, q.z]
+        let e: [f32; 3] = [h.x, h.y, h.z]
+        let miss = false
+        for k in 0u64..3u64 {
+            if absf(d[k]) < 0.000001 { if absf(o[k]) > e[k] { miss = true } ; continue }
+            let x = (-e[k] - o[k])/d[k]
+            let y = (e[k] - o[k])/d[k]
+            lo = maxf(lo, minf(x, y))
+            hi = minf(hi, maxf(x, y))
+        }
+        if !miss && lo < hi { best = lo }
+    }
+    best
+}
+
+/// Where the eye rests on a body: the chest of a person, the centre of anything else.
+priv fn focus(a: Actor, s: State) -> bloodshot.V3 { if a.moves == 3 || a.body == 3 { s.p.add(v(0.0, a.h.y*0.45, 0.0)) } else { s.p } }
+
+/// Where the camera wants to be for a moving shot.
+priv fn seat_at(c: Shot, a: Actor, s: State, w: State, secs: f32) -> bloodshot.V3 {
+    let up = v(0.0, 1.0, 0.0)
+    let angle = (c.angle + c.orbit*(secs - c.from)) * std.f32.PI / 180.0
+    let f = unit_or(flat(s.f), v(0.0, 0.0, 1.0))
+    if c.view == 2 {
+        let d = unit_or(flat(w.p.sub(s.p)), f)
+        return s.p.sub(d.mul(c.dist)).add(d.cross(up).mul(maxf(a.h.x*1.3, 0.3))).add(up.mul(a.h.y*0.72 + c.height))
+    }
+    focus(a, s).add(f.mul(std.f32.cos(angle)*c.dist)).add(f.cross(up).mul(std.f32.sin(angle)*c.dist)).add(up.mul(c.height))
+}
+
+priv fn film_shot(t: Take, run: Run, k: u64, mut out: Vec<Lens>, from: u64, to: u64) {
+    let c = t.shots[k]
+    let a = t.actors[c.subject]
+    let track = run.tracks[c.subject].view_of()
+    let other = run.tracks[c.look].view_of()
+    let dt = 1.0 / HZ
+    let up = v(0.0, 1.0, 0.0)
+    let first = state_at(track, c.from)
+    let watch = state_at(other, c.from)
+    let eye = seat_at(c, a, first, watch, c.from)
+    let drift = first.v
+    let aim = focus(a, first)
+    let pull = 1.0
+    let quick = a.moves == 1
+    let step = 0u64
+    let begin = (c.from*HZ).to_u64()
+    for i in from..to {
+        let secs = i.to_f32() / t.fps
+        while (begin + step).to_f32()*dt < secs {
+            let now = (begin + step).to_f32()*dt
+            let s = state_at(track, now)
+            let w = state_at(other, now)
+            let goal = seat_at(c, a, s, w, now)
+            drift = drift.add(goal.sub(eye).mul(60.0).add(s.v.sub(drift).mul(if quick { 11.0 } else { 14.0 })).mul(dt))
+            eye = eye.add(drift.mul(dt))
+            let mark = focus(a, s).add(s.v.mul(if quick { 0.16 } else { 0.05 }))
+            aim = aim.add(mark.sub(aim).mul(9.0*dt)).add(s.v.mul(dt*0.9))
+            step = step + 1
+        }
+        let s = state_at(track, secs)
+        let w = state_at(other, secs)
+        let at = eye
+        let target = aim
+        let roll = 0.0
+        if c.view == 1 {
+            let x = std.f32.clamp((secs - c.from)/maxf(c.to - c.from, 0.001), 0.0, 1.0)
+            at = t.spots[k*3].lerp(t.spots[k*3 + 1], x)
+            target = if c.aim { t.spots[k*3 + 2] } else { aim }
+        } else {
+            let root = focus(a, s)
+            if c.view == 2 { target = w.p.add(v(0.0, t.actors[c.look].h.y*0.62, 0.0)) }
+            let open = maxf(clear(t, root, at, secs, 0.3) - 0.04, minf(1.0, maxf(a.h.x, maxf(a.h.y, a.h.z))*1.3/maxf(at.sub(root).length(), 0.01)))
+            pull = if open < pull { open } else { minf(open, pull + 0.02) }
+            at = root.add(at.sub(root).mul(pull))
+            if quick { roll = std.f32.clamp(s.u.dot(unit_or(target.sub(at), s.f).cross(up)), -1.0, 1.0)*9.0 }
+        }
+        if t.floor { at = v(at.x, maxf(at.y, 0.25), at.z) }
+        out.push(Lens { at, to: target, fov: c.fov, roll })
+    }
+}
+
+/// One lens per frame of the take.
+priv fn film(t: Take, run: Run, frames: u64) -> Vec<Lens> {
+    let out: Vec<Lens> = Vec.with_capacity(frames)
+    for k in 0u64..t.shots.len() {
+        let from = out.len()
+        let to = if k + 1 == t.shots.len() { frames } else { std.num.min<u64>(frames, std.f32.ceil(t.shots[k + 1].from*t.fps - 0.001).to_u64()) }
+        if to > from { film_shot(t, run, k, mut out, from, to) }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------- clay
+
+/// Flat facets go into one inverse-depth buffer. Inverse depth is linear across a flat face, so subtracting its
+/// blur leaves faces clean, darkens inner corners and what lies behind an object, and lifts outer edges.
+priv struct Clay { priv w: u64, priv h: u64, priv iz: Vec<f32>, priv tone: Vec<f32>, priv sum: Vec<f32>, priv soft: Vec<f32> }
+
+@derive(Copy)
+priv struct Eye { priv at: bloodshot.V3, priv x: bloodshot.V3, priv y: bloodshot.V3, priv z: bloodshot.V3, priv k: f32, priv cx: f32, priv cy: f32 }
+
+priv fn eye_of(l: Lens, w: u64, h: u64) -> Eye {
+    let z = unit_or(l.to.sub(l.at), v(0.0, 0.0, 1.0))
+    let x0 = unit_or(z.cross(v(0.0, 1.0, 0.0)), v(1.0, 0.0, 0.0))
+    let y0 = x0.cross(z)
+    let a = l.roll * std.f32.PI / 180.0
+    let s = std.f32.sin(a)
+    let c = std.f32.cos(a)
+    Eye { at: l.at, x: x0.mul(c).sub(y0.mul(s)), y: y0.mul(c).add(x0.mul(s)), z, k: h.to_f32()*0.5/std.f32.tan(l.fov*std.f32.PI/360.0), cx: w.to_f32()*0.5, cy: h.to_f32()*0.5 }
+}
+
+priv fn project(p: bloodshot.V3, e: Eye) -> bloodshot.V3 {
+    let i = 1.0 / p.z
+    v(e.cx + p.x*e.k*i, e.cy - p.y*e.k*i, i)
+}
+
+priv fn fill(mut c: Clay, a: bloodshot.V3, b: bloodshot.V3, d: bloodshot.V3, tone: f32) {
+    let area = (b.x - a.x)*(d.y - a.y) - (b.y - a.y)*(d.x - a.x)
+    if area > -0.000001 { return }
+    let gx = ((b.z - a.z)*(d.y - a.y) - (d.z - a.z)*(b.y - a.y)) / area
+    let gy = ((d.z - a.z)*(b.x - a.x) - (b.z - a.z)*(d.x - a.x)) / area
+    let top = maxf(minf(a.y, minf(b.y, d.y)), 0.0)
+    let low = minf(maxf(a.y, maxf(b.y, d.y)), c.h.to_f32())
+    if low <= top { return }
+    let y0 = maxf(std.f32.ceil(top - 0.5), 0.0).to_u64()
+    let y1 = maxf(std.f32.ceil(low - 0.5), 0.0).to_u64()
+    let pts: [bloodshot.V3; 4] = [a, d, b, a]
+    for y in y0..y1 {
+        let py = y.to_f32() + 0.5
+        let lo = 0.0
+        let hi = c.w.to_f32()
+        for e in 0u64..3u64 {
+            let p = pts[e]
+            let q = pts[e + 1]
+            let dy = q.y - p.y
+            if dy == 0.0 { continue }
+            let x = p.x + (q.x - p.x)*(py - p.y)/dy
+            if dy > 0.0 { hi = minf(hi, x) } else { lo = maxf(lo, x) }
+        }
+        if hi <= lo { continue }
+        let x0 = maxf(std.f32.ceil(lo - 0.5), 0.0).to_u64()
+        let x1 = maxf(std.f32.ceil(hi - 0.5), 0.0).to_u64()
+        let row = y*c.w
+        let iz = a.z + gx*(x0.to_f32() + 0.5 - a.x) + gy*(py - a.y)
+        for i in (row + x0)..(row + x1) {
+            if iz > c.iz[i] { c.iz[i] = iz; c.tone[i] = tone }
+            iz = iz + gx
+        }
+    }
+}
+
+/// Every facing direction gets its own grey, with no cast shadows.
+priv fn facet(n: bloodshot.V3, base: f32) -> f32 { base * (0.28 + 0.72*(0.5 + 0.5*n.dot(v(0.55, 0.78, -0.17)))) }
+
+priv fn draw(mut c: Clay, e: Eye, m: bloodshot.Mesh3D, xf: bloodshot.Transform3D, base: f32) {
+    let near = 0.1
+    let pts: Vec<bloodshot.V3> = Vec.with_capacity(m.positions.len())
+    for p in m.positions {
+        let q = xf.point(p).sub(e.at)
+        pts.push(v(q.dot(e.x), q.dot(e.y), q.dot(e.z)))
+    }
+    for t in 0u64..(m.indices.len() / 3) {
+        let a = pts[m.indices[t*3].to_u64()]
+        let b = pts[m.indices[t*3 + 1].to_u64()]
+        let d = pts[m.indices[t*3 + 2].to_u64()]
+        if a.z < near && b.z < near && d.z < near { continue }
+        let n = unit_or(b.sub(a).cross(d.sub(a)), v(0.0, 0.0, 0.0))
+        if n.dot(a) <= 0.0 { continue }
+        // Camera axes (right, up, forward) are left-handed, so the world normal flips.
+        let world = e.x.mul(-n.x).add(e.y.mul(-n.y)).add(e.z.mul(-n.z))
+        let tone = facet(world, base)
+        let tri: [bloodshot.V3; 4] = [a, b, d, a]
+        let cut: [bloodshot.V3; 4] = [a, a, a, a]
+        let k = 0u64
+        for i in 0u64..3u64 {
+            let p = tri[i]
+            let q = tri[i + 1]
+            if p.z >= near { cut[k] = project(p, e); k = k + 1 }
+            if (p.z >= near) != (q.z >= near) { cut[k] = project(p.lerp(q, (near - p.z)/(q.z - p.z)), e); k = k + 1 }
+        }
+        if k > 2 { fill(mut c, cut[0], cut[1], cut[2], tone) }
+        if k > 3 { fill(mut c, cut[0], cut[2], cut[3], tone) }
+    }
+}
+
+priv fn soften(mut c: Clay) {
+    let w = c.w
+    let h = c.h
+    let blur = std.num.max<u64>(2, w/142)
+    let line: Vec<f32> = Vec.filled(w + 1, 0.0)
+    for y in 0u64..h {
+        let row = y*w
+        let acc = 0.0
+        for x in 0u64..w { acc = acc + c.iz[row + x]; line[x + 1] = acc }
+        for x in 0u64..w {
+            let r = std.num.min<u64>(blur, std.num.min<u64>(x, w - 1 - x))
+            let mean = (line[x + r + 1] - line[x - r]) / (2*r + 1).to_f32()
+            c.sum[row + w + x] = c.sum[row + x] + mean
+        }
+    }
+    for y in 0u64..h {
+        let r = std.num.min<u64>(blur, std.num.min<u64>(y, h - 1 - y))
+        let a = (y + r + 1)*w
+        let b = (y - r)*w
+        let k = 1.0 / (2*r + 1).to_f32()
+        for x in 0u64..w { c.soft[y*w + x] = (c.sum[a + x] - c.sum[b + x])*k }
+    }
+}
+
+priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
+    soften(mut c)
+    for y in 0u64..(c.h/2) {
+        for x in 0u64..(c.w/2) {
+            let total = 0.0
+            for j in 0u64..4u64 {
+                let i = (y*2 + j/2)*c.w + x*2 + j%2
+                let iz = c.iz[i]
+                if iz <= 0.0 { total = total + SKY; continue }
+                let d = (c.soft[i] - iz)/iz*34.0
+                let relief = if d > 0.0 { 1.0 - 0.36*d/(1.0 + d) } else { 1.0 - 0.13*d/(1.0 - d) }
+                let far = 1.0/iz
+                let haze = 0.80*far/(far + haze_m)
+                total = total + (c.tone[i]*relief)*(1.0 - haze) + SKY*haze
+            }
+            let g = (std.f32.clamp(total*0.25, 0.0, 1.0)*255.0 + 0.5).to_u8()
+            out.push(g); out.push(g); out.push(g)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- people
+
+/// A box limb from `a` to `b`.
+priv fn limb(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, wide: f32, deep: f32) {
+    let d = b.sub(a)
+    let n = d.length()
+    if n < 0.0001 { return }
+    draw(mut c, e, unit, bloodshot.Transform3D.align_y(a.add(b).mul(0.5), d.mul(1.0/n)).scaled(wide, n, deep), 0.92)
+}
+
+/// Direction of a limb hanging straight down and swung forward by `ang`.
+priv fn hang_dir(f: bloodshot.V3, u: bloodshot.V3, ang: f32) -> bloodshot.V3 { f.mul(std.f32.sin(ang)).sub(u.mul(std.f32.cos(ang))) }
+
+/// Walking figure. The hip height follows the longer leg, so the standing foot stays on the ground.
+priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32) {
+    let tall = 2.0*a.h.y
+    let fast = s.v.length()*(1.0 - lying)
+    let go = minf(1.0, fast/0.6)
+    let f0 = unit_or(flat(s.f), v(0.0, 0.0, 1.0))
+    let foot = s.p.sub(v(0.0, a.h.y, 0.0))
+    // Falling tips the whole body backwards about the feet.
+    let tip = lying*1.48
+    let f = f0.mul(std.f32.cos(tip)).add(v(0.0, std.f32.sin(tip), 0.0))
+    let u = v(0.0, std.f32.cos(tip), 0.0).sub(f0.mul(std.f32.sin(tip)))
+    let r = f0.cross(v(0.0, 1.0, 0.0))
+    let swing = go*minf(0.85, 0.26 + 0.12*fast)
+    let bend = go*minf(1.7, 0.55 + 0.24*fast)
+    let thigh = 0.245*tall
+    let shin = 0.245*tall
+    let hipy = 0.0
+    let hang: [f32; 2] = [0.0, 0.0]
+    let knee: [f32; 2] = [0.0, 0.0]
+    for i in 0u64..2u64 {
+        let ph = s.gait + (if i == 0 { 0.0 } else { std.f32.PI })
+        hang[i] = swing*std.f32.sin(ph) + swing*0.12
+        knee[i] = hang[i] - bend*maxf(0.0, std.f32.cos(ph)) - 0.04*go
+        hipy = maxf(hipy, thigh*std.f32.cos(hang[i]) + shin*std.f32.cos(knee[i]))
+    }
+    let base = foot.add(u.mul(lying*0.06*tall))
+    let hip = base.add(u.mul(hipy + 0.02*tall))
+    let lean = u.add(f.mul(minf(0.30, 0.035*fast))).unit()
+    let neck = hip.add(lean.mul(0.335*tall))
+    let head = neck.add(lean.mul(0.105*tall))
+    let trunk = bloodshot.Transform3D { x: r, y: lean, z: r.cross(lean).unit(), origin: hip.add(neck).mul(0.5) }
+    draw(mut c, e, unit, trunk.scaled(0.235*tall, 0.36*tall, 0.125*tall), 0.92)
+    draw(mut c, e, unit, bloodshot.Transform3D { origin: head, ..trunk }.scaled(0.095*tall, 0.135*tall, 0.115*tall), 0.98)
+    draw(mut c, e, unit, bloodshot.Transform3D { origin: head.add(f.mul(0.062*tall)).sub(lean.mul(0.012*tall)), ..trunk }.scaled(0.022*tall, 0.030*tall, 0.022*tall), 0.98)
+    for i in 0u64..2u64 {
+        let side = if i == 0 { -1.0 } else { 1.0 }
+        let h0 = hip.add(r.mul(side*0.055*tall))
+        let k0 = h0.add(hang_dir(f, u, hang[i]).mul(thigh))
+        let a0 = k0.add(hang_dir(f, u, knee[i]).mul(shin))
+        limb(mut c, e, unit, h0, k0, 0.082*tall, 0.082*tall)
+        limb(mut c, e, unit, k0, a0, 0.062*tall, 0.062*tall)
+        let toe = hang_dir(f, u, knee[i] + 1.45)
+        limb(mut c, e, unit, a0.sub(toe.mul(0.03*tall)), a0.add(toe.mul(0.11*tall)), 0.058*tall, 0.035*tall)
+        // Arms answer the opposite leg; running bends the elbow.
+        let arm = -hang[i]*0.9
+        let fold = 0.15 + go*minf(1.45, 0.10 + 0.26*fast)
+        let s0 = neck.sub(lean.mul(0.035*tall)).add(r.mul(side*0.145*tall))
+        let e0 = s0.add(hang_dir(f, u, arm).mul(0.165*tall))
+        let w0 = e0.add(hang_dir(f, u, arm + fold).mul(0.175*tall))
+        limb(mut c, e, unit, s0, e0, 0.055*tall, 0.055*tall)
+        limb(mut c, e, unit, e0, w0, 0.045*tall, 0.045*tall)
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------- output
+
+/// Body axes as SpatialDirector writes them: forward, up, and the right-hand side completed from both.
+priv fn body_pose(s: State) -> bloodshot.Transform3D {
+    let x = unit_or(s.f.cross(s.u), v(1.0, 0.0, 0.0))
+    bloodshot.Transform3D { x, y: x.cross(s.f), z: s.f.mul(-1.0), origin: s.p }
+}
+
+priv fn motion_text(t: Take, run: Run, lenses: [Lens]) -> str {
+    let out: Vec<str> = []
+    for k in 0u64..lenses.len {
+        let l = lenses[k]
+        let secs = k.to_f32() / t.fps
+        out.push("C $k ${l.at.x} ${l.at.y} ${l.at.z} ${l.to.x} ${l.to.y} ${l.to.z} ${l.fov}\n")
+        for i in 0u64..t.actors.len() {
+            let s = state_at(run.tracks[i].view_of(), secs)
+            out.push("A $k $i ${s.p.x} ${s.p.y} ${s.p.z} ${s.f.x} ${s.f.y} ${s.f.z} ${s.u.x} ${s.u.y} ${s.u.z}\n")
+        }
+    }
+    for q in run.hits { out.push("X ${q.actor} ${q.secs} ${q.prop} ${q.wrecked}\n") }
+    std.text.join(out, "")
+}
+
+priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> {
+    let w = t.w*2
+    let h = t.h*2
+    let c = Clay { w, h, iz: Vec.filled(w*h, 0.0), tone: Vec.filled(w*h, 0.0), sum: Vec.filled(w*h + w, 0.0), soft: Vec.filled(w*h, 0.0) }
+    let out: Vec<u8> = Vec.with_capacity((to - from)*t.w*t.h*3)
+    let unit = bloodshot.Mesh3D {}
+    unit.push_box(v(-0.5, -0.5, -0.5), v(0.5, 0.5, 0.5), 1.0)
+    // Haze follows the size of the scene: a room and a city both read from near to far.
+    let reach = 0.0
+    for p in t.props { reach = maxf(reach, flat(p.center.sub(t.actors[0].c)).length()) }
+    let haze = std.f32.clamp(reach*0.9, 12.0, 220.0)
+    let still = bloodshot.Transform3D {}
+    for k in from..to {
+        let secs = k.to_f32() / t.fps
+        for i in 0u64..(w*h) { c.iz[i] = 0.0 }
+        let e = eye_of(lenses[k], w, h)
+        if t.floor {
+            let g = bloodshot.Mesh3D {}
+            let o = flat(e.at)
+            facet3(mut g, o.add(v(-2.0e3, 0.0, -2.0e3)), o.add(v(-2.0e3, 0.0, 2.0e3)), o.add(v(2.0e3, 0.0, 2.0e3)))
+            facet3(mut g, o.add(v(-2.0e3, 0.0, -2.0e3)), o.add(v(2.0e3, 0.0, 2.0e3)), o.add(v(2.0e3, 0.0, -2.0e3)))
+            draw(mut c, e, g, still, 0.42)
+        }
+        for p in t.props { if secs < p.gone_s { draw(mut c, e, p.mesh, still, p.tone) } }
+        for i in 0u64..t.actors.len() {
+            let a = t.actors[i]
+            if secs >= a.gone_s { continue }
+            let s = state_at(run.tracks[i].view_of(), secs)
+            if a.body == 3 {
+                let x = std.f32.clamp((secs - run.down[i])/0.65, 0.0, 1.0)
+                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x))
+            } else { draw(mut c, e, a.mesh, body_pose(s), 0.92) }
+        }
+        for q in run.shards {
+            let age = secs - q.born
+            if age < 0.0 { continue }
+            let p = q.p.add(q.v.mul(age)).add(v(0.0, -0.5*t.gravity*age*age, 0.0))
+            let y = if t.floor { maxf(p.y, q.size.y*0.5) } else { p.y }
+            let turn = if t.floor && p.y < q.size.y*0.5 { 0.0 } else { 1.0 }
+            let m = bloodshot.Transform3D {}.rotated_about(q.axis, q.spin*age*turn).scaled(q.size.x, q.size.y, q.size.z)
+            draw(mut c, e, unit, bloodshot.Transform3D { origin: v(p.x, y, p.z), ..m }, q.tone)
+        }
+        finish(mut c, haze, mut out)
+    }
+    out
+}
+
+priv fn work(args: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let text = std.sys.Fs.read_text(args[0])?
+    if read_take(text) is .Some(t) {
+        let run = simulate(t)
+        let frames = std.num.max<u64>(1, (t.secs*t.fps + 0.5).to_u64())
+        let lenses = film(t, run, frames)
+        std.sys.Fs.write(args[1], std.bytes.of_str(motion_text(t, run, lenses.view_of())))?
+        if args.len == 5 {
+            let from = std.num.parse_u64(args[3]) ?? 0
+            let to = std.num.min<u64>(std.num.parse_u64(args[4]) ?? frames, frames)
+            if from < to { std.sys.Fs.write(args[2], paint(t, run, lenses.view_of(), from, to))? }
+        }
+        return 0u8
+    }
+    std.sys.Stdio.eprintln("action_previs: the take is unreadable")
+    2u8
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args = std.os.args()
+        if args.len() != 2 && args.len() != 5 {
+            std.sys.Stdio.eprintln("usage: action_previs <take.txt> <motion.txt> [<out.raw> <from> <to>]")
+            return 2u8
+        }
+        try { work(args.view_of())? } catch { _ => { std.sys.Stdio.eprintln("action_previs: cannot read or write its files"); 1u8 } }
+    }
+}
