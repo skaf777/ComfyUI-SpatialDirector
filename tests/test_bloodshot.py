@@ -176,8 +176,27 @@ class ServiceTests(unittest.TestCase):
         script["events"] = [{"type": "explode", "target": "tower", "time_s": 0.1, "after_crash_of": ""}]
         plan = planner.build(self.take, script)
         self.assertEqual(plan["gone"]["tower"], planner.NEVER)
-        self.assertTrue(planner.link_events(plan, {"hits": [{"actor": 0, "time": 0.6, "prop": 0, "wrecked": True}]}))
+        self.assertTrue(planner.link_events(plan, {"bodies": [[]], "hits": [{"actor": 0, "time": 0.6, "prop": 0, "wrecked": True}]}))
         self.assertEqual(plan["gone"]["tower"], 0.65)
+
+    def test_a_sitter_who_walks_stands_up_and_keeps_what_is_in_the_pocket(self):
+        person = {"char_id": "man", "object_id": "m", "name": "Man", "subject_type": "HUMAN", "eye_height_m": 1.15,
+                  "position": {"x": 40, "y": 0.45, "z": 0}, "size": {"x": 0.5, "y": 0.85, "z": 0.5}, "orientation_deg": 0,
+                  "present_in_take": True}
+        pencil = {"char_id": "pencil", "object_id": "p", "name": "Pencil", "subject_type": "OBJECT",
+                  "position": {"x": 40.1, "y": 1.0, "z": 0.05}, "size": {"x": 0.1, "y": 0.01, "z": 0.01}, "orientation_deg": 0,
+                  "present_in_take": True}
+        scene = {**TAKE_SCENE, "characters": [*TAKE_SCENE["characters"], person, pencil]}
+        take = service.read_take(client.build_request("x", json.dumps(scene), 3.0, 256, 144))
+        script = self.script()
+        script["actors"] = [{"id": "man", "moves": "walk", "speed_mps": 1.4, "route": [[40, 0, 3]]}]
+        script["events"] = [{"type": "reach", "actor": "man", "target": "tower", "time_s": 1}]
+        man, item = planner.build(take, script)["actors"][1:]
+        self.assertAlmostEqual(2 * man["actor"]["half"][1], 1.3 / 0.77, places=2)
+        self.assertAlmostEqual(man["actor"]["center"][1], man["actor"]["half"][1], places=3)
+        self.assertEqual((item["carrier"], item["moves"], man["carrier"], man["reach"][0]), (1, 0, -1, 1.0))
+        script["actors"][0]["moves"], script["events"] = "still", []
+        self.assertAlmostEqual(planner.build(take, script)["actors"][1]["actor"]["half"][1], 0.425)
 
     def test_a_moving_camera_gives_way_to_another_actor(self):
         self.assertTrue(planner._covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))

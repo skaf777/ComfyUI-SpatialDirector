@@ -11,7 +11,7 @@ a spatial report for a prompt compiler.
 | `SpatialDirector H3 Compiler` | Compiles `SPATIAL_FACTS_JSON` with Semantic Compiler V2.0, or `PROMPT` with the explicit legacy V4 path, into the six-field MiniMax H3 prompt. No LLM is used. |
 | `SpatialDirector Structure Control` | Adds frame-aligned structure control to an existing MiniMax H3 conditioning, optionally with the SolarRenderer Control LoRA. |
 
-Version 1.18.1. Versions follow Semantic Versioning.
+Version 1.18.2. Versions follow Semantic Versioning.
 
 ### Bloodshot action previs
 

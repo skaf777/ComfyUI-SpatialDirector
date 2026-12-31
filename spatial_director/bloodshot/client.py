@@ -70,6 +70,7 @@ def _mesh(entity, local):
 def scene_geometry(scene):
     """Every visible entity of the scene as plain numbers."""
     result = []
+    people = {item.get("char_id") or item.get("object_id"): item for item in scene.get("characters") or [] if isinstance(item, dict)}
     for entity in scene_entities(scene, []):
         if entity.kind == "placeholder" or (entity.is_character and not entity.present):
             continue
@@ -77,6 +78,12 @@ def scene_geometry(scene):
                 "kind": "human" if entity.is_human else "object" if entity.is_rigid else
                         entity.kind if entity.kind in ("wall", "opening") else "prop",
                 "half": _numbers(entity.half), "yaw": round(float(entity.orientation_deg), 4)}
+        if entity.is_human:
+            # The eye line and the level it is counted from tell a sitting body from a standing one.
+            source = people.get(entity.key) or {}
+            sync = source.get("sync") if isinstance(source.get("sync"), dict) else {}
+            start = next((sync[name] for name in ("storyboard_take_start", "storyboard_initial") if isinstance(sync.get(name), dict)), {})
+            item.update(eye=source.get("eye_height_m"), ground=start.get("y"))
         if entity.is_character:
             item.update(pitch=round(float(entity.pitch_deg), 4), roll=round(float(entity.roll_deg), 4),
                         right=_numbers(entity.right, 6), up=_numbers(entity.up, 6), forward=_numbers(entity.forward, 6))

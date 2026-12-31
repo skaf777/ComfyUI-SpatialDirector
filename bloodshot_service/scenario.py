@@ -27,7 +27,8 @@ def schema(actor_ids, target_ids, shot_count):
         "ending": {"type": "string", "enum": ["stop", "continue"]},
         "crash_into": {"type": "string", "enum": ["", *target_ids]},
     })
-    event = _object({"type": {"type": "string", "enum": ["explode", "fall"]},
+    event = _object({"type": {"type": "string", "enum": ["explode", "fall", "face", "reach"]},
+                     "actor": {"type": "string", "enum": ["", *actor_ids]},
                      "target": {"type": "string", "enum": target_ids}, "time_s": number,
                      "after_crash_of": {"type": "string", "enum": ["", *actor_ids]}})
     shot = _object({
@@ -71,10 +72,15 @@ ACTORS
 
 EVENTS
 - explode: a solid or an actor bursts into pieces . fall: a person drops to the ground.
+  For both actor is "".
+- face: the person named in actor turns to look at target. reach: that person turns to target and puts a hand on it.
+  Both begin when the person has arrived there, but not before time_s. Give one for whatever a person stops in front of,
+  looks at, touches, takes or presses; the target is the exact small thing if it is listed.
 - after_crash_of: the id of the actor whose crash causes the event; it then happens at the moment of that crash and
   time_s is ignored. Otherwise "" and the event happens at time_s.
 - What an actor crashes into is damaged by itself; do not make it explode before the actor gets there.
 - Use an event only if the take asks for it.
+- Spread the action over the whole duration: choose speeds and start times so that nothing ends seconds too early.
 
 SHOTS
 - One camera per shot, in order. follow is behind the subject, front is ahead of it looking back, side is beside it,
@@ -85,6 +91,7 @@ SHOTS
 - fov_deg: 35 for a close view, 50 for a normal one, 65 for a wide one.
 - Choose cameras like a film editor: each cut shows the action from a clearly different place, and the important
   moment (the hit, the turn, the meeting) is in frame. Use fixed when something rushes past or crashes.
+- A detail such as a hand on an object needs its own close shot: side, 1.2 to 2 m, fov 35 to 45, in the last part of the take.
 - position is read only for fixed; otherwise give [0, 0, 0].
 
 Do only what the take describes. Do not add actors, weapons or disasters of your own."""

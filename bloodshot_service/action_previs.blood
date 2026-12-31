@@ -81,6 +81,13 @@ priv struct Actor {
     priv chase: Option<u64>
     priv fall_s: f32
     priv gone_s: f32
+    /// The person who has this thing on them.
+    priv carrier: Option<u64>
+    /// When and where a person turns, and puts a hand.
+    priv face_s: f32
+    priv face: bloodshot.V3
+    priv reach_s: f32
+    priv hand: bloodshot.V3
     priv route: Vec<bloodshot.V3>
     priv mesh: bloodshot.Mesh3D
 }
@@ -179,10 +186,15 @@ priv fn read_take(text: str) -> Option<Take> {
         let chase = pick(mut r)
         let fall_s = num(mut r)
         let gone_s = num(mut r)
+        let carrier = pick(mut r)
+        let face_s = num(mut r)
+        let face = vec(mut r)
+        let reach_s = num(mut r)
+        let hand = vec(mut r)
         let route: Vec<bloodshot.V3> = []
         for _ in 0u64..count(mut r) { route.push(vec(mut r)) }
         let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
-        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, route: move route, mesh: move mesh })
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, face_s, face, reach_s, hand, route: move route, mesh: move mesh })
     }
     for _ in 0u64..count(mut r) {
         let from = num(mut r)
@@ -362,6 +374,20 @@ priv fn simulate(t: Take) -> Run {
                 }
                 continue
             }
+            if a.carrier is .Some(j) && j < n && j != i {
+                // Kept where it was on the person's body, turning with them.
+                let host = t.actors[j]
+                let d = a.c.sub(host.c)
+                let f = unit_or(flat(now[j].f), host.z0)
+                let turn = std.f32.atan2(f.x, f.z) - std.f32.atan2(host.z0.x, host.z0.z)
+                let s = std.f32.sin(turn)
+                let k = std.f32.cos(turn)
+                now[i] = State {
+                    p: now[j].p.add(v(d.x*k + d.z*s, d.y, d.z*k - d.x*s)), v: now[j].v
+                    f: v(a.z0.x*k + a.z0.z*s, a.z0.y, a.z0.z*k - a.z0.x*s), u: v(a.y0.x*k + a.y0.z*s, a.y0.y, a.y0.z*k - a.y0.x*s), gait: 0.0
+                }
+                continue
+            }
             if a.moves == 3 && secs >= a.fall_s && run.down[i] > secs { run.down[i] = secs }
             if run.down[i] <= secs {
                 // Wreck or fallen person: ballistic, then sliding to a halt.
@@ -422,7 +448,11 @@ priv fn simulate(t: Take) -> Run {
             let vel = b.v.add(push.mul(dt))
             let fast = vel.length()
             let turn = if a.moves == 3 { 9.0 } else { 6.0 }
-            let f = if fast > 0.15 { unit_or(b.f.add(vel.unit().sub(b.f).mul(minf(1.0, turn*dt))), vel.unit()) } else { b.f }
+            let f = if fast > 0.15 { unit_or(b.f.add(vel.unit().sub(b.f).mul(minf(1.0, turn*dt))), vel.unit()) } else if secs >= a.face_s {
+                let d = unit_or(flat(a.face.sub(b.p)), b.f)
+                // The sidestep keeps an about-turn from passing through zero.
+                unit_or(b.f.add(d.add(v(d.z*0.02, 0.0, -d.x*0.02)).sub(b.f).mul(minf(1.0, 4.0*dt))), b.f)
+            } else { b.f }
             let u = v(0.0, 1.0, 0.0)
             if a.moves == 1 {
                 let lift = push.add(v(0.0, maxf(9.81, a.thrust*0.21), 0.0))
@@ -494,10 +524,12 @@ priv fn state_at(track: [State], t: f32) -> State {
 priv struct Lens { priv at: bloodshot.V3, priv to: bloodshot.V3, priv fov: f32, priv roll: f32 }
 
 /// First crossing of the segment a -> b with a solid, 1 when the way is clear.
-priv fn clear(t: Take, a: bloodshot.V3, b: bloodshot.V3, secs: f32, grow: f32) -> f32 {
+priv fn clear(t: Take, a: bloodshot.V3, b: bloodshot.V3, secs: f32, grow: f32, thin: f32) -> f32 {
     let best = 1.0
     for s in t.solids {
         if secs >= t.props[s.prop].gone_s { continue }
+        // A bar or cable thinner than the subject does not hide it: two of its three sides are thin.
+        if minf(maxf(s.h.x, s.h.y), minf(maxf(s.h.y, s.h.z), maxf(s.h.x, s.h.z))) < thin { continue }
         let p = into_box(s, a)
         let q = into_box(s, b).sub(p)
         let h = v(s.h.x + grow, s.h.y + grow, s.h.z + grow)
@@ -577,7 +609,7 @@ priv fn film_shot(t: Take, run: Run, k: u64, mut out: Vec<Lens>, from: u64, to: 
         } else {
             let root = focus(a, s)
             if c.view == 2 { target = w.p.add(v(0.0, t.actors[c.look].h.y*0.62, 0.0)) }
-            let open = maxf(clear(t, root, at, secs, 0.3) - 0.04, minf(1.0, maxf(a.h.x, maxf(a.h.y, a.h.z))*1.3/maxf(at.sub(root).length(), 0.01)))
+            let open = maxf(clear(t, root, at, secs, 0.3, a.h.x*0.5) - 0.04, minf(1.0, maxf(a.h.x, maxf(a.h.y, a.h.z))*1.3/maxf(at.sub(root).length(), 0.01)))
             pull = if open < pull { open } else { minf(open, pull + 0.02) }
             at = root.add(at.sub(root).mul(pull))
             if quick { roll = std.f32.clamp(s.u.dot(unit_or(target.sub(at), s.f).cross(up)), -1.0, 1.0)*9.0 }
@@ -750,7 +782,7 @@ priv fn limb(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: bloodshot.V3, b: bl
 priv fn hang_dir(f: bloodshot.V3, u: bloodshot.V3, ang: f32) -> bloodshot.V3 { f.mul(std.f32.sin(ang)).sub(u.mul(std.f32.cos(ang))) }
 
 /// Walking figure. The hip height follows the longer leg, so the standing foot stays on the ground.
-priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32) {
+priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32, reach: f32) {
     let tall = 2.0*a.h.y
     let fast = s.v.length()*(1.0 - lying)
     let go = minf(1.0, fast/0.6)
@@ -798,6 +830,15 @@ priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, 
         let s0 = neck.sub(lean.mul(0.035*tall)).add(r.mul(side*0.145*tall))
         let e0 = s0.add(hang_dir(f, u, arm).mul(0.165*tall))
         let w0 = e0.add(hang_dir(f, u, arm + fold).mul(0.175*tall))
+        if reach > 0.0 && side*a.hand.sub(s.p).dot(r) >= 0.0 {
+            let d = a.hand.sub(s0)
+            let far = maxf(d.length(), 0.001)
+            let w = s0.add(d.mul(minf(1.0, 0.345*tall/far)))
+            let half = w.sub(s0).length()*0.5
+            let drop = std.f32.sqrt(maxf(0.0, 0.1725*0.1725*tall*tall - half*half))
+            e0 = e0.lerp(s0.lerp(w, 0.5).sub(u.mul(drop)), reach)
+            w0 = w0.lerp(w, reach)
+        }
         limb(mut c, e, unit, s0, e0, 0.055*tall, 0.055*tall)
         limb(mut c, e, unit, e0, w0, 0.045*tall, 0.045*tall)
     }
@@ -856,7 +897,8 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             let s = state_at(run.tracks[i].view_of(), secs)
             if a.body == 3 {
                 let x = std.f32.clamp((secs - run.down[i])/0.65, 0.0, 1.0)
-                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x))
+                let y = std.f32.clamp((secs - a.reach_s)/0.7, 0.0, 1.0)*(1.0 - x)
+                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x), y*y*(3.0 - 2.0*y))
             } else { draw(mut c, e, a.mesh, body_pose(s), 0.92) }
         }
         for q in run.shards {

@@ -178,7 +178,7 @@ def perform(engine, folder, take, script):
             planner.steer_clear(take, plan, index)
     for index in bumped:
         notes.append(f"{names[index]}: задевает препятствие")
-    linked = planner.link_events(plan, motion)
+    linked = planner.link_events(plan, motion, take["fps"])
     if planner.place_cameras(take, plan, motion) or linked:
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
     targets = [p["name"] for p in take["props"]] + names
