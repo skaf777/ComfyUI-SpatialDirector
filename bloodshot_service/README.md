@@ -18,6 +18,17 @@ SpatialDirector Bloodshot  <-- frames, camera and motion --
 The language model writes a scenario, never code or geometry. A scenario that cannot be performed goes back to it with
 the reason, up to three times. If `ACTION` in ComfyUI already holds a scenario in the same JSON form, no model is asked.
 
+## Set after photographs
+
+With photos on the `photo_` inputs of the node a language model that reads pictures models the things of the Blocking Map out of simple
+parts (`sculptor.py`): it looks at the photos, writes the parts, sees its own clay next to the photos once and corrects it. The photos
+give the form; size, place and turn always come from the map, and so do collisions. What no photo shows keeps its plain shape.
+
+- 2 to 4 photos of the place without people: a general view, the view from the opposite side, close views of the furniture.
+- One set is modelled once (a few minutes) and kept in `~/.local/share/previs-bloodshot/sets`; later takes with the same photos reuse it.
+  Another `DECOR SEED` models it anew.
+- The language model server must accept pictures (Strata: `--vision on`). Without that the plain shapes stay and INFO says so.
+
 ## Camera
 
 A shot is directed in words: `subject`, `with`, `size` (and `end_size` when the camera moves in or back), `angle`, `side`, `height`, `move`. The
@@ -34,6 +45,7 @@ Use 1344x768, the size MiniMax H3 gives a 16:9 reference video.
 ## Requirements
 
 - Python 3.10 or newer, no packages.
+- For sets after photographs the language model must read pictures.
 - A Bloodshot checkout that builds its own examples on this computer.
 - An OpenAI-compatible language model server with JSON schema output, for example Strata.
 - `ffmpeg` for `check.py` only.

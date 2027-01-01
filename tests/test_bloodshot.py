@@ -20,6 +20,7 @@ from spatial_director.camera import read_camera
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bloodshot_service"))
 import cinema  # noqa: E402
 import planner  # noqa: E402
+import sculptor  # noqa: E402
 import service  # noqa: E402
 
 try:
@@ -316,6 +317,60 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(cinema.covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))
         self.assertFalse(cinema.covered([0, 0, -20], [0, 0, 0], [([0, 0, 15], 3)]))
 
+    def test_models_keep_the_size_and_the_place_of_the_map(self):
+        parts = [{"shape": "arc", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1, "from_deg": 70, "to_deg": 290, "thickness": 0.2, "round": 0.8},
+                 {"shape": "cylinder", "x": 0.5, "y": 0.2, "z": 0.5, "w": 0.9, "h": 0.4, "d": 0.9}]
+        prop = {"id": "sofa", "name": "Sofa", "kind": "prop", "center": [5, 0.5, -3], "half": [1.2, 0.5, 0.8], "yaw": 90.0}
+        for front in ("+z", "+x"):
+            mesh = np.array(sculptor.mesh_of({"front": front, "parts": parts}, prop)["v"])
+            self.assertTrue(np.allclose(mesh.max(axis=0), [5.8, 1, -1.8], atol=1e-3) and np.allclose(mesh.min(axis=0), [4.2, 0, -4.2], atol=1e-3))
+        corner = {"shape": "outline", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1, "points": [[0, 0], [1, 0], [1, 0.4], [0.4, 0.4], [0.4, 1], [0, 1]]}
+        lathe = {"shape": "lathe", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1, "points": [[1, 0], [0.3, 0.5], [1, 1]]}
+        for shape in sculptor.SHAPES:
+            part = {"outline": corner, "lathe": lathe}.get(shape) or dict(parts[0], shape=shape)
+            points, triangles = sculptor.build([part], [2, 1, 1])
+            if shape != "plant":
+                self.assertGreater(sculptor._volume(points, triangles), 0, shape)
+        self.assertIsNone(sculptor.checked({"seen": True, "parts": [dict(corner, points=[[0, 0], [1, 1], [1, 0], [0, 1]])]}))
+
+    def test_a_set_is_modelled_once_and_plain_shapes_stay_without_it(self):
+        self.take.update(photos=[["jpeg", "AA=="]], decor_seed=0)
+        plain, asked = json.dumps(self.take["props"]), []
+
+        def ask(messages, form):
+            asked.append(messages)
+            part = {"shape": "cylinder", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}
+            return json.dumps({"things": [{"id": key, "seen": True, "look": "", "same_as": "", "front": "+z", "parts": [part]}
+                                          for key in form["properties"]["things"]["items"]["properties"]["id"]["enum"]], "missing": ["колонна"]})
+
+        with tempfile.TemporaryDirectory() as name:
+            run = lambda take: sculptor.dress(take, take["photos"], take["decor_seed"], Path(name), ask, lambda meshes: "AA==", lambda text: None)
+            self.assertIn("колонна", run(self.take)[1])
+            self.assertEqual(len(asked), 2)   # a model and one look at it
+            self.assertEqual(asked[0][1]["content"][0]["type"], "image_url")
+            made, self.take["props"] = self.take["props"], json.loads(plain)
+            self.assertIn("из прошлого раза", run(self.take)[0])
+            self.assertEqual((len(asked), self.take["props"][0]["mesh"]), (2, made[0]["mesh"]))
+            self.take["decor_seed"] = 1
+            run(self.take)
+            self.assertEqual(len(asked), 4)
+
+            class Blind:
+                def write(self, *args):
+                    raise service.ServiceError("картинки выключены")
+
+            self.take.update(props=json.loads(plain), notes=[], decor_seed=2)
+            service.dress(None, Blind(), self.take, Path(name), lambda text: None)
+        self.assertEqual(json.dumps(self.take["props"]), plain)
+        self.assertIn("картинки выключены", self.take["notes"][0])
+
+    def test_somebody_at_seat_height_sits(self):
+        man = {"human": True, "center": [0, 0.9, 0], "half": [0.25, 0.43, 0.25], "ground": 0.0}
+        points = np.array(planner._sitting(man, 0.0)["v"])
+        self.assertAlmostEqual(points[:, 1].min() + 0.9, 0.0, places=6)
+        self.assertAlmostEqual(points[:, 1].max(), 0.43, places=6)
+        self.assertLess(points[:, 2].min(), -0.45)   # knees and feet reach forward, which is minus z here
+
     def test_impossible_scenarios_are_refused_with_a_reason(self):
         with self.assertRaisesRegex(planner.PlanError, "nobody"):
             planner.build(self.take, {**self.script(), "actors": [{"id": "nobody"}]})
@@ -359,10 +414,21 @@ class NodeTests(unittest.TestCase):
                 STORYBOARD, SCENE, 1.0, True, host.address, "", 256, 144).args
         self.assertIn('"shot_id": "b"', text)
         self.assertIn("ok", info)
+        self.assertEqual(host.seen[0][1]["photos"], [])
         self.assertEqual(nodes.SpatialDirectorBloodshotSwitch.check_lazy_status(data), [])
         frames = nodes.SpatialDirectorBloodshotSwitch.execute(data).args[0]
         self.assertEqual(tuple(frames.shape), (39, 144, 256, 3))
         self.assertEqual((float(frames[22].max()), float(frames[23].min()), float(frames[38].min())), (0.0, 1.0, 1.0))
+
+    def test_photos_travel_small_and_in_order(self):
+        import torch
+        wide, tall = torch.zeros((1, 1200, 2112, 3)), torch.ones((1, 900, 300, 3))
+        with Service() as host:
+            nodes.SpatialDirectorBloodshotDirector.execute(STORYBOARD, SCENE, 1.0, True, host.address, "", 256, 144, 3, {"photo_0": wide, "photo_1": tall, "photo_2": None})
+        request = host.seen[0][1]
+        from PIL import Image
+        sizes = [Image.open(bytes_io.BytesIO(__import__("base64").b64decode(data))).size for _, data in request["photos"]]
+        self.assertEqual((sizes, request["decor_seed"]), ([(1024, 582), (300, 900)], 3))
 
     def test_switch_is_off_by_default(self):
         inputs = {item.id: item for item in nodes.SpatialDirectorBloodshotDirector.define_schema().inputs}

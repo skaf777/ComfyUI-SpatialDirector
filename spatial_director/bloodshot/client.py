@@ -13,6 +13,7 @@ the linear interpolation between them needs, not one per frame.
 A failure is any other HTTP status with a JSON object {"error": "..."}.
 """
 
+import base64
 import io
 import json
 import math
@@ -21,6 +22,7 @@ import urllib.error
 import urllib.request
 
 import numpy as np
+from PIL import Image
 
 from ..camera import CAMERA_CLOSE, CAMERA_OPEN, CAMERA_SCHEMA, read_camera, split_camera
 from ..character_motion import held_by
@@ -32,6 +34,8 @@ RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
 FPS = 24
 TIMEOUT_S = 900
 MAX_ANSWER_BYTES = 2 << 30
+MAX_PHOTOS = 4
+PHOTO_SIDE = 1024
 
 
 class BloodshotError(ValueError):
@@ -102,7 +106,20 @@ def scene_geometry(scene):
     return result
 
 
-def build_request(storyboard_result, scene_json, duration, width, height, action=""):
+def photographs(images):
+    """Pictures of the place as [kind, base64], small enough for a language model to read at once."""
+    result = []
+    for image in images:
+        for frame in np.asarray(image, dtype=np.float32):
+            picture = Image.fromarray((np.clip(frame[..., :3], 0, 1) * 255).round().astype(np.uint8))
+            picture.thumbnail((PHOTO_SIDE, PHOTO_SIDE), Image.LANCZOS)
+            buffer = io.BytesIO()
+            picture.save(buffer, "JPEG", quality=92)
+            result.append(["jpeg", base64.b64encode(buffer.getvalue()).decode()])
+    return result[:MAX_PHOTOS]
+
+
+def build_request(storyboard_result, scene_json, duration, width, height, action="", photos=(), decor_seed=0):
     try:
         scene = json.loads(scene_json)
     except (TypeError, json.JSONDecodeError) as error:
@@ -113,7 +130,7 @@ def build_request(storyboard_result, scene_json, duration, width, height, action
         raise BloodshotError("Длительность дубля должна быть больше нуля. (DURATION must be positive.)")
     return {"schema": REQUEST_SCHEMA, "scene": scene, "entities": scene_geometry(scene), "duration_s": float(duration), "fps": FPS,
             "width": int(width), "height": int(height), "storyboard": storyboard_result or "",
-            "action": (action or "").strip()}
+            "action": (action or "").strip(), "photos": photographs(photos), "decor_seed": int(decor_seed)}
 
 
 def _post(url, body, timeout):

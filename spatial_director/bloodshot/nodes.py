@@ -51,6 +51,12 @@ class SpatialDirectorBloodshotDirector(io.ComfyNode):
                                         "language model node: local or online."),
                 io.Int.Input("width", display_name="WIDTH", default=1344, min=256, max=1920, step=16, optional=True),
                 io.Int.Input("height", display_name="HEIGHT", default=768, min=144, max=1088, step=16, optional=True),
+                io.Int.Input("decor_seed", display_name="DECOR SEED", default=0, min=0, max=999999, control_after_generate=False, optional=True,
+                             tooltip="The set after the photos is modelled once and then reused. Another number models it anew."),
+                io.Autogrow.Input("photos", optional=True, template=io.Autogrow.TemplatePrefix(
+                    input=io.Image.Input("photo", tooltip="Photo of the place without people: first a general view, then the view from the "
+                                                          "opposite side, then close views of the furniture."),
+                    prefix="photo_", min=0, max=client.MAX_PHOTOS)),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_RESULT", tooltip="Connect to SpatialDirector Render."),
@@ -61,11 +67,12 @@ class SpatialDirectorBloodshotDirector(io.ComfyNode):
 
     @classmethod
     def execute(cls, storyboard_result, scene_json, duration, bloodshot=False, server="", action="",
-                width=1344, height=768) -> io.NodeOutput:
+                width=1344, height=768, decor_seed=0, photos=None) -> io.NodeOutput:
         if not bloodshot:
             info = "BLOODSHOT OFF"
             return io.NodeOutput(storyboard_result, {"frames": None}, info, ui=ui.PreviewText(info))
-        request = client.build_request(storyboard_result, scene_json, duration, width, height, action)
+        request = client.build_request(storyboard_result, scene_json, duration, width, height, action,
+                                       [photo for photo in (photos or {}).values() if photo is not None], decor_seed)
         frames, camera, notes = client.read_result(client.post(server, request, check_cancel=_check_cancel), request)
         storyboard = client.merge_storyboard(storyboard_result, camera, duration)
         info = "\n".join([f"BLOODSHOT ON: {len(frames)} frames, {width}x{height}", *notes])

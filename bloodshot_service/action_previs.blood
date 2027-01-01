@@ -801,10 +801,11 @@ priv fn facet(n: bloodshot.V3, base: f32) -> f32 {
 
 /// How much a contour darkens a point: inverse depth is straight across a flat face, so it bends only where two
 /// faces meet and breaks where one thing stands in front of another.
-priv fn contour(c: Clay, x: u64, y: u64, i: u64, iz: f32) -> f32 {
+priv fn contour(c: Clay, x: u64, y: u64, i: u64, iz: f32, k: f32) -> f32 {
     if x == 0 || y == 0 || x + 1 >= c.w || y + 1 >= c.h { return 0.0 }
-    let bend = maxf(absf(c.iz[i - 1] + c.iz[i + 1] - 2.0*iz), absf(c.iz[i - c.w] + c.iz[i + c.w] - 2.0*iz))/iz
-    0.30*std.f32.clamp((bend - 0.00015)/0.0006, 0.0, 1.0) + 0.38*std.f32.clamp((bend - 0.004)/0.02, 0.0, 1.0)
+    let bend = maxf(absf(c.iz[i - 1] + c.iz[i + 1] - 2.0*iz), absf(c.iz[i - c.w] + c.iz[i + c.w] - 2.0*iz))/iz*k
+    // `k` turns it into the change of slope, so the facets of a round body stay without lines through every lens.
+    0.30*std.f32.clamp((bend - 0.55)/1.3, 0.0, 1.0) + 0.38*std.f32.clamp((bend - 11.0)/55.0, 0.0, 1.0)
 }
 
 priv fn draw(mut c: Clay, e: Eye, m: bloodshot.Mesh3D, xf: bloodshot.Transform3D, base: f32) {
@@ -862,7 +863,7 @@ priv fn soften(mut c: Clay) {
     }
 }
 
-priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
+priv fn finish(mut c: Clay, haze_m: f32, k: f32, mut out: Vec<u8>) {
     soften(mut c)
     for y in 0u64..(c.h/2) {
         for x in 0u64..(c.w/2) {
@@ -875,7 +876,7 @@ priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
                 let relief = if d > 0.0 { 1.0 - 0.36*d/(1.0 + d) } else { 1.0 - 0.13*d/(1.0 - d) }
                 let far = 1.0/iz
                 let haze = 0.55*far/(far + haze_m)
-                let line = 1.0 - contour(c, x*2 + j%2, y*2 + j/2, i, iz)
+                let line = 1.0 - contour(c, x*2 + j%2, y*2 + j/2, i, iz, k)
                 total = total + (c.tone[i]*relief*line)*(1.0 - haze) + SKY*haze
             }
             let g = (std.f32.clamp(total*0.25, 0.0, 1.0)*255.0 + 0.5).to_u8()
@@ -1057,7 +1058,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             let m = bloodshot.Transform3D {}.rotated_about(q.axis, q.spin*age*turn).scaled(q.size.x, q.size.y, q.size.z)
             draw(mut c, e, unit, bloodshot.Transform3D { origin: v(p.x, y, p.z), ..m }, q.tone)
         }
-        finish(mut c, haze, mut out)
+        finish(mut c, haze, e.k, mut out)
     }
     out
 }

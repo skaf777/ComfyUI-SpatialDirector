@@ -8,6 +8,7 @@ The key of the language model is read from the environment variable named by --l
 """
 
 import argparse
+import base64
 import io
 import json
 import math
@@ -29,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cinema  # noqa: E402
 import planner  # noqa: E402
 import scenario  # noqa: E402
+import sculptor  # noqa: E402
 
 REQUEST_SCHEMA = "spatialdirector.bloodshot_request/1"
 RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
@@ -107,6 +109,8 @@ def read_take(document):
         # Parts of the scene that an older node does not send.
         outdated = any(not a["human"] and "held_by" not in a for a in take["actors"])
         take["notes"] = ["узел в ComfyUI старее службы: обновите SpatialDirector и перезапустите ComfyUI"] if outdated else []
+        take["photos"] = [[str(kind), str(data)] for kind, data in document.get("photos") or []][:4]
+        take["decor_seed"] = int(document.get("decor_seed") or 0)
         take["shots"] = _camera_shots(storyboard, take["duration_s"])
         for shot in take["shots"]:
             shot["camera"] = cinema.words_of(shot["raw"], take, shot["start_s"], shot["end_s"])
@@ -146,8 +150,8 @@ class Writer:
                 raise ServiceError("языковая модель не назвала себя") from error
         return self.model
 
-    def write(self, messages, form):
-        body = {"model": self.name(), "messages": messages, "temperature": 0.4, "max_tokens": 6000, "stream": False,
+    def write(self, messages, form, tokens=6000):
+        body = {"model": self.name(), "messages": messages, "temperature": 0.4, "max_tokens": tokens, "stream": False,
                 "response_format": {"type": "json_schema", "json_schema": {"name": "scenario", "strict": True, "schema": form}}}
         try:
             return self._call("/chat/completions", body)["choices"][0]["message"]["content"] or ""
@@ -190,6 +194,44 @@ class Engine:
         return [folder / f"part{n}.raw" for n in range(workers)]
 
 
+# --- the set after photographs ----------------------------------------------------------------------------------------
+def portrait(engine, folder, meshes, side=336):
+    """Clay models side by side as one PNG in base64, each filling its own square."""
+    strips = []
+    for points, triangles in meshes:
+        reach = max(math.sqrt(sum(v * v for v in p)) for p in points)
+        mesh = {"v": [[v / reach for v in p] for p in points], "t": triangles}
+        low = min(p[1] for p in mesh["v"])
+        mesh["v"] = [[x, y - low, z] for x, y, z in mesh["v"]]
+        middle = -low
+        nobody = {"center": [0, -5, 0], "half": [0.01] * 3, "right": [1, 0, 0], "up": [0, 1, 0], "forward": [0, 0, 1], "human": False,
+                  "mesh": {"v": [[0, -5, 0], [0.01, -5, 0], [0, -5, 0.01]], "t": [[0, 1, 2]]}}
+        take = {"duration_s": 1 / 24, "fps": 24, "width": side, "height": side, "space": False,
+                "props": [{"id": "model", "kind": "prop", "center": [0, middle, 0], "half": [0.6] * 3, "mesh": mesh, "solids": []}]}
+        plan = {"gone": {}, "quiet": {}, "extra": [], "pieces": [], "solids": [], "actors": [
+            {"id": "nobody", "moves": 0, "body": 4, "actor": nobody, "speed": 0, "thrust": 1, "ahead": 0.4, "start": 0, "rolling": False, "crash": None, "onward": False, "chase": -1,
+             "fall": planner.NEVER, "gone": planner.NEVER, "carrier": -1, "turns": [], "face": (planner.NEVER, [0, 0, 0]), "reach": (planner.NEVER, [0, 0, 0]),
+             "route": [], "through": [], "blows": []}],
+            "shots": [{"start": 0, "end": 1, "subject": 0, "fov": 31.0, "keys": [[0, 2.0, middle + 1.5, 3.1, 0, middle, 0, 31.0]]}]}
+        (folder / "take.txt").write_text(planner.take_text(take, plan))
+        strips.append(b"".join(path.read_bytes() for path in engine.draw(folder, 1)))
+    rows = b"".join(strip[y * side:(y + 1) * side] for y in range(side) for strip in strips)
+    return base64.b64encode(sculptor.png(rows, side * len(strips), side)).decode()
+
+
+def dress(engine, writer, take, store, log):
+    """Model the set after the photographs of the request; without them, or when it fails, the plain primitives stay."""
+    if not take["photos"]:
+        return
+    try:
+        with tempfile.TemporaryDirectory(prefix="bloodshot-set-") as name:
+            take["notes"] += sculptor.dress(take, take["photos"], take["decor_seed"], store, lambda messages, form: writer.write(messages, form, 12000),
+                                            lambda meshes: portrait(engine, Path(name), meshes), log)
+    except ServiceError as error:
+        log(f"set: {error}")
+        take["notes"].append(f"декорация по фото не получилась, стоят простые формы: {error}")
+
+
 # --- one take ---------------------------------------------------------------------------------------------------------
 def perform(engine, folder, take, script):
     """Simulate until nobody hits what the scenario does not want hit. Returns plan, motion and notes."""
@@ -227,7 +269,8 @@ def perform(engine, folder, take, script):
     return plan, motion, notes, missed
 
 
-def make(engine, writer, take, log):
+def make(engine, writer, take, store, log):
+    dress(engine, writer, take, store, log)
     script = scenario.ready_made(take["action"])
     messages = None
     if script is None:
@@ -303,7 +346,7 @@ def pack(parts, shape, camera, notes):
 
 
 # --- http -------------------------------------------------------------------------------------------------------------
-def handler(engine, writer):
+def handler(engine, writer, store):
     busy = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -347,7 +390,7 @@ def handler(engine, writer):
                 take = read_take(document)
                 with busy:
                     began = time.time()
-                    data = make(engine, writer, take, lambda text: self.log_message("%s", text))
+                    data = make(engine, writer, take, store, lambda text: self.log_message("%s", text))
                     self.log_message("%s", f"take of {take['duration_s']:g} s done in {time.time() - began:.1f} s, {len(data) >> 10} KiB")
             except ServiceError as error:
                 self.log_message("%s", f"failed: {error}")
@@ -369,11 +412,12 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--workers", type=int, default=max(1, min(16, (os.cpu_count() or 2) // 2)))
+    parser.add_argument("--sets", type=Path, default=Path.home() / ".local/share/previs-bloodshot/sets", help="where finished sets are kept")
     args = parser.parse_args()
     if not os.access(args.engine, os.X_OK):
         parser.error(f"no program at {args.engine}")
     server = ThreadingHTTPServer((args.host, args.port), handler(
-        Engine(Path(args.engine).resolve(), args.workers), Writer(args.llm, os.environ.get(args.llm_key_env, ""), args.llm_model)))
+        Engine(Path(args.engine).resolve(), args.workers), Writer(args.llm, os.environ.get(args.llm_key_env, ""), args.llm_model), args.sets))
     server.daemon_threads = True
     print(f"Bloodshot service on http://{args.host}:{args.port}, {args.workers} workers", flush=True)
     try:

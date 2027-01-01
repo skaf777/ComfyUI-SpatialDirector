@@ -325,6 +325,38 @@ def _seated(actor):
     return base - ground > 0.15 and {"ground": ground}
 
 
+def _sitting(actor, ground):
+    """The figure of somebody whose body box hangs at seat height: thighs forward, feet on the floor, hands on the knees.
+    In the axes of the other local meshes: minus right, up, minus forward."""
+    top, seat, floor = actor["half"][1], -actor["half"][1], ground - actor["center"][1]
+    tall = (top - floor) / 0.77
+    knee = seat + 0.05 * tall
+    points, triangles = [], []
+
+    def part(x, y, z, w, h, d):
+        first = len(points)
+        points.extend([[-x + a * w / 2, y + b * h / 2, -z + c * d / 2] for a, b, c in
+                       ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))])
+        for a, b, c, d in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (3, 7, 6, 2), (0, 4, 7, 3), (1, 2, 6, 5)):
+            triangles.extend([[first + a, first + b, first + c], [first + a, first + c, first + d]])
+
+    head, neck = 0.135 * tall, 0.03 * tall
+    trunk = top - head - neck - seat
+    part(0, top - head / 2, 0.01 * tall, 0.095 * tall, head, 0.115 * tall)
+    part(0, top - 0.55 * head, 0.075 * tall, 0.022 * tall, 0.03 * tall, 0.022 * tall)
+    part(0, top - head - neck / 2, 0, 0.05 * tall, neck, 0.05 * tall)
+    part(0, seat + trunk / 2, 0, 0.235 * tall, trunk, 0.125 * tall)
+    for side in (-1, 1):
+        x = side * 0.065 * tall
+        part(x, knee, 0.15 * tall, 0.085 * tall, 0.085 * tall, 0.27 * tall)
+        part(x, (knee + floor) / 2, 0.26 * tall, 0.065 * tall, max(0.02, knee - floor), 0.07 * tall)
+        part(x, floor + 0.02 * tall, 0.30 * tall, 0.065 * tall, 0.04 * tall, 0.14 * tall)
+        arm = side * 0.145 * tall
+        part(arm, seat + 0.62 * trunk, 0.01 * tall, 0.055 * tall, 0.72 * trunk, 0.06 * tall)
+        part(side * 0.12 * tall, knee + 0.07 * tall, 0.11 * tall, 0.045 * tall, 0.045 * tall, 0.2 * tall)
+    return {"v": points, "t": triangles}
+
+
 def _turns(actor, rows, spots):
     """The turns the storyboard itself gives a person: [(time, point to face)]."""
     result = []
@@ -587,6 +619,9 @@ def build(take, scenario):
         thrust = max(4.0, 2.2 * speed) if moves == "walk" else max(speed * speed / radius, 3.0, speed * 0.6)
         # A mannequin that never leaves its pose keeps the exact figure of the Blocking Map: sitting, lying, leaning.
         own = moves != "still" or key in falls
+        seat = not own and actor["human"] and _seated(actor)
+        if seat:
+            actor = dict(actor, mesh=_sitting(actor, seat["ground"]))
         plan["actors"].append({
             "id": key, "moves": MOVES[moves], "body": BODIES[body] if own else 4, "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
             "start": _finite(item.get("start_s"), 0.0, 0.0, secs), "rolling": bool(item.get("already_moving")) and moves != "still",
@@ -691,7 +726,7 @@ def _mesh(mesh):
 def _ledges(prop):
     """Floor lines on tall plain boxes; without them speed cannot be read off a blank wall."""
     points, triangles = [], []
-    for solid in prop["solids"]:
+    for solid in [] if prop.get("sculpted") else prop["solids"]:
         hx, hy, hz = solid["half"]
         if solid["shape"] != "box" or hy < 6 or min(hx, hz) < 2:
             continue
