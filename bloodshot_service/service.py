@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cinema  # noqa: E402
 import planner  # noqa: E402
 import scenario  # noqa: E402
 
@@ -41,27 +42,6 @@ class ServiceError(Exception):
 
 
 # --- request ----------------------------------------------------------------------------------------------------------
-def _camera_words(shot):
-    """What the storyboard wants from the camera of one shot, in the terms of its own mode."""
-    keys = [key for key in shot.get("keyframes") or [] if isinstance(key, dict)]
-    ends = keys[:1] + keys[-1:] if len(keys) > 1 else keys
-    subject = shot.get("subject") if isinstance(shot.get("subject"), dict) else {}
-    words = [f"{name} {value}" for name, value in (
-        ("subject", subject.get("char_id")), ("seen", subject.get("view")), ("from its side", subject.get("side")),
-        ("over the shoulder of", shot.get("foreground_id")), ("toward", shot.get("target_id")), ("side", shot.get("side")),
-        ("framing", shot.get("framing")), ("movement", shot.get("movement"))) if isinstance(value, str) and value]
-    places = [key.get("position_m") for key in keys]
-    if places and places[0] is not None and all(place == places[0] for place in places):
-        words.append("stands in one place for the whole shot")
-        ends = keys[:1]
-    for word, key in zip(("starts", "ends"), ends):
-        values = [f"{label} {json.dumps(key[name])}" for name, label in (
-            ("position_m", "at"), ("look_at_m", "looking at"), ("distance_m", "distance"), ("vertical_angle_deg", "vertical angle"),
-            ("fov_y_deg", "fov")) if key.get(name) is not None]
-        words.append(f"{word} " + " ".join(values))
-    return ", ".join(words)[:600]
-
-
 def _authored_actions(storyboard, people):
     """What the storyboard's own block tells each person to do: [(start, end, kind, details)] by time."""
     start, end = storyboard.rfind("[CAMERA JSON]"), storyboard.rfind("[/CAMERA JSON]")
@@ -89,7 +69,7 @@ def _camera_shots(storyboard, duration):
         block = storyboard[start + 13:end]
         shots = json.loads(block[block.index("{"):block.rindex("}") + 1])["shots"]
         out = [{"shot_id": str(s["shot_id"]), "start_s": float(s["start_s"]), "end_s": float(s["end_s"]),
-                "camera": _camera_words(s), "raw": s} for s in shots]
+                "raw": s} for s in shots]
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
     edges = [0.0, *[s["end_s"] for s in out]]
@@ -128,6 +108,8 @@ def read_take(document):
         outdated = any(not a["human"] and "held_by" not in a for a in take["actors"])
         take["notes"] = ["узел в ComfyUI старее службы: обновите SpatialDirector и перезапустите ComfyUI"] if outdated else []
         take["shots"] = _camera_shots(storyboard, take["duration_s"])
+        for shot in take["shots"]:
+            shot["camera"] = cinema.words_of(shot["raw"], take, shot["start_s"], shot["end_s"])
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as error:
         raise ServiceError(f"запрос не читается: {error}") from error
     if not take["actors"]:
@@ -227,9 +209,11 @@ def perform(engine, folder, take, script):
         notes.append(f"{names[index]}: задевает препятствие")
     linked = planner.link_events(plan, motion, take["fps"])
     linked = planner.break_slabs(take, plan, motion) or linked
-    notes += planner.follow_storyboard(take, plan, motion)
-    if planner.place_cameras(take, plan, motion) or linked or any(shot["view"] == 3 for shot in plan["shots"]):
+    if linked:
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
+    # The camera comes last: it frames what really happens.
+    notes += cinema.place(take, plan, motion, planner.sees, planner.inside)
+    motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
     targets = [p["name"] for p in take["props"] + plan["extra"]] + names
     wrecks = [hit for hit in motion["hits"] if hit["wrecked"]]
     for hit in wrecks:

@@ -8,13 +8,28 @@ people who walk, run, fall, turn and reach for things, and cameras that follow a
 ComfyUI computer                              Bloodshot computer
 SpatialDirector Bloodshot  -- scene, text -->  service.py
                                                  1. asks the language model for a short scenario (scenario.py)
-                                                 2. finds free routes and places cameras (planner.py)
-                                                 3. simulates at 240 Hz and draws (action_previs.blood, CPU only)
+                                                 2. finds free routes (planner.py)
+                                                 3. simulates at 240 Hz (action_previs.blood, CPU only)
+                                                 4. places the camera for what really happens (cinema.py)
+                                                 5. draws
 SpatialDirector Bloodshot  <-- frames, camera and motion --
 ```
 
 The language model writes a scenario, never code or geometry. A scenario that cannot be performed goes back to it with
 the reason, up to three times. If `ACTION` in ComfyUI already holds a scenario in the same JSON form, no model is asked.
+
+## Camera
+
+A shot is directed in words: `subject`, `with`, `size` (and `end_size` when the camera moves in or back), `angle`, `side`, `height`, `move`. The
+camera of the storyboard is translated into the same words; its coordinates are not replayed. `cinema.py` then follows
+Bloodshot's own guide (`skills/bloodshot/references/camera.md`) and what works for MiniMax H3 reference videos:
+
+- one fixed lens per shot, about 44 mm (35 mm for wide shots, wider only in rooms that are too small), no zoom;
+- the distance follows from what must fill the frame and is fitted once per shot;
+- one plain move per shot with a soft start and end; a standing camera does not drift;
+- the camera stays out of solids, sees its subject, keeps its side of the line of action and avoids jump cuts.
+
+Use 1344x768, the size MiniMax H3 gives a 16:9 reference video.
 
 ## Requirements
 

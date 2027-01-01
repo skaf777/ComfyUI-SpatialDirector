@@ -49,8 +49,8 @@ class SpatialDirectorBloodshotDirector(io.ComfyNode):
                 io.String.Input("action", display_name="ACTION", default="", multiline=True, optional=True,
                                 tooltip="Who does what in this take. Type it, or connect the text of any "
                                         "language model node: local or online."),
-                io.Int.Input("width", display_name="WIDTH", default=1280, min=256, max=1920, step=16, optional=True),
-                io.Int.Input("height", display_name="HEIGHT", default=720, min=144, max=1088, step=16, optional=True),
+                io.Int.Input("width", display_name="WIDTH", default=1344, min=256, max=1920, step=16, optional=True),
+                io.Int.Input("height", display_name="HEIGHT", default=768, min=144, max=1088, step=16, optional=True),
             ],
             outputs=[
                 io.String.Output(display_name="STORYBOARD_RESULT", tooltip="Connect to SpatialDirector Render."),
@@ -61,7 +61,7 @@ class SpatialDirectorBloodshotDirector(io.ComfyNode):
 
     @classmethod
     def execute(cls, storyboard_result, scene_json, duration, bloodshot=False, server="", action="",
-                width=1280, height=720) -> io.NodeOutput:
+                width=1344, height=768) -> io.NodeOutput:
         if not bloodshot:
             info = "BLOODSHOT OFF"
             return io.NodeOutput(storyboard_result, {"frames": None}, info, ui=ui.PreviewText(info))

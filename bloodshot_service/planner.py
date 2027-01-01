@@ -4,11 +4,11 @@ import heapq
 import math
 
 import breaking
+import cinema
 
 MOVES = {"still": 0, "fly": 1, "drive": 2, "walk": 3}
 BODIES = {"block": 0, "ship": 1, "car": 2, "person": 3}
 TURN_LENGTHS = {"sharp": 2.1, "normal": 3.8, "heavy": 6.4}   # turning radius in body lengths
-ANGLES = {"follow": 180.0, "front": 12.0, "side": 90.0, "orbit": 150.0}
 NEVER = 1.0e9
 END = 424242
 
@@ -597,7 +597,7 @@ def build(take, scenario):
             "turns": turns, "face": gestures.get("face") or _toward(gestures.get("reach"), route[-1] if route else actor["center"], solids)
                     or (NEVER, [0.0, 0.0, 0.0]),
             "reach": gestures.get("reach") or (NEVER, [0.0, 0.0, 0.0])})
-    plan["shots"] = _shots(take, scenario, plan, actors, order)
+    plan["shots"] = _shots(take, scenario, actors, order)
     return plan
 
 
@@ -644,19 +644,7 @@ def link_events(plan, motion, fps=24):
     return changed
 
 
-def _height(shot, view, actor, dist, space):
-    """Camera height over the point the engine measures from: the chest of a person, the centre of anything else."""
-    if view == "fixed":
-        return 0.0
-    body, half = actor["actor"], actor["actor"]["half"][1]
-    flies = space or actor["moves"] == MOVES["fly"] or not body["human"] and body["center"][1] - half > 2.0
-    if flies:
-        return _finite(shot.get("height_m"), 0.0, -half * 0.8 if not space else -dist, dist * 1.5)
-    origin = half * (1.72 if view == "shoulder" else 1.45 if body["human"] else 1.0)   # above the floor under the body
-    return _finite(shot.get("height_m"), origin, 0.25, origin + dist * 1.5) - origin
-
-
-def _shots(take, scenario, plan, actors, order):
+def _shots(take, scenario, actors, order):
     raw, secs = [s for s in scenario.get("shots") or [] if isinstance(s, dict)], take["duration_s"]
     if not raw:
         raise PlanError("at least one shot is required")
@@ -676,24 +664,9 @@ def _shots(take, scenario, plan, actors, order):
         subject = shot.get("subject")
         if subject not in actors:
             raise PlanError(f"shot subject {subject!r} is not an actor; use one of {order}")
-        look = shot.get("look_at") if shot.get("look_at") in actors and shot.get("look_at") != subject else None
-        view = shot.get("view") if shot.get("view") in (*ANGLES, "fixed", "shoulder") else "follow"
-        if view == "shoulder" and look is None:
-            view = "follow"
-        half = actors[subject]["half"]
-        size = 2 * max(half)
-        near, far, usual = (1.2, 25.0, 3.0) if actors[subject]["human"] else (size * 1.1, size * 14, size * 3)
-        if view == "shoulder":
-            near, far, usual = 0.5, 2.5, 0.9
-        dist = _finite(shot.get("distance_m"), usual, near, far)
-        spot = _point(shot["position"]) if view == "fixed" else [0.0, 0.0, 0.0]
-        shots.append({
-            "id": name, "start": start, "end": end, "view": {"fixed": 1, "shoulder": 2}.get(view, 0), "name": view,
-            "subject": order.index(subject), "look": order.index(look or subject), "angle": ANGLES.get(view, 180.0),
-            "orbit": _finite(shot.get("orbit_deg_per_s"), 25.0, -90.0, 90.0) if view == "orbit" else 0.0,
-            "dist": dist, "height": _height(shot, view, plan["actors"][order.index(subject)], dist, take["space"]),
-            "fov": _finite(shot.get("fov_deg"), 50.0, 18.0, 90.0), "spot": spot, "keys": [], "aim": False,
-            "storyboard": shot.get("storyboard_camera") is not False})
+        words = cinema.read(shot, actors, {prop["id"] for prop in take["props"]})
+        # The engine moves along the keys that `cinema.place` finds once the action is known.
+        shots.append({"id": name, "start": start, "end": end, "subject": order.index(subject), "words": words, "fov": 31.0, "keys": []})
     return shots
 
 
@@ -770,8 +743,9 @@ def take_text(take, plan):
         if a["body"] == 4:
             out.append(_mesh(b["mesh"]))
     out.append(str(len(plan["shots"])))
-    out += [_join(s["start"], s["end"], s["view"], s["subject"], s["look"], s["aim"], s["angle"], s["orbit"], s["dist"], s["height"],
-                  s["fov"], s["spot"], s["spot"], s["spot"], len(s["keys"]), [x for key in s["keys"] for x in key]) for s in plan["shots"]]
+    # A given path (view 3, its own look-at points); the fields of the engine's other cameras stay neutral.
+    out += [_join(s["start"], s["end"], 3, s["subject"], s["subject"], True, 0.0, 0.0, 1.0, 0.0, s["fov"], [0.0] * 9, len(s["keys"]),
+                  [x for key in s["keys"] for x in key]) for s in plan["shots"]]
     out.append(str(END))
     return "\n".join(out) + "\n"
 
@@ -788,204 +762,6 @@ def read_motion(text, count):
         elif kind == "X":
             hits.append({"actor": int(rest[0]), "time": float(rest[1]), "prop": int(rest[2]), "wrecked": rest[3] == "true"})
     return {"lenses": lenses, "bodies": bodies, "hits": hits}
-
-
-def _visible(solids, eyes, marks, thin):
-    return sum(sees(solids, eye, mark, thin=thin) for eye, mark in zip(eyes, marks)) / len(marks)
-
-
-def _place_fixed(shot, solids, marks, size, space, thin):
-    base, reach = shot["spot"], max(3.0, min(math.dist(shot["spot"], m) for m in marks))
-    floor = -1.0e9 if space else 0.3
-
-    def score(eye):
-        if eye[1] < floor or any(inside(s, eye, max(0.35, 0.04 * reach)) for s in solids):
-            return -1.0
-        return _visible(solids, [eye] * len(marks), marks, thin)
-
-    best, best_score = base, score(base)
-    if best_score < 0.65:
-        for ring in (0.15, 0.3, 0.5, 0.8, 1.2):
-            for step in range(12):
-                angle = step * math.pi / 6
-                for lift in (0.0, 0.25, -0.2):
-                    eye = [base[0] + math.cos(angle) * ring * reach, max(floor, base[1] + lift * reach), base[2] + math.sin(angle) * ring * reach]
-                    value = score(eye) - 0.12 * ring
-                    if value > best_score + 0.05:
-                        best, best_score = eye, value
-        shot["spot"] = [round(x, 3) for x in best]
-    # A standing camera may be far away; a longer lens keeps the subject readable at its nearest point.
-    near = max(min(math.dist(best, m) for m in marks), 0.1)
-    shot["fov"] = max(18.0, min(shot["fov"], math.degrees(2 * math.atan(size / (0.24 * near)))))
-
-
-def _covered(eye, mark, others):
-    """Another actor sits at the camera or right in front of it."""
-    way = [q - p for p, q in zip(eye, mark)]
-    length = sum(x * x for x in way) or 1.0
-    for place, size in others:
-        t = max(0.0, min(0.7, sum((p - e) * w for p, e, w in zip(place, eye, way)) / length))
-        if math.dist(place, [e + w * t for e, w in zip(eye, way)]) < size * (1.8 - 1.4 * t):   # nearer means larger
-            return True
-    return False
-
-
-def _place_moving(shot, solids, rows, marks, others, thin):
-    """The nearest to the wanted place from which the subject is hidden neither by solids nor by another actor."""
-    def score(turn, lift, zoom):
-        clear, turn = 0, math.radians(shot["angle"] + turn)
-        dist, height = shot["dist"] * zoom, shot["height"] + lift * shot["dist"]
-        for row, mark, bodies in zip(rows, marks, others):
-            length = math.hypot(row[3], row[5]) or 1.0
-            f = row[3] / length, row[5] / length
-            eye = [mark[0] + (f[0] * math.cos(turn) - f[1] * math.sin(turn)) * dist, mark[1] + height,
-                   mark[2] + (f[1] * math.cos(turn) + f[0] * math.sin(turn)) * dist]
-            clear += sees(solids, eye, mark, thin=thin) and not _covered(eye, mark, bodies)
-        return clear / len(marks)
-
-    if score(0, 0.0, 1.0) >= 0.85:
-        return
-    price = {180: 0.05} if shot["name"] == "side" else {}   # one side is as good as the other
-    options = [(score(turn, lift, zoom) - price.get(turn, abs(turn) / 400) - lift * 1.5 - abs(math.log(zoom)) / 3, turn, lift, zoom)
-               for turn in (0, 25, -25, 50, -50, 180, 80, -80) for lift in (0.0, 0.2, 0.35) for zoom in (1.0, 0.65, 1.5, 2.0)]
-    _, turn, lift, zoom = max(options)
-    shot["angle"] += turn
-    shot["height"] += lift * shot["dist"]
-    shot["dist"] *= zoom
-
-
-VIEW_ANGLES = {"frontal": 0.0, "three_quarter": 45.0, "profile": 90.0, "back": 180.0}
-FRAMINGS = {"medium": 46.0, "medium_closeup": 38.0, "closeup": 30.0}
-
-
-def _metric_keys(raw):
-    keys = [[float(key["time_s"]), *_point(key["position_m"]), *_point(key["look_at_m"]), _finite(key.get("fov_y_deg"), 50.0, 5.0, 120.0)]
-            for key in raw.get("keyframes") or []]
-    return sorted(keys)
-
-
-def _relative_keys(raw, shot, take, plan, motion):
-    """A camera tied to a subject, as SpatialDirector defines it: it travels with the subject, and the direction is the one
-    the subject faced when the shot began."""
-    subject = raw["subject"]
-    index = next(n for n, actor in enumerate(plan["actors"]) if actor["id"] == subject["char_id"])
-    body, track, fps = plan["actors"][index]["actor"], motion["bodies"][index], take["fps"]
-    rise = body["half"][1] * 0.86 if body["human"] else 0.0   # the eye line over the centre
-    authored = sorted([float(key["time_s"]), _finite(key.get("distance_m"), 3.0, 0.2, 1.0e4), _finite(key.get("vertical_angle_deg"), 0.0, -89.0, 89.0),
-                       _finite(key.get("fov_y_deg"), 50.0, 5.0, 120.0)] for key in raw["keyframes"])
-    first = track[min(len(track) - 1, round(shot["start"] * fps))]
-    length = math.hypot(first[3], first[5]) or 1.0
-    f, turn = (first[3] / length, first[5] / length), math.radians(VIEW_ANGLES[subject["view"]] * (-1 if subject.get("side") == "left" else 1))
-    way, keys = (f[0] * math.cos(turn) - f[1] * math.sin(turn), f[1] * math.cos(turn) + f[0] * math.sin(turn)), []
-    for n in range(round(shot["start"] * fps), min(len(track), math.ceil(shot["end"] * fps) + 1), 2):
-        t = n / fps
-        after = next((key for key in authored if key[0] >= t), authored[-1])
-        before = next((key for key in reversed(authored) if key[0] <= t), authored[0])
-        x = 0.0 if after[0] <= before[0] else (t - before[0]) / (after[0] - before[0])
-        dist, angle, fov = (a + (b - a) * x for a, b in zip(before[1:], after[1:]))
-        eye = [track[n][0], track[n][1] + rise, track[n][2]]
-        run = dist * math.cos(math.radians(angle))
-        keys.append([t, eye[0] + way[0] * run, eye[1] + dist * math.sin(math.radians(angle)), eye[2] + way[1] * run, *eye, fov])
-    return keys
-
-
-def _on_keys(keys, t):
-    after = next((n for n, key in enumerate(keys) if key[0] >= t), len(keys) - 1)
-    a, b = keys[max(0, after - 1)], keys[after]
-    x = 1.0 if b[0] <= a[0] else max(0.0, min(1.0, (t - a[0]) / (b[0] - a[0])))
-    return [p + (q - p) * x for p, q in zip(a[1:], b[1:])]
-
-
-def _judge(keys, shot, take, plan, motion, solids):
-    """How well a given camera serves the action that really happens:
-    (share of time with a clear sight of the subject, share with the subject in frame, its mean share of the frame height)."""
-    fps, body = take["fps"], plan["actors"][shot["subject"]]["actor"]
-    track, thin, aspect = motion["bodies"][shot["subject"]], 0.5 * body["half"][0], take["width"] / take["height"]
-    clear = framed = size = 0
-    moments = [shot["start"] + (shot["end"] - shot["start"]) * (n + 0.5) / 12 for n in range(12)]
-    for t in moments:
-        mark = track[min(len(track) - 1, round(t * fps))][:3]
-        # A close view of a face shows the person as well as a full figure does.
-        parts = [[mark[0], mark[1] + rise * body["half"][1], mark[2]] for rise in ((0.84, 0.45, 0.0) if body["human"] else (0.0,))]
-        x, y, z, *look, fov = _on_keys(keys, t)
-        eye, far = [x, y, z], math.dist([x, y, z], mark) or 0.01
-        clear += not any(inside(s, eye, 0.05) for s in solids) and any(sees(solids, eye, part, thin=thin) for part in parts)
-        tall = math.tan(math.radians(fov) / 2)
-        size += max(body["half"]) / (far * tall)
-        ahead = [b - a for a, b in zip(eye, look)]
-        length = math.sqrt(sum(v * v for v in ahead)) or 1.0
-        ahead = [v / length for v in ahead]
-        flat = math.hypot(ahead[0], ahead[2]) or 1e-6
-        right = (-ahead[2] / flat, 0.0, ahead[0] / flat)
-        up = (right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0])
-        shown = False
-        for part in parts:
-            to = [b - a for a, b in zip(eye, part)]
-            depth, across, above = (sum(p * q for p, q in zip(to, axis)) for axis in (ahead, right, up))
-            shown = shown or depth > 0 and abs(above) < 0.8 * depth * tall and abs(across) < 0.75 * depth * tall * aspect
-        framed += shown
-    return clear / 12, framed / 12, size / 12
-
-
-def follow_storyboard(take, plan, motion):
-    """Run the storyboard's own camera wherever it serves the action; returns notes about the shots where it does not."""
-    notes = []
-    # The camera may look and go through what the action breaks.
-    solids = [s for s in plan["solids"] if take["props"][s["prop"]]["id"] not in plan["quiet"] and take["props"][s["prop"]]["id"] not in plan["gone"]]
-    for number, (shot, asked) in enumerate(zip(plan["shots"], take["shots"])):
-        raw = asked["raw"]
-        if not shot["storyboard"]:
-            continue
-        mode = raw.get("mode") or "metric"
-        ids = [actor["id"] for actor in plan["actors"]]
-        try:
-            if mode == "ots":
-                shot.update(view=2, name="shoulder", subject=ids.index(raw["foreground_id"]), look=ids.index(raw["target_id"]),
-                            angle=-1.0 if raw.get("side") == "left" else 1.0, dist=0.9, height=0.0, fov=FRAMINGS[raw.get("framing") or "medium_closeup"])
-                continue
-            if mode == "subject_relative":
-                shot["subject"] = shot["look"] = ids.index(raw["subject"]["char_id"])
-                keys = _relative_keys(raw, shot, take, plan, motion)
-            else:
-                keys = _metric_keys(raw)
-            if not keys:
-                raise ValueError("no keyframes")
-        except (KeyError, ValueError, TypeError, StopIteration, AttributeError):
-            notes.append(f"план {number + 1}: камера раскадровщика не читается, взята запасная")
-            continue
-        clear, framed, size = _judge(keys, shot, take, plan, motion, solids)
-        if framed < 0.7 and not plan["actors"][shot["subject"]]["route"]:
-            # Nobody has to be followed here, so the storyboard may well look at somebody else.
-            others = [(_judge(keys, {**shot, "subject": n}, take, plan, motion, solids), n) for n, a in enumerate(plan["actors"]) if a["carrier"] < 0]
-            best, n = max(others, key=lambda pair: (pair[0][1], pair[0][0]))
-            if best[1] >= 0.7:
-                (clear, framed, size), shot["subject"] = best, n
-        if clear < 0.5 or (framed < 0.7 and size < 0.05) or size < 0.02:
-            notes.append(f"план {number + 1}: камера раскадровщика теряет героя, взята запасная")
-            continue
-        shot.update(view=3, name="storyboard", keys=keys, aim=framed >= 0.7)
-    return notes
-
-
-def place_cameras(take, plan, motion):
-    """Correct cameras that stand in a solid or cannot see their subject. True when something changed."""
-    before = [dict(shot) for shot in plan["shots"]]
-    for shot in plan["shots"]:
-        first, last = round(shot["start"] * take["fps"]), max(round(shot["end"] * take["fps"]) - 1, 0)
-        track = motion["bodies"][shot["subject"]]
-        times = [min(len(track) - 1, first + (last - first) * n // 8) for n in range(9)]
-        rows = [track[n] for n in times]
-        others = [[(body[n][:3], max(actor["actor"]["half"])) for body, actor in zip(motion["bodies"], plan["actors"])
-                   if body is not track and actor["carrier"] != shot["subject"]] for n in times]
-        thin = 0.5 * plan["actors"][shot["subject"]]["actor"]["half"][0]
-        marks, size = [row[:3] for row in rows], 2 * max(plan["actors"][shot["subject"]]["actor"]["half"])
-        if shot["view"] == 1:
-            _place_fixed(shot, plan["solids"], marks, size, take["space"], thin)
-        elif shot["view"] == 0 and shot["name"] != "orbit":
-            # The camera goes with its subject through what the subject breaks.
-            whole = [s for s in plan["solids"] if take["props"][s["prop"]]["id"] not in plan["quiet"]]
-            _place_moving(shot, whole, rows, marks, others, thin)
-    return plan["shots"] != before
 
 
 def _thin(rows, tolerance, limit=20):

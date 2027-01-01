@@ -2,6 +2,7 @@
 import io as bytes_io
 import json
 import math
+import re
 import socket
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from spatial_director.bloodshot import client
 from spatial_director.camera import read_camera
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bloodshot_service"))
+import cinema  # noqa: E402
 import planner  # noqa: E402
 import service  # noqa: E402
 
@@ -155,56 +157,80 @@ class ServiceTests(unittest.TestCase):
     def script(self, **changes):
         actor = {"id": "ship", "moves": "fly", "body": "ship", "speed_mps": 40, "turning": "sharp", "start_s": 0,
                  "already_moving": True, "route": [[0, 11, 60]], "chases": "", "ending": "stop", "crash_into": ""}
-        shot = {"view": "follow", "subject": "ship", "look_at": "", "distance_m": 20, "height_m": 4, "fov_deg": 50,
-                "orbit_deg_per_s": 0, "position": [0, 0, 0]}
+        shot = {"purpose": "", "subject": "ship", "with": "", "size": "wide", "end_size": "wide", "angle": "three_quarter_back",
+                "side": "any", "height": "eye", "move": "follow"}
         return {"idea": "", "actors": [{**actor, **changes}], "events": [], "cuts": [], "shots": [shot]}
 
     def test_storyboard_shots_keep_their_ids_and_times(self):
         self.assertEqual([(s["shot_id"], s["start_s"], s["end_s"]) for s in self.take["shots"]], [("a", 0.0, 1.0)])
-        self.assertIn("at [0, 2, -5] looking at [0, 1, 0]", self.take["shots"][0]["camera"])
+        self.assertEqual(self.take["shots"][0]["camera"], "shows the place, nobody is in the middle of the frame")
 
-    def directed(self, camera, rows):
-        """A take of one second whose only shot has this storyboard camera; the actor moves along `rows`."""
+    def said(self, camera):
+        """The storyboard camera of a one-second take in the words the language model reads."""
         document = camera_doc([{"shot_id": "a", "start_s": 0, "end_s": 1, **camera}], 1)
         scene = {**TAKE_SCENE, "characters": [*TAKE_SCENE["characters"],
                  {**TAKE_SCENE["characters"][0], "char_id": "other", "position": {"x": 20, "y": 10, "z": 0}}]}
-        take = service.read_take(client.build_request(storyboard(document, "x"), json.dumps(scene), 1.0, 256, 144))
-        plan = planner.build(take, self.script())
-        notes = planner.follow_storyboard(take, plan, {"bodies": [rows, rows], "hits": []})
-        return plan["shots"][0], notes
+        return service.read_take(client.build_request(storyboard(document, "x"), json.dumps(scene), 1.0, 256, 144))["shots"][0]["camera"]
 
-    def test_the_storyboard_camera_is_run_as_it_is(self):
-        rows = [[0, 11, n * 0.2, 0, 0, 1, 0, 1, 0] for n in range(24)]
-        keys = [{"time_s": 0, "position_m": [0, 13, -20], "look_at_m": [0, 11, 0], "fov_y_deg": 50},
-                {"time_s": 1, "position_m": [4, 12, -15], "look_at_m": [0, 11, 5], "fov_y_deg": 40}]
-        shot, notes = self.directed({"mode": "metric", "keyframes": keys}, rows)
-        self.assertEqual((shot["view"], shot["aim"], notes), (3, True, []))
-        self.assertEqual(shot["keys"][1], [1, 4, 12, -15, 0, 11, 5, 40])
-
-    def test_a_storyboard_camera_that_loses_the_actor_gives_way(self):
-        away = [{"time_s": 0, "position_m": [900, 13, -20], "look_at_m": [950, 11, 0], "fov_y_deg": 50}]
-        shot, notes = self.directed({"mode": "metric", "keyframes": away}, [[0, 11, n, 0, 0, 1, 0, 1, 0] for n in range(24)])
-        self.assertEqual((shot["name"], len(notes)), ("follow", 1))
-
-    def test_a_subject_camera_stands_where_spatialdirector_puts_it(self):
-        from spatial_director.projection import scene_entities, subject_camera_keyframe
-        ship = scene_entities(TAKE_SCENE, [])[-1]
-        rows = [[*ship.center, 0, 0, 1, 0, 1, 0]] * 24
-        for view, side in (("frontal", None), ("three_quarter", "left"), ("profile", "right"), ("back", None)):
-            subject = {"char_id": "ship", "view": view, "side": side}
+    def test_the_storyboard_camera_becomes_words_without_numbers(self):
+        keys = [{"time_s": 0, "position_m": [0, 13, -30], "look_at_m": [0, 11, 0], "fov_y_deg": 50},
+                {"time_s": 1, "position_m": [0, 12, -12], "look_at_m": [0, 11, 0], "fov_y_deg": 40}]
+        words = self.said({"mode": "metric", "keyframes": keys})
+        for part in ("(ship)", "size wide", "end_size", "angle back", "height eye", "move push_in"):
+            self.assertIn(part, words)
+        self.assertIsNone(re.search(r"\d", words.split("(ship)")[1]))
+        for view, side, angle in (("frontal", None, "front"), ("three_quarter", "left", "three_quarter, side left"), ("profile", "right", "side, side right"), ("back", None, "back")):
             keys = [{"time_s": 0, "distance_m": 15, "vertical_angle_deg": 10, "fov_y_deg": 50}]
-            shot, _ = self.directed({"mode": "subject_relative", "subject": subject, "keyframes": keys}, rows)
-            key = type("Key", (), {"distance_m": 15, "vertical_angle_deg": 10})
-            for a, b in zip(shot["keys"][0][1:4], subject_camera_keyframe(ship, subject, key)[0]):
-                self.assertAlmostEqual(a, b, places=2)
+            subject = {"char_id": "ship", "view": view, **({"side": side} if side else {})}
+            self.assertIn("angle " + angle, self.said({"mode": "subject_relative", "subject": subject, "keyframes": keys}))
+        words = self.said({"mode": "ots", "foreground_id": "other", "target_id": "ship", "side": "left"})
+        for part in ("(other), with", "(ship), angle over_shoulder", "side left", "move still"):
+            self.assertIn(part, words)
 
-    def test_a_close_view_of_a_face_is_not_a_lost_person(self):
-        man = {"human": True, "center": [0, 0.9, 0], "half": [0.3, 0.9, 0.25]}
-        plan = {"actors": [{"actor": man}]}
-        motion = {"bodies": [[[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 24]}
-        keys = [[0, 0, 1.65, 1.7, 0, 1.65, 0, 24]]
-        shot = {"start": 0, "end": 1, "subject": 0}
-        self.assertEqual(planner._judge(keys, shot, {"fps": 24, "width": 16, "height": 9}, plan, motion, [])[:2], (1, 1))
+    def filmed(self, rows, props=(), **words):
+        """(camera keys, field of view, notes) of one shot of a standing or walking man."""
+        man = {"id": "man", "human": True, "center": rows[0][:3], "half": [0.3, 0.9, 0.2], "yaw": 0}
+        other = {"id": "other", "human": True, "center": [0, 0.9, 3], "half": [0.3, 0.9, 0.2], "yaw": 180}
+        actors = {"man": man, "other": other}
+        take = {"fps": 24, "width": 1344, "height": 768, "space": False, "props": list(props)}
+        secs = (len(rows) - 1) / 24
+        shot = {"start": 0.0, "end": secs, "subject": 0, "words": cinema.read({"subject": "man", **words}, actors, {p["id"] for p in props})}
+        plan = {"actors": [{"id": a["id"], "actor": a, "carrier": -1} for a in (man, other)], "gone": {}, "quiet": {}, "extra": [], "shots": [shot],
+                "solids": [dict(solid, prop=n) for n, p in enumerate(props) for solid in p["solids"]]}
+        motion = {"bodies": [rows, [[0, 0.9, 3, 0, 0, -1, 0, 1, 0]] * len(rows)]}
+        notes = cinema.place(take, plan, motion, planner.sees, planner.inside)
+        return shot["keys"], shot["fov"], notes
+
+    def test_a_shot_size_decides_what_fills_the_frame(self):
+        stands = [[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 49
+        for size, share in (("wide", 2.5), ("full", 1.28), ("medium", 0.64), ("close", 0.4)):
+            keys, field, notes = self.filmed(stands, size=size, end_size=size, angle="side", move="still")
+            span = 2 * math.dist(keys[0][1:4], keys[0][4:7]) * math.tan(math.radians(field) / 2)
+            self.assertAlmostEqual(span / 1.8, share, delta=0.06 * share)
+            self.assertEqual((keys[0][1:], notes), (keys[-1][1:], []))   # a tripod does not breathe
+
+    def test_moving_in_is_slow_and_has_no_sudden_start(self):
+        keys, _, _ = self.filmed([[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 241, size="full", end_size="close", angle="front", move="push_in")
+        steps = [math.dist(a[1:4], b[1:4]) / (b[0] - a[0]) for a, b in zip(keys, keys[1:])]
+        self.assertLess(max(steps), 1.0)
+        self.assertLess(max(abs(b - a) for a, b in zip([0, *steps], [*steps, 0])), 0.06)
+        self.assertEqual(len({key[7] for key in keys}), 1)   # one lens, no zoom
+
+    def test_a_camera_travels_with_a_runner_and_over_a_shoulder(self):
+        runs = [[0, 0.9, n * 0.2, 0, 0, 1, 0, 1, 0] for n in range(49)]
+        keys, _, _ = self.filmed(runs, size="full", end_size="full", angle="back", move="follow")
+        gaps = [key[3] - 0.2 * 24 * key[0] for key in keys]
+        self.assertLess(max(gaps), -2)
+        self.assertLess(max(gaps) - min(gaps), 0.05)
+        keys, _, _ = self.filmed([[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 25, size="medium", angle="over_shoulder", side="right", **{"with": "other"})
+        self.assertTrue(keys[0][1] < -0.3 and -1.2 < keys[0][3] < -0.5 and keys[0][6] == 3)
+
+    def test_a_camera_does_not_stand_behind_a_wall(self):
+        wall = {"id": "wall", "low": [1, 0, -4], "high": [1.2, 3, 4], "solids": [{"center": [1.1, 1.5, 0], "half": [0.1, 1.5, 4], "yaw": 0.0}]}
+        for side in ("left", "right"):
+            keys, _, notes = self.filmed([[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 25, [wall], size="full", angle="side", side=side)
+            self.assertLess(keys[0][1], 0.8)
+            self.assertEqual(notes, [])
 
     def test_people_turn_when_the_storyboard_says(self):
         man = {"char_id": "man", "object_id": "m", "name": "Man", "subject_type": "HUMAN", "posture": "standing", "eye_height_m": 1.15,
@@ -220,17 +246,6 @@ class ServiceTests(unittest.TestCase):
         faces = planner._faces(actor)
         self.assertEqual((faces[0], faces[1]), (1, 0.1))
         self.assertAlmostEqual(faces[2], 1040)
-
-    def test_over_the_shoulder_keeps_its_people_and_side(self):
-        shot, _ = self.directed({"mode": "ots", "foreground_id": "other", "target_id": "ship", "side": "left"}, [[0, 11, 0, 0, 0, 1, 0, 1, 0]] * 24)
-        self.assertEqual((shot["view"], shot["subject"], shot["look"], shot["angle"]), (2, 1, 0, -1.0))
-
-    def test_camera_height_counts_from_the_floor_or_from_a_craft(self):
-        actor = {"moves": 3, "actor": {"human": True, "center": [0, 0.9, 0], "half": [0.3, 0.9, 0.3]}}
-        self.assertAlmostEqual(0.9 * 1.45 + planner._height({"height_m": 1.5}, "follow", actor, 4, False), 1.5)
-        self.assertEqual(planner._height({}, "follow", actor, 4, False), 0.0)
-        craft = {"moves": 1, "actor": {"human": False, "center": [0, 30, 0], "half": [5, 1.5, 6]}}
-        self.assertEqual(planner._height({"height_m": 8}, "follow", craft, 40, False), 8)
 
     def test_route_goes_around_a_tower_and_a_crash_goes_into_it(self):
         plan = planner.build(self.take, self.script())
@@ -298,8 +313,8 @@ class ServiceTests(unittest.TestCase):
             planner.build(take, self.script(moves="drive", route=[[0, 0, 8]], smashes=["wall"]))
 
     def test_a_moving_camera_gives_way_to_another_actor(self):
-        self.assertTrue(planner._covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))
-        self.assertFalse(planner._covered([0, 0, -20], [0, 0, 0], [([0, 0, 15], 3)]))
+        self.assertTrue(cinema.covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))
+        self.assertFalse(cinema.covered([0, 0, -20], [0, 0, 0], [([0, 0, 15], 3)]))
 
     def test_impossible_scenarios_are_refused_with_a_reason(self):
         with self.assertRaisesRegex(planner.PlanError, "nobody"):

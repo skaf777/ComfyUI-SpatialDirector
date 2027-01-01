@@ -2,7 +2,8 @@
 
 import json
 
-VIEWS = ("follow", "front", "side", "orbit", "fixed", "shoulder")
+import cinema
+
 TURNS = ("sharp", "normal", "heavy")
 
 
@@ -33,19 +34,22 @@ def schema(actor_ids, target_ids, shot_count):
                      "target": {"type": "string", "enum": target_ids}, "time_s": number,
                      "after_crash_of": {"type": "string", "enum": ["", *actor_ids]}})
     shot = _object({
-        "view": {"type": "string", "enum": list(VIEWS)},
+        "purpose": text,
         "subject": {"type": "string", "enum": actor_ids},
-        "look_at": {"type": "string", "enum": ["", *actor_ids]},
-        "distance_m": number, "height_m": number, "fov_deg": number, "orbit_deg_per_s": number,
-        "position": point,
-        "storyboard_camera": {"type": "boolean"},
+        "with": {"type": "string", "enum": ["", *target_ids]},
+        "size": {"type": "string", "enum": list(cinema.SIZES)},
+        "end_size": {"type": "string", "enum": list(cinema.SIZES)},
+        "angle": {"type": "string", "enum": list(cinema.ANGLES)},
+        "side": {"type": "string", "enum": ["any", "left", "right"]},
+        "height": {"type": "string", "enum": list(cinema.HEIGHTS)},
+        "move": {"type": "string", "enum": list(cinema.MOVES)},
     })
     return _object({
         "idea": text,
         "actors": {"type": "array", "items": actor, "minItems": 1, "maxItems": len(actor_ids)},
         "events": {"type": "array", "items": event, "maxItems": 6},
-        "cuts": {"type": "array", "items": number, "maxItems": 5},
-        "shots": {"type": "array", "items": shot, "minItems": shot_count or 1, "maxItems": shot_count or 6},
+        "cuts": {"type": "array", "items": number, "maxItems": 2},
+        "shots": {"type": "array", "items": shot, "minItems": shot_count or 1, "maxItems": shot_count or 3},
     })
 
 
@@ -89,23 +93,30 @@ EVENTS
 - Spread the action over the whole duration: choose speeds and start times so that nothing ends seconds too early.
 
 SHOTS
-- One camera per shot, in order. follow is behind the subject, front is ahead of it looking back, side is beside it,
-  orbit circles it at orbit_deg_per_s, shoulder looks over the subject's shoulder at look_at, fixed stands at position
-  and turns after the subject.
-- distance_m is measured from the subject: 2 to 5 for a person, about 3 times its length for a craft.
-- height_m: for a person or anything on the ground it is the height of the camera above the floor, as on a tripod: 0.5
-  is low, 1.5 is eye level, 2.5 looks down. For something that flies it is the height above the craft, negative is below.
-  For fixed the height is in position and height_m is 0.
-- storyboard_camera: true lets the program run the storyboard's own camera for this shot, exactly; your camera is then the
-  reserve. It is false only when the wish of the person asks for a different camera.
-- When the storyboard's camera is given for a shot, it is the director's intention. Keep the side it looks from, its
-  height, its closeness and the order of the views as far as the action allows. A camera that stands in one place is
-  fixed at that position; one that travels behind, beside or ahead of somebody is follow, side or front.
-- fov_deg: 35 for a close view, 50 for a normal one, 65 for a wide one.
-- Choose cameras like a film editor: each cut shows the action from a clearly different place, and the important
-  moment (the hit, the turn, the meeting) is in frame. Use fixed when something rushes past or crashes.
-- A detail such as a hand on an object needs its own close shot: side, 1.2 to 2 m, fov 35 to 45, in the last part of the take.
-- position is read only for fixed; otherwise give [0, 0, 0].
+You direct the camera in the words of a film set. The program finds the place of the camera and its lens by itself, keeps it out of
+walls and holds the subject in frame. Never write camera coordinates, distances or lens angles.
+- purpose: first decide, in a few words, what the viewer must see or understand in this shot. Everything below serves it.
+- subject: the one the shot is about. with: the person or thing that belongs in the same picture, otherwise "".
+- size: extreme_wide shows the place and a small figure; wide shows the figure and its surroundings; full is head to feet;
+  medium is from the waist up; close is the face; detail shows only the thing named in with, for example a hand on it.
+- end_size: the same as size, or the size the camera arrives at when it moves in or back during the shot.
+- angle: where the camera looks from, relative to the way the subject faces or travels: front, three_quarter (from the front at
+  an angle, the best view of a face), side, three_quarter_back, back, over_shoulder (from behind the shoulder of the
+  subject at the one named in with).
+- side: the subject's own left or right, or any.
+- height: eye is natural; low makes the subject mighty; high shows the layout of the place.
+- move: still is a tripod that only turns after somebody who leaves the frame; push_in and pull_back are slow; follow travels with a
+  moving subject; arc slides a little around it; orbit goes far around it; rise lifts the camera.
+
+HOW TO CHOOSE
+- One shot shows one thing. Action, running, flying, breaking and crashing need wide or full: both cause and result are in the picture.
+  A look, a reaction, a conversation need medium or close. Do not go close while somebody runs or something breaks.
+- Move the camera only for a reason: follow for somebody who travels, push_in for a growing thought or threat, arc for a figure that
+  stands still and matters, pull_back to reveal. Without a reason choose still.
+- People who talk or look at each other: over_shoulder of one at the other, or both together from the side.
+- Neighbouring shots differ clearly in size or angle. Do not repeat one pattern for everybody.
+- When the storyboard's camera is given for a shot, it is the director's choice: keep its subject, size, angle, side and move, as
+  long as the event of the shot can be seen that way. The wish of the person outranks it.
 
 Do only what the take describes. Do not add actors, weapons or disasters of your own."""
 
@@ -138,7 +149,8 @@ def user_text(take):
         for index, shot in enumerate(take["shots"]):
             lines.append(f"- shot {index + 1}: {shot['start_s']:g} to {shot['end_s']:g} s" + (f"; storyboard's camera: {shot['camera']}" if shot["camera"] else ""))
     else:
-        lines += ["", "SHOTS: choose 1 to 4 shots; cuts holds the times between them, one fewer than the shots"]
+        lines += ["", "SHOTS: one shot for the whole take is best; 2 or 3 only when one camera cannot show the event. cuts holds the times "
+                      "between them, one fewer than the shots"]
     if take["authored"]:
         lines += ["", "WHAT THE STORYBOARD HAS PEOPLE DO (keep their goals and times; turns are performed without you)"]
         for key, rows in take["authored"].items():
