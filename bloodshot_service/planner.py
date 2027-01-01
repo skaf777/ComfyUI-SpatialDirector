@@ -734,10 +734,16 @@ def _faces(actor):
     return [len(rows), *(x for when, place in rows for x in (when, *place))]
 
 
+def painted(take, plan):
+    """{id: number} of the actors that carry their colour: people, and things that move. Furniture stays grey like the set."""
+    ids = [actor["id"] for actor in plan["actors"] if actor["actor"]["human"] or actor["moves"] != 0] if take.get("tint") else []
+    return {key: number + 1 for number, key in enumerate(ids[:31])}
+
+
 def take_text(take, plan):
     """The complete input of `action_previs`."""
     space = take["space"]
-    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), *(_mesh({"v": points, "t": faces}) for points, faces in figure.body(1.0)), str(len(take["props"]) + len(plan["extra"]))]
+    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space, bool(take.get("tint"))), *(_mesh({"v": points, "t": faces}) for points, faces in figure.body(1.0)), str(len(take["props"]) + len(plan["extra"]))]
     for index, prop in enumerate(take["props"]):
         points, triangles = _ledges(prop)
         first = len(prop["mesh"]["v"])
@@ -759,7 +765,7 @@ def take_text(take, plan):
     for a in plan["actors"]:
         b = a["actor"]
         out.append(_join(a["moves"], a["body"], b["center"], b["half"], b["right"], b["up"], b["forward"], a["speed"], a["thrust"], a["ahead"],
-                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], _faces(a), a["reach"], a.get("tone", 0.92), len(a["route"])))
+                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], _faces(a), a["reach"], a.get("tone", 0.92), painted(take, plan).get(a["id"], 0), len(a["route"])))
         out += [_join(p) for p in a["route"]]
         out += [_join(len(a["through"]), a["through"]), _join(len(a["blows"])), *(_join(b) for b in a["blows"])]
         if a["body"] == 4:

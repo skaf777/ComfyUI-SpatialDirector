@@ -27,7 +27,7 @@ from PIL import Image
 from ..camera import CAMERA_CLOSE, CAMERA_OPEN, CAMERA_SCHEMA, read_camera, split_camera
 from ..character_motion import held_by
 from ..projection import scene_entities
-from ..render import build_mesh, opaque_components, uses_visual_proxy, visual_proxy_mesh
+from ..render import build_mesh, character_palette, opaque_components, uses_visual_proxy, visual_proxy_mesh
 
 REQUEST_SCHEMA = "spatialdirector.bloodshot_request/1"
 RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
@@ -36,6 +36,7 @@ TIMEOUT_S = 1800
 MAX_ANSWER_BYTES = 2 << 30
 MAX_PHOTOS = 4
 PHOTO_SIDE = 1024
+LIT = 0.80   # grey of a lit face of a mannequin, which shows the colour of the palette itself
 
 
 class BloodshotError(ValueError):
@@ -130,7 +131,7 @@ def build_request(storyboard_result, scene_json, duration, width, height, action
         raise BloodshotError("Длительность дубля должна быть больше нуля. (DURATION must be positive.)")
     return {"schema": REQUEST_SCHEMA, "scene": scene, "entities": scene_geometry(scene), "duration_s": float(duration), "fps": FPS,
             "width": int(width), "height": int(height), "storyboard": storyboard_result or "",
-            "action": (action or "").strip(), "photos": photographs(photos), "decor_seed": int(decor_seed)}
+            "action": (action or "").strip(), "photos": photographs(photos), "decor_seed": int(decor_seed), "tint": True}
 
 
 def _post(url, body, timeout):
@@ -178,6 +179,24 @@ def post(server, document, timeout=TIMEOUT_S, check_cancel=None):
     return box["data"]
 
 
+def _coloured(frames, painted, scene):
+    """Grey clay with everybody in the colour that the prompt names for him: the clay render's own palette."""
+    palette = character_palette(scene_entities(scene, []))
+    tint = np.ones((32, 3), np.float32)
+    for number, key in enumerate(painted[:31]):
+        if key in palette:
+            tint[number + 1] = np.asarray(palette[key], np.float32) / LIT
+    # Two bytes of a pixel, its grey and who is seen in it, choose one of 256 x 256 colours.
+    who = np.arange(256)
+    share = np.minimum(who % 8, 4)[:, None] / 4.0
+    table = np.arange(256)[:, None, None] * (1 - share + share * tint[who // 8])[None]
+    table = np.clip(table + 0.5, 0, 255).astype(np.uint8).reshape(-1, 3)
+    result = np.empty((len(frames), *frames.shape[2:], 3), np.uint8)
+    for number, (grey, seen) in enumerate(frames):
+        result[number] = table[grey.astype(np.int32) * 256 + seen]
+    return result
+
+
 def read_result(data, document):
     """(frames uint8, camera document or None, notes) of a checked answer."""
     try:
@@ -190,7 +209,9 @@ def read_result(data, document):
         raise BloodshotError(f"Bloodshot ответил в другом формате, нужен {RESULT_SCHEMA}. Обновите службу Bloodshot.")
     count = max(1, round(document["duration_s"] * document["fps"]))
     expected = (count, document["height"], document["width"], 3)
-    if frames.shape == expected[:3]:
+    if frames.shape == (count, 2, *expected[1:3]):
+        frames = _coloured(frames, meta.get("painted") or [], document["scene"])
+    elif frames.shape == expected[:3]:
         frames = np.broadcast_to(frames[..., None], expected)
     if frames.dtype != np.uint8 or frames.shape != expected:
         raise BloodshotError(f"Bloodshot прислал кадры {frames.dtype} {frames.shape}, а нужны uint8 {expected}.")

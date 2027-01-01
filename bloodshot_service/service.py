@@ -112,6 +112,7 @@ def read_take(document):
         outdated = any(not a["human"] and "held_by" not in a for a in take["actors"])
         take["notes"] = ["узел в ComfyUI старее службы: обновите SpatialDirector и перезапустите ComfyUI"] if outdated else []
         take["photos"] = [[str(kind), str(data)] for kind, data in document.get("photos") or []][:4]
+        take["tint"] = document.get("tint") is True   # a node that knows the colours of the characters asks for them
         take["decor_seed"] = int(document.get("decor_seed") or 0)
         take["shots"] = _camera_shots(storyboard, take["duration_s"])
         for shot in take["shots"]:
@@ -320,7 +321,8 @@ def make(engine, writer, take, store, log):
         began, frames = time.time(), len(motion["lenses"])
         parts = engine.draw(folder, frames)
         log(f"drew {frames} frames in {time.time() - began:.1f} s")
-        return pack(parts, (frames, take["height"], take["width"]), planner.camera_document(take, plan, motion), notes)
+        shape = (frames, 2, take["height"], take["width"]) if take["tint"] else (frames, take["height"], take["width"])
+        return pack(parts, shape, planner.camera_document(take, plan, motion), notes, list(planner.painted(take, plan)))
 
 
 def _header(shape):
@@ -329,10 +331,10 @@ def _header(shape):
     return b"\x93NUMPY\x01\x00" + struct.pack("<H", len(text)) + text.encode("latin1")
 
 
-def pack(parts, shape, camera, notes):
+def pack(parts, shape, camera, notes, painted=()):
     if sum(p.stat().st_size for p in parts) != math.prod(shape):
         raise ServiceError("движок записал не все кадры")
-    meta = json.dumps({"schema": RESULT_SCHEMA, "camera": camera, "notes": notes}, ensure_ascii=False).encode()
+    meta = json.dumps({"schema": RESULT_SCHEMA, "camera": camera, "notes": notes, "painted": list(painted)}, ensure_ascii=False).encode()
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
         entry = zipfile.ZipInfo("frames.npy")

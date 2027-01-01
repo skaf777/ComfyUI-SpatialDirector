@@ -49,6 +49,9 @@ People have no eyes and no mouth: MiniMax H3 copies small features of a guide. H
 the ledge of the brow, the nose and the chin, one dark block of hair over the crown and the nape, a chest that stands forward and a flat, darker back. The
 same figure stands, sits, walks, runs and falls. Somebody who lies, kneels or leans keeps the exact figure of the Blocking Map.
 
+People and things that move carry the colour that the prompt names for them (the palette of the clay render). The set and standing furniture stay grey, so a
+figure never melts into what is behind it. The service sends a second plane with every frame that says who is seen; the node paints. An older node gets grey.
+
 ## Camera
 
 Where nobody runs, drives, flies or falls and the storyboard gives its camera in numbers, that camera is filmed exactly: the prompt for MiniMax H3

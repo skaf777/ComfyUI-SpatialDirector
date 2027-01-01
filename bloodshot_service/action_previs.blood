@@ -112,6 +112,8 @@ priv struct Actor {
     priv faces: Vec<Turn>
     priv reach_s: f32
     priv tone: f32
+    /// Number of the actor in the plane of colours, 0 for what stays grey.
+    priv who: u64
     priv hand: bloodshot.V3
     priv route: Vec<bloodshot.V3>
     /// Props this actor goes straight through.
@@ -148,6 +150,8 @@ priv struct Take {
     priv h: u64
     priv gravity: f32
     priv floor: bool
+    /// A second plane after every frame says who is seen: number*8 + how many of the four samples of the pixel.
+    priv tint: bool
     /// Face, hair, chest and back of a person one metre tall.
     priv figure: Vec<bloodshot.Mesh3D>
     priv props: Vec<Prop>
@@ -188,7 +192,7 @@ priv fn read_mesh(mut r: Reader) -> bloodshot.Mesh3D {
 priv fn read_take(text: str) -> Option<Take> {
     let r = parse(text)
     let t = Take {
-        secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1
+        secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1, tint: count(mut r) == 1
         figure: [], props: [], pieces: [], solids: [], actors: [], shots: [], spots: [], keys: []
     }
     for _ in 0u64..4u64 { t.figure.push(read_mesh(mut r)) }
@@ -249,6 +253,7 @@ priv fn read_take(text: str) -> Option<Take> {
         let reach_s = num(mut r)
         let hand = vec(mut r)
         let tone = num(mut r)
+        let who = count(mut r)
         let route: Vec<bloodshot.V3> = []
         for _ in 0u64..count(mut r) { route.push(vec(mut r)) }
         let through: Vec<u64> = []
@@ -261,7 +266,7 @@ priv fn read_take(text: str) -> Option<Take> {
         }
         let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
         let dark = if body == 4 { read_mesh(mut r) } else { bloodshot.Mesh3D {} }
-        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, faces: move faces, reach_s, tone, hand, route: move route, through: move through, blows: move blows, mesh: move mesh, dark: move dark })
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, faces: move faces, reach_s, tone, who, hand, route: move route, through: move through, blows: move blows, mesh: move mesh, dark: move dark })
     }
     for _ in 0u64..count(mut r) {
         let from = num(mut r)
@@ -747,7 +752,7 @@ priv fn film(t: Take, run: Run, frames: u64) -> Vec<Lens> {
 
 /// Flat facets go into one inverse-depth buffer. Inverse depth is linear across a flat face, so subtracting its
 /// blur leaves faces clean, darkens inner corners and what lies behind an object, and lifts outer edges.
-priv struct Clay { priv w: u64, priv h: u64, priv iz: Vec<f32>, priv tone: Vec<f32>, priv sum: Vec<f32>, priv soft: Vec<f32> }
+priv struct Clay { priv w: u64, priv h: u64, priv iz: Vec<f32>, priv tone: Vec<f32>, priv sum: Vec<f32>, priv soft: Vec<f32>, priv who: Vec<u64>, priv now: u64 }
 
 @derive(Copy)
 priv struct Eye { priv at: bloodshot.V3, priv x: bloodshot.V3, priv y: bloodshot.V3, priv z: bloodshot.V3, priv k: f32, priv cx: f32, priv cy: f32 }
@@ -800,7 +805,7 @@ priv fn fill(mut c: Clay, a: bloodshot.V3, b: bloodshot.V3, d: bloodshot.V3, ton
         for i in (row + x0)..(row + x1) {
             // Slopes of a sliver are mostly rounding; no point of it is nearer or farther than its corners.
             let z = minf(maxf(iz, far), near)
-            if z > c.iz[i] { c.iz[i] = z; c.tone[i] = tone }
+            if z > c.iz[i] { c.iz[i] = z; c.tone[i] = tone; c.who[i] = c.now }
             iz = iz + gx
         }
     }
@@ -1023,7 +1028,7 @@ priv fn motion_text(t: Take, run: Run, lenses: [Lens]) -> str {
 priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> {
     let w = t.w*2
     let h = t.h*2
-    let c = Clay { w, h, iz: Vec.filled(w*h, 0.0), tone: Vec.filled(w*h, 0.0), sum: Vec.filled(w*h + w, 0.0), soft: Vec.filled(w*h, 0.0) }
+    let c = Clay { w, h, iz: Vec.filled(w*h, 0.0), tone: Vec.filled(w*h, 0.0), sum: Vec.filled(w*h + w, 0.0), soft: Vec.filled(w*h, 0.0), who: Vec.filled(w*h, 0), now: 0 }
     let out: Vec<u8> = Vec.with_capacity((to - from)*t.w*t.h)
     let unit = bloodshot.Mesh3D {}
     unit.push_box(v(-0.5, -0.5, -0.5), v(0.5, 0.5, 0.5), 1.0)
@@ -1048,6 +1053,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             let a = t.actors[i]
             if secs >= a.gone_s { continue }
             let s = state_at(run.tracks[i].view_of(), secs)
+            c.now = a.who
             if a.body == 3 {
                 let x = std.f32.clamp((secs - run.down[i])/0.65, 0.0, 1.0)
                 let y = std.f32.clamp((secs - a.reach_s)/0.7, 0.0, 1.0)*(1.0 - x)
@@ -1057,6 +1063,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
                 draw(mut c, e, a.dark, body_pose(s), DARK)
             }
         }
+        c.now = 0
         for q in t.pieces {
             if secs < q.from_s { continue }
             let age = maxf(secs - q.free_s, 0.0)
@@ -1079,6 +1086,22 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             draw(mut c, e, unit, bloodshot.Transform3D { origin: v(p.x, y, p.z), ..m }, q.tone)
         }
         finish(mut c, haze, e.k, mut out)
+        if t.tint {
+            for y in 0u64..t.h {
+                for x in 0u64..t.w {
+                    let who = 0u64
+                    let share = 0u64
+                    for j in 0u64..4u64 {
+                        let i = (y*2 + j/2)*w + x*2 + j%2
+                        if c.iz[i] > 0.0 && c.who[i] > 0 {
+                            if share == 0 { who = c.who[i] }
+                            if c.who[i] == who { share = share + 1 }
+                        }
+                    }
+                    out.push((who*8 + share).to_u8())
+                }
+            }
+        }
     }
     out
 }

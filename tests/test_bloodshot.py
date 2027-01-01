@@ -500,6 +500,24 @@ class ServiceTests(unittest.TestCase):
             corners = np.array(points)[np.array(triangles)]
             self.assertGreater(np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])).sum(), 0)   # wound outwards
 
+    def test_people_carry_the_colours_that_the_prompt_names(self):
+        from spatial_director.render import character_palette
+        from spatial_director.projection import scene_entities
+        scene = TAKE_SCENE
+        palette = character_palette(scene_entities(scene, []))
+        key = next(iter(palette))
+        frames = np.zeros((1, 2, 1, 3), np.uint8)
+        frames[0, 0] = 204                  # a lit face ...
+        frames[0, 1] = [[0, 8 + 4, 8 + 2]]  # ... of the set, of the first actor, and half of each
+        grey, full, edge = client._coloured(frames, [key], scene)[0, 0].astype(float)
+        self.assertEqual([204] * 3, grey.tolist())
+        np.testing.assert_allclose(full, np.array(palette[key]) * 255, atol=1)
+        np.testing.assert_allclose(edge, (grey + full) / 2, atol=1)
+        actor = lambda key, human, moves: {"id": key, "moves": moves, "actor": {"human": human}}
+        plan = {"actors": [actor("chair", False, 0), actor("man", True, 0), actor("ship", False, 1)]}
+        self.assertEqual({"man": 1, "ship": 2}, planner.painted({"tint": True}, plan))
+        self.assertEqual({}, planner.painted({}, plan))   # a node that does not ask gets plain grey
+
     def test_impossible_scenarios_are_refused_with_a_reason(self):
         with self.assertRaisesRegex(planner.PlanError, "nobody"):
             planner.build(self.take, {**self.script(), "actors": [{"id": "nobody"}]})

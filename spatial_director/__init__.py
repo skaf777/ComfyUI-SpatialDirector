@@ -1,3 +1,3 @@
 """SpatialDirector: metric graybox staging for MiniMax H3 previs."""
 
-__version__ = "1.22.4"
+__version__ = "1.23.0"
