@@ -134,7 +134,8 @@ def _rounded(hx, hz, r):
 def _box(hx, hy, hz, part):
     soft, taper = _num(part, "round", 0, 0, 1), _num(part, "taper", 1, 0.05, 2)
     edge = soft * 0.9 * min(hx, hy, hz)
-    plan = max(edge, soft * 0.9 * min(hx, hz)) if hy > 0.25 * min(hx, hz) else soft * 0.9 * min(hx, hz)
+    # The corners stay rounder than the bevel is wide, so the rings never fold.
+    plan = min(0.98 * min(hx, hz), max(1.3 * edge, soft * 0.9 * min(hx, hz)))
     levels = [(-hy, 0.0), (hy, 0.0)] if edge < 1e-4 else (
         [(-hy + edge * (1 - math.sin(a)), edge * (1 - math.cos(a))) for a in (math.pi / 2, math.pi / 3, math.pi / 6, 0)]
         + [(hy - edge * (1 - math.sin(a)), edge * (1 - math.cos(a))) for a in (0, math.pi / 6, math.pi / 3, math.pi / 2)])
@@ -142,7 +143,7 @@ def _box(hx, hy, hz, part):
     for y, inset in levels:
         k = 1 + (taper - 1) * (y + hy) / (2 * hy)
         a, b = max(hx - inset, 1e-3) * k, max(hz - inset, 1e-3) * k
-        rings.append([[x, y, z] for x, z in _rounded(a, b, min(max((plan - inset) * k, 0.2 * min(a, b)), 0.999 * min(a, b)) if plan > 1e-4 else 0)])
+        rings.append([[x, y, z] for x, z in _rounded(a, b, min((plan - inset) * k, 0.98 * min(a, b)) if plan > 1e-4 else 0)])
     return _loft(rings)
 
 
