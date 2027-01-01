@@ -53,7 +53,27 @@ priv fn vec(mut r: Reader) -> bloodshot.V3 {
     v(x, y, z)
 }
 
-priv struct Prop { priv mesh: bloodshot.Mesh3D, priv tone: f32, priv center: bloodshot.V3, priv half: bloodshot.V3, priv gone_s: f32 }
+priv struct Prop { priv mesh: bloodshot.Mesh3D, priv tone: f32, priv center: bloodshot.V3, priv half: bloodshot.V3, priv from_s: f32, priv gone_s: f32, priv bursts: bool }
+
+/// A piece of something broken: in its place from `from_s`, flying from `free_s`, flat on the floor in the end.
+priv struct Piece {
+    priv mesh: bloodshot.Mesh3D
+    priv tone: f32
+    priv c: bloodshot.V3
+    priv v: bloodshot.V3
+    priv axis: bloodshot.V3
+    /// Angle turned by the time it lands.
+    priv turn: f32
+    priv rest: f32
+    /// How far it can go before something stops it.
+    priv room: f32
+    priv from_s: f32
+    priv free_s: f32
+}
+
+/// A blow: the fist meets `at` at the moment `secs`.
+@derive(Copy)
+priv struct Blow { priv secs: f32, priv at: bloodshot.V3, priv side: f32 }
 
 @derive(Copy)
 priv struct Solid { priv c: bloodshot.V3, priv h: bloodshot.V3, priv cos: f32, priv sin: f32, priv prop: u64 }
@@ -89,6 +109,9 @@ priv struct Actor {
     priv reach_s: f32
     priv hand: bloodshot.V3
     priv route: Vec<bloodshot.V3>
+    /// Props this actor goes straight through.
+    priv through: Vec<u64>
+    priv blows: Vec<Blow>
     priv mesh: bloodshot.Mesh3D
 }
 
@@ -116,6 +139,7 @@ priv struct Take {
     priv gravity: f32
     priv floor: bool
     priv props: Vec<Prop>
+    priv pieces: Vec<Piece>
     priv solids: Vec<Solid>
     priv actors: Vec<Actor>
     priv shots: Vec<Shot>
@@ -151,15 +175,30 @@ priv fn read_take(text: str) -> Option<Take> {
     let r = parse(text)
     let t = Take {
         secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1
-        props: [], solids: [], actors: [], shots: [], spots: []
+        props: [], pieces: [], solids: [], actors: [], shots: [], spots: []
     }
     for _ in 0u64..count(mut r) {
         let tone = num(mut r)
+        let from_s = num(mut r)
         let gone = num(mut r)
+        let bursts = count(mut r) == 1
         let c = vec(mut r)
         let h = vec(mut r)
         let mesh = read_mesh(mut r)
-        t.props.push(Prop { mesh: move mesh, tone, center: c, half: h, gone_s: gone })
+        t.props.push(Prop { mesh: move mesh, tone, center: c, half: h, from_s, gone_s: gone, bursts })
+    }
+    for _ in 0u64..count(mut r) {
+        let tone = num(mut r)
+        let c = vec(mut r)
+        let w = vec(mut r)
+        let axis = vec(mut r)
+        let turn = num(mut r)
+        let rest = num(mut r)
+        let room = num(mut r)
+        let from_s = num(mut r)
+        let free_s = num(mut r)
+        let mesh = read_mesh(mut r)
+        t.pieces.push(Piece { mesh: move mesh, tone, c, v: w, axis, turn, rest, room, from_s, free_s })
     }
     for _ in 0u64..count(mut r) {
         let prop = count(mut r)
@@ -193,8 +232,16 @@ priv fn read_take(text: str) -> Option<Take> {
         let hand = vec(mut r)
         let route: Vec<bloodshot.V3> = []
         for _ in 0u64..count(mut r) { route.push(vec(mut r)) }
+        let through: Vec<u64> = []
+        for _ in 0u64..count(mut r) { through.push(count(mut r)) }
+        let blows: Vec<Blow> = []
+        for _ in 0u64..count(mut r) {
+            let secs = num(mut r)
+            let at = vec(mut r)
+            blows.push(Blow { secs, at, side: num(mut r) })
+        }
         let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
-        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, face_s, face, reach_s, hand, route: move route, mesh: move mesh })
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, face_s, face, reach_s, hand, route: move route, through: move through, blows: move blows, mesh: move mesh })
     }
     for _ in 0u64..count(mut r) {
         let from = num(mut r)
@@ -334,6 +381,11 @@ priv fn burst(mut run: Run, at: bloodshot.V3, half: bloodshot.V3, drift: bloodsh
     }
 }
 
+priv fn has(list: [u64], x: u64) -> bool {
+    for i in list { if i == x { return true } }
+    false
+}
+
 priv fn simulate(t: Take) -> Run {
     let dt = 1.0 / HZ
     let steps = (t.secs*HZ).to_u64() + 2
@@ -351,7 +403,7 @@ priv fn simulate(t: Take) -> Run {
         now.push(State { p: a.c, v: if a.rolling && a.moves > 0 { f.mul(a.speed) } else { v(0.0, 0.0, 0.0) }, f, u: a.y0, gait: 0.0 })
         run.tracks.push(Vec.with_capacity(steps))
         // Whatever the body already touches in the Blocking Map is not a collision.
-        for s in t.solids { free.push(touches(s, a, a.c)) }
+        for s in t.solids { free.push(touches(s, a, a.c) || has(a.through.view_of(), s.prop)) }
     }
     let m = t.solids.len()
     let blown: Vec<bool> = Vec.filled(t.props.len(), false)
@@ -360,6 +412,7 @@ priv fn simulate(t: Take) -> Run {
         for i in 0u64..t.props.len() {
             if !blown[i] && secs >= t.props[i].gone_s {
                 blown[i] = true
+                if !t.props[i].bursts { continue }
                 burst(mut run, t.props[i].center, t.props[i].half, v(0.0, 0.0, 0.0), v(0.0, 0.3, 0.0), secs, t.props[i].tone, i + 40, 170, 3.0 + 1.6*std.f32.cbrt(t.props[i].half.x*t.props[i].half.y*t.props[i].half.z))
             }
         }
@@ -465,7 +518,7 @@ priv fn simulate(t: Take) -> Run {
             let gait = b.gait + (if a.moves == 3 { 6.2831853*fast*dt/(0.6*size + 0.5*fast) } else { 0.0 })
             now[i] = State { p, v: vel, f, u, gait }
             for k in 0u64..m {
-                if free[i*m + k] || struck[i*m + k] || blown[t.solids[k].prop] { continue }
+                if free[i*m + k] || struck[i*m + k] || blown[t.solids[k].prop] || secs < t.props[t.solids[k].prop].from_s { continue }
                 let s = t.solids[k]
                 if !touches(s, a, p) { continue }
                 struck[i*m + k] = true
@@ -527,7 +580,7 @@ priv struct Lens { priv at: bloodshot.V3, priv to: bloodshot.V3, priv fov: f32, 
 priv fn clear(t: Take, a: bloodshot.V3, b: bloodshot.V3, secs: f32, grow: f32, thin: f32) -> f32 {
     let best = 1.0
     for s in t.solids {
-        if secs >= t.props[s.prop].gone_s { continue }
+        if secs >= t.props[s.prop].gone_s || secs < t.props[s.prop].from_s { continue }
         // A bar or cable thinner than the subject does not hide it: two of its three sides are thin.
         if minf(maxf(s.h.x, s.h.y), minf(maxf(s.h.y, s.h.z), maxf(s.h.x, s.h.z))) < thin { continue }
         let p = into_box(s, a)
@@ -770,6 +823,11 @@ priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
 
 // ---------------------------------------------------------------------------------------------------- people
 
+priv fn ease(x: f32) -> f32 {
+    let y = std.f32.clamp(x, 0.0, 1.0)
+    y*y*(3.0 - 2.0*y)
+}
+
 /// A box limb from `a` to `b`.
 priv fn limb(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, wide: f32, deep: f32) {
     let d = b.sub(a)
@@ -782,7 +840,7 @@ priv fn limb(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: bloodshot.V3, b: bl
 priv fn hang_dir(f: bloodshot.V3, u: bloodshot.V3, ang: f32) -> bloodshot.V3 { f.mul(std.f32.sin(ang)).sub(u.mul(std.f32.cos(ang))) }
 
 /// Walking figure. The hip height follows the longer leg, so the standing foot stays on the ground.
-priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32, reach: f32) {
+priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32, reach: f32, secs: f32) {
     let tall = 2.0*a.h.y
     let fast = s.v.length()*(1.0 - lying)
     let go = minf(1.0, fast/0.6)
@@ -839,6 +897,20 @@ priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, 
             e0 = e0.lerp(s0.lerp(w, 0.5).sub(u.mul(drop)), reach)
             w0 = w0.lerp(w, reach)
         }
+        for q in a.blows {
+            if q.side*side < 0.0 { continue }
+            // Draw back, throw the fist, hold it in the breach for a moment, let go.
+            let x = secs - q.secs
+            let back = ease((x + 0.42)/0.24)*(1.0 - ease((x + 0.14)/0.14))
+            let out = ease((x + 0.14)/0.14)*(1.0 - ease((x - 0.20)/0.35))
+            if back + out <= 0.0 { continue }
+            let w1 = s0.add(f.mul(-0.02*tall)).add(r.mul(side*0.05*tall)).sub(u.mul(0.03*tall))
+            let e1 = s0.sub(f.mul(0.15*tall)).add(r.mul(side*0.05*tall)).sub(u.mul(0.05*tall))
+            let d = unit_or(q.at.sub(s0), f)
+            let ahead = unit_or(d.add(f.mul(maxf(0.0, -d.dot(f))*2.0)), f)
+            e0 = e0.lerp(e1, back).lerp(s0.add(ahead.mul(0.165*tall)), out)
+            w0 = w0.lerp(w1, back).lerp(s0.add(ahead.mul(0.34*tall)), out)
+        }
         limb(mut c, e, unit, s0, e0, 0.055*tall, 0.055*tall)
         limb(mut c, e, unit, e0, w0, 0.045*tall, 0.045*tall)
     }
@@ -890,7 +962,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             facet3(mut g, o.add(v(-2.0e3, 0.0, -2.0e3)), o.add(v(2.0e3, 0.0, 2.0e3)), o.add(v(2.0e3, 0.0, -2.0e3)))
             draw(mut c, e, g, still, 0.42)
         }
-        for p in t.props { if secs < p.gone_s { draw(mut c, e, p.mesh, still, p.tone) } }
+        for p in t.props { if secs >= p.from_s && secs < p.gone_s { draw(mut c, e, p.mesh, still, p.tone) } }
         for i in 0u64..t.actors.len() {
             let a = t.actors[i]
             if secs >= a.gone_s { continue }
@@ -898,8 +970,20 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             if a.body == 3 {
                 let x = std.f32.clamp((secs - run.down[i])/0.65, 0.0, 1.0)
                 let y = std.f32.clamp((secs - a.reach_s)/0.7, 0.0, 1.0)*(1.0 - x)
-                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x), y*y*(3.0 - 2.0*y))
+                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x), y*y*(3.0 - 2.0*y), secs)
             } else { draw(mut c, e, a.mesh, body_pose(s), 0.92) }
+        }
+        for q in t.pieces {
+            if secs < q.from_s { continue }
+            let age = maxf(secs - q.free_s, 0.0)
+            let land = if t.gravity > 0.0 { (q.v.y + std.f32.sqrt(maxf(0.0, q.v.y*q.v.y + 2.0*t.gravity*(q.c.y - q.rest))))/t.gravity } else { 1.0e9 }
+            let air = minf(age, land)
+            let slid = (1.0 - std.f32.exp(-5.0*(age - air)))/5.0*0.6
+            let fast = maxf(flat(q.v).length(), 0.001)
+            let gone = minf(air + slid, q.room/fast)
+            let p = q.c.add(v(q.v.x*gone, q.v.y*air - 0.5*t.gravity*air*air, q.v.z*gone))
+            let m = bloodshot.Transform3D {}.rotated_about(q.axis, q.turn*(if t.gravity > 0.0 { air/maxf(land, 0.001) } else { air }))
+            draw(mut c, e, q.mesh, bloodshot.Transform3D { origin: p, ..m }, q.tone)
         }
         for q in run.shards {
             let age = secs - q.born

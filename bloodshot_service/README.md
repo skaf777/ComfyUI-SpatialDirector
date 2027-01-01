@@ -1,6 +1,7 @@
 # Bloodshot service
 
-Turns a SpatialDirector scene into an action previs: flights and chases with inertia and banking, crashes with debris,
+Turns a SpatialDirector scene into an action previs: flights and chases with inertia and banking, crashes with debris, walls that break where somebody
+goes through them,
 people who walk, run, fall, turn and reach for things, and cameras that follow all of it. Plain untextured clay, 24 frames per second.
 
 ```

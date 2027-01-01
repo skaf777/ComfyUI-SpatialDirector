@@ -182,14 +182,19 @@ def perform(engine, folder, take, script):
     for index in bumped:
         notes.append(f"{names[index]}: задевает препятствие")
     linked = planner.link_events(plan, motion, take["fps"])
+    linked = planner.break_slabs(take, plan, motion) or linked
     if planner.place_cameras(take, plan, motion) or linked:
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
-    targets = [p["name"] for p in take["props"]] + names
+    targets = [p["name"] for p in take["props"] + plan["extra"]] + names
     wrecks = [hit for hit in motion["hits"] if hit["wrecked"]]
     for hit in wrecks:
         notes.append(f"{names[hit['actor']]}: столкновение ({targets[hit['prop']]}), {hit['time']:.1f} с")
     done = {hit["actor"] for hit in wrecks}
-    missed = [a["id"] for n, a in enumerate(plan["actors"]) if a["crash"] is not None and n not in done]
+    for actor, name in zip(plan["actors"], names):
+        notes += [f"{name}: пробивает ({next(p['name'] for p in take['props'] if p['id'] == key)}), {plan['quiet'][key]:.1f} с"
+                  for key, _ in actor["smashes"] if key in plan["quiet"]]
+    missed = [a["id"] for n, a in enumerate(plan["actors"]) if a["crash"] is not None and n not in done
+              or any(key not in plan["quiet"] for key, _ in a["smashes"])]
     return plan, motion, notes, missed
 
 
@@ -215,7 +220,7 @@ def make(engine, writer, take, log):
                 best = result
                 if not result[3]:
                     break
-                late = "; ".join(f"{key} did not reach what it must crash into within {take['duration_s']:g} s" for key in result[3])
+                late = "; ".join(f"{key} did not reach everything it must crash into or smash within {take['duration_s']:g} s" for key in result[3])
                 raise planner.PlanError(late + ". Give it a shorter route or a higher speed "
                                                "(length = speed times time, counted from its present position)")
             except planner.PlanError as error:
@@ -228,11 +233,11 @@ def make(engine, writer, take, log):
             raise ServiceError("сценарий действия не получился: " + problem)
         plan, motion, notes, missed = best
         for key in missed:
-            notes.append(f"{key}: авария не успела случиться")
+            notes.append(f"{key}: не успевает сделать всё за время дубля")
         for index, actor in enumerate(plan["actors"]):
             track = motion["bodies"][index]
             down = min([actor["fall"], actor["gone"]] + [h["time"] for h in motion["hits"] if h["wrecked"] and index in
-                                                         (h["actor"], h["prop"] - len(take["props"]))])
+                                                         (h["actor"], h["prop"] - len(take["props"]) - len(plan["extra"]))])
             steps = track[:max(1, int(down * take["fps"]))] if down < take["duration_s"] else track
             top = max((math.dist(a[:3], b[:3]) * take["fps"] for a, b in zip(steps, steps[1:])), default=0)
             if actor["actor"]["human"] and top > WALK_LIMIT * 1.15:

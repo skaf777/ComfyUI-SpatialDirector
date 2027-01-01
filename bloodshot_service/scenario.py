@@ -25,6 +25,7 @@ def schema(actor_ids, target_ids, shot_count):
         "route": {"type": "array", "items": point, "maxItems": 12},
         "chases": {"type": "string", "enum": ["", *actor_ids]},
         "ending": {"type": "string", "enum": ["stop", "continue"]},
+        "smashes": {"type": "array", "items": {"type": "string", "enum": target_ids}, "maxItems": 6},
         "crash_into": {"type": "string", "enum": ["", *target_ids]},
     })
     event = _object({"type": {"type": "string", "enum": ["explode", "fall", "face", "reach"]},
@@ -69,6 +70,10 @@ ACTORS
   thing that the take says is hit. The program leads the actor from the last route point into it, so the route only
   brings the actor near. An actor that chases somebody but hits a wall or building needs its own route.
   Without crash_into an actor never hits anything.
+- smashes: ids of walls, panels, doors or fences, in order, that this actor breaks through and survives: a hero who
+  punches through walls, a car through a fence. The program shatters each one where the actor meets it, throws the pieces
+  ahead and moves the fist of a person. The route must lead through them: one point in front of each and one behind it,
+  in a straight line, or end right in front of the last one if the actor only strikes it. Otherwise [].
 
 EVENTS
 - explode: a solid or an actor bursts into pieces . fall: a person drops to the ground.

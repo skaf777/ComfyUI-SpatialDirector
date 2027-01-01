@@ -3,6 +3,8 @@
 import heapq
 import math
 
+import breaking
+
 MOVES = {"still": 0, "fly": 1, "drive": 2, "walk": 3}
 BODIES = {"block": 0, "ship": 1, "car": 2, "person": 3}
 TURN_LENGTHS = {"sharp": 2.1, "normal": 3.8, "heavy": 6.4}   # turning radius in body lengths
@@ -347,6 +349,118 @@ def _carried(items, chosen):
     return result
 
 
+def _smashes(take, item, solids):
+    """Slabs this actor goes through by breaking them: [(prop id, solids)], and every prop that is out of the way then."""
+    result, through = [], set()
+    for key in item.get("smashes") or []:
+        mine = [s for s in solids if take["props"][s["prop"]]["id"] == key]
+        if not mine:
+            raise PlanError(f"{key!r} in smashes is not a solid of the scene")
+        if any(breaking.frame(s) is None for s in mine):
+            raise PlanError(f"{key} is too thick to break through; only walls, panels and doors up to {breaking.THICKEST_M:g} m. "
+                            "Use crash_into for a massive thing")
+        if key in [done for done, _ in result]:
+            continue
+        result.append((key, mine))
+        through.add(mine[0]["prop"])
+        ids = {prop["id"] for s in mine for prop in breaking.fixed_to(take["props"], s, key)}
+        through |= {n for n, prop in enumerate(take["props"]) if prop["id"] in ids}
+    return result, through
+
+
+def _wall_gap(solid, point):
+    """Distance from a point to the face of a slab, when the point is in front of it; else None."""
+    u, _, n = breaking.local(breaking.frame(solid), point)
+    return abs(n) - breaking.frame(solid)["hn"] if abs(u) <= breaking.frame(solid)["hu"] else None
+
+
+def _check_smashes(actor, smashes, route, solids):
+    for key, mine in smashes:
+        if route and any(not sees(mine, a, b) for a, b in zip(route, route[1:])):
+            continue
+        gap = min((g for g in (_wall_gap(s, route[-1] if route else actor["center"]) for s in mine) if g is not None), default=9.0)
+        if not route or gap > 1.3:
+            raise PlanError(f"the route does not meet {key}, which must be broken; put one route point in front of it and one behind it")
+
+
+def break_slabs(take, plan, motion):
+    """Break what the actors run into. True when something broke; the motion itself does not change."""
+    fps, index = take["fps"], {prop["id"]: n for n, prop in enumerate(take["props"])}
+    for number, actor in enumerate(plan["actors"]):
+        body, track = actor["actor"], motion["bodies"][number]
+        tall, person = 2 * body["half"][1], body["human"]
+        hand = 0.36 * tall if person else max(body["half"][0], body["half"][2])
+        for order, (key, mine) in enumerate(actor["smashes"]):
+            best = None
+            for solid in mine:
+                gaps = [_wall_gap(solid, row[:3]) for row in track]
+                n = next((n for n, g in enumerate(gaps) if g is not None and g <= hand), None)
+                if n is None:   # stops in front of it and strikes from there
+                    n = next((n for n in range(2, len(track)) if gaps[n] is not None and gaps[n] < 1.3
+                              and math.dist(track[n][:3], track[n - 1][:3]) * fps < 0.3 and n / fps > actor["start"] + 0.3), None)
+                    n = None if n is None else min(n + round(0.6 * fps), len(track) - 1)
+                if n is not None and (best is None or n < best[0]):
+                    best = n, solid
+            if best is None or key in plan["quiet"]:
+                continue
+            n, solid = best
+            slab, place, when = breaking.frame(solid), track[n][:3], round(n / fps, 3)
+            side = breaking.local(slab, place)[2]
+            # The hole is where the body itself goes through, not where the blow started.
+            crossing = next((row[:3] for row in track[n:] if breaking.local(slab, row[:3])[2] * side <= 0), None)
+            if crossing is None:
+                crossing = place
+            u, w, _ = breaking.local(slab, crossing)
+            if person:
+                foot = w - body["half"][1]
+                middle, radius = (u, foot + 0.56 * tall), (0.40 * tall, 0.62 * tall)
+            else:
+                middle, radius = (u, w), (body["half"][0] * 1.35 + 0.15, body["half"][1] * 1.5 + 0.15)
+            way = [-math.copysign(1.0, side) * slab["n"][0], 0.0, -math.copysign(1.0, side) * slab["n"][2]]
+            fast = math.dist(track[n][:3], track[max(0, n - 1)][:3]) * fps
+            push = 4.2 + 0.7 * fast if person else 4.0 + 0.6 * fast
+            prop = take["props"][index[key]]
+            pieces, stay, boxes = breaking.shatter(solid, middle, radius, way, push, when, _tone(prop, index[key]), number * 31 + order)
+            plan["pieces"] += pieces
+            others = [s for s in plan["solids"] if s["prop"] not in actor["through"] or s["prop"] != index[key] and take["props"][s["prop"]]["kind"] == "wall"]
+            plan["quiet"][key] = when
+            plan["extra"].append({"name": prop["name"], "mesh": stay, "center": prop["center"], "half": prop["half"], "from": when,
+                                  "tone": _tone(prop, index[key]), "solids": boxes + [s for s in mine if s is not solid]})
+            for item in breaking.fixed_to(take["props"], solid, key):
+                a, b, _ = breaking.local(slab, item["center"])
+                if math.hypot((a - middle[0]) / radius[0], (b - middle[1]) / radius[1]) < 1.15 and item["id"] not in plan["quiet"]:
+                    plan["pieces"].append(breaking.tear_off(item, slab, middle, radius, way, push, when, _tone(item, index[item["id"]]), index[item["id"]]))
+                    plan["quiet"][item["id"]] = when
+            for piece in plan["pieces"]:
+                piece.setdefault("room", _room(piece, others))
+            if person:
+                arm = 1.0 if order % 2 == 0 else -1.0
+                right = -way[2], 0.0, way[0]
+                actor["blows"].append([when, [crossing[k] + right[k] * 0.06 * arm * tall for k in (0,)] + [place[1] + 0.31 * tall]
+                                       + [crossing[2] + right[2] * 0.06 * arm * tall], arm])
+                if crossing is place:
+                    actor["face"] = (max(0.0, when - 0.6), _aim(solid, place, 0.0))
+    return bool(plan["pieces"])
+
+
+def _room(piece, solids):
+    """How far a flying piece gets before a wall or furniture stops it."""
+    speed = math.hypot(piece["v"][0], piece["v"][2])
+    if speed < 0.01:
+        return 0.0
+    way, far = (piece["v"][0] / speed, piece["v"][2] / speed), speed * 1.6
+    for height in (piece["center"][1], 0.15):
+        start, reach = [piece["center"][0], height, piece["center"][2]], 0.0
+        while reach < far and sees(solids, start, [start[0] + way[0] * (reach + 0.2), height, start[2] + way[1] * (reach + 0.2)], grow=0.06):
+            reach += 0.2
+        far = min(far, reach)
+    return far
+
+
+def _tone(prop, index):
+    return 0.60 if prop["kind"] == "wall" else 0.62 + 0.035 * (index % 4)
+
+
 def _toward(reach, stand, solids):
     """Where to turn while reaching: square to the wall or furniture that holds the thing, else to the thing itself."""
     if reach is None:
@@ -371,7 +485,6 @@ def build(take, scenario):
     actors = {item["id"]: item for item in take["actors"]}
     order = [item["id"] for item in take["actors"]]
     props = {item["id"] for item in take["props"]}
-    places = [item["id"] for item in take["props"]] + order
     gone, falls, linked, acts = {}, {}, [], []
     spots = {item["id"]: item["center"] for item in take["props"] + take["openings"] + take["actors"]}
     # Something that is crashed into bursts when it is hit, not before.
@@ -404,7 +517,7 @@ def build(take, scenario):
             raise PlanError(f"actor {key!r} is not in the scene; use one of {order}")
         chosen.setdefault(key, item)
     carried = _carried(take["actors"], chosen)
-    plan = {"actors": [], "gone": gone, "linked": linked, "solids": solids, "shots": []}
+    plan = {"quiet": {}, "extra": [], "pieces": [], "actors": [], "gone": gone, "linked": linked, "solids": solids, "shots": []}
     for key in order:
         actor, item = actors[key], dict(chosen.get(key) or {"moves": "still"})
         moves = item.get("moves") if item.get("moves") in MOVES else "still"
@@ -430,7 +543,10 @@ def build(take, scenario):
         chase = None if hit else crash if crash in actors else chase
         body = "person" if actor["human"] else item.get("body") if item.get("body") in ("ship", "car", "block") else "block"
         try:
-            route = [] if moves == "still" or chase else _route(actor, item, solids, take["space"], hit)
+            smashes, through = _smashes(take, item, solids) if moves != "still" else ([], set())
+            clear = [s for s in solids if s["prop"] not in through]
+            route = [] if moves == "still" or chase else _route(actor, item, clear, take["space"], hit)
+            _check_smashes(actor, smashes, route, solids)
         except PlanError as error:
             raise PlanError(f"actor {key}: {error}") from error
         if moves != "still" and not chase and len(route) < 2:
@@ -452,15 +568,13 @@ def build(take, scenario):
         plan["actors"].append({
             "id": key, "moves": MOVES[moves], "body": BODIES[body] if own else 4, "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
             "start": _finite(item.get("start_s"), 0.0, 0.0, secs), "rolling": bool(item.get("already_moving")) and moves != "still",
-            "crash": crash, "hit": hit, "onward": item.get("ending") == "continue",
-            "target": -1 if crash is None else places.index(crash), "chase": order.index(chase) if chase else -1,
+            "smashes": smashes, "open": clear, "blows": [], "crash": crash, "hit": hit, "onward": item.get("ending") == "continue",
+            "through": sorted(through), "chase": order.index(chase) if chase else -1,
             "fall": falls.get(key, NEVER), "gone": gone.get(key, NEVER), "route": route, "actor": actor,
             "carrier": order.index(carried[key]) if key in carried else -1,
             "face": gestures.get("face") or _toward(gestures.get("reach"), route[-1] if route else actor["center"], solids)
                     or (NEVER, [0.0, 0.0, 0.0]),
             "reach": gestures.get("reach") or (NEVER, [0.0, 0.0, 0.0])})
-    if all(a["moves"] == 0 for a in plan["actors"]) and not gone and not falls:
-        plan["quiet"] = True
     plan["shots"] = _shots(take, scenario, plan, actors, order)
     return plan
 
@@ -473,7 +587,7 @@ def steer_clear(take, plan, index):
     actor["speed"] *= 0.95
     if actor["route"]:
         try:
-            actor["route"] = _route(actor["actor"], actor["item"], plan["solids"], take["space"], actor["hit"], actor["room"] + 0.2)
+            actor["route"] = _route(actor["actor"], actor["item"], actor["open"], take["space"], actor["hit"], actor["room"] + 0.2)
             actor["room"] += 0.2
         except PlanError:
             pass   # the passage is too narrow for more room
@@ -590,21 +704,29 @@ def _ledges(prop):
 def take_text(take, plan):
     """The complete input of `action_previs`."""
     space = take["space"]
-    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), str(len(take["props"]))]
+    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), str(len(take["props"]) + len(plan["extra"]))]
     for index, prop in enumerate(take["props"]):
         points, triangles = _ledges(prop)
         first = len(prop["mesh"]["v"])
         mesh = {"v": prop["mesh"]["v"] + points, "t": prop["mesh"]["t"] + [[n + first for n in t] for t in triangles]}
-        tone = 0.60 if prop["kind"] == "wall" else 0.62 + 0.035 * (index % 4)
-        out.append(_join(tone, plan["gone"].get(prop["id"], NEVER), prop["center"], prop["half"]) + "\n" + _mesh(mesh))
-    out.append(str(len(plan["solids"])))
-    out += [_join(s["prop"], s["center"], s["half"], s["yaw"]) for s in plan["solids"]]
+        loud, quiet = plan["gone"].get(prop["id"], NEVER), plan["quiet"].get(prop["id"], NEVER)
+        out.append(_join(_tone(prop, index), 0.0, min(loud, quiet), loud < quiet, prop["center"], prop["half"]) + "\n" + _mesh(mesh))
+    for prop in plan["extra"]:
+        out.append(_join(prop["tone"], prop["from"], NEVER, False, prop["center"], prop["half"]) + "\n" + _mesh(prop["mesh"]))
+    out.append(str(len(plan["pieces"])))
+    out += [_join(p["tone"], p["center"], p["v"], p["axis"], p["turn"], p["rest"], p["room"], p["from"], p["free"]) + "\n" + _mesh(p["mesh"])
+            for p in plan["pieces"]]
+    solids = plan["solids"] + [dict(s, prop=len(take["props"]) + n) for n, prop in enumerate(plan["extra"]) for s in prop["solids"]]
+    out.append(str(len(solids)))
+    out += [_join(s["prop"], s["center"], s["half"], s["yaw"]) for s in solids]
+    places = [p["id"] for p in take["props"]] + [None] * len(plan["extra"]) + [a["id"] for a in plan["actors"]]
     out.append(str(len(plan["actors"])))
     for a in plan["actors"]:
         b = a["actor"]
         out.append(_join(a["moves"], a["body"], b["center"], b["half"], b["right"], b["up"], b["forward"], a["speed"], a["thrust"], a["ahead"],
-                         a["start"], a["rolling"], a["target"], a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], a["face"], a["reach"], len(a["route"])))
+                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], a["face"], a["reach"], len(a["route"])))
         out += [_join(p) for p in a["route"]]
+        out += [_join(len(a["through"]), a["through"]), _join(len(a["blows"])), *(_join(b) for b in a["blows"])]
         if a["body"] == 4:
             out.append(_mesh(b["mesh"]))
     out.append(str(len(plan["shots"])))
@@ -707,7 +829,9 @@ def place_cameras(take, plan, motion):
         if shot["view"] == 1:
             _place_fixed(shot, plan["solids"], marks, size, take["space"], thin)
         elif shot["view"] == 0 and shot["name"] != "orbit":
-            _place_moving(shot, plan["solids"], rows, marks, others, thin)
+            # The camera goes with its subject through what the subject breaks.
+            whole = [s for s in plan["solids"] if take["props"][s["prop"]]["id"] not in plan["quiet"]]
+            _place_moving(shot, whole, rows, marks, others, thin)
     return plan["shots"] != before
 
 

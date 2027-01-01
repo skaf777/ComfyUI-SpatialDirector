@@ -204,6 +204,29 @@ class ServiceTests(unittest.TestCase):
         script["actors"][0]["moves"], script["events"] = "still", []
         self.assertAlmostEqual(planner.build(take, script)["actors"][1]["actor"]["half"][1], 0.425)
 
+    def test_a_wall_breaks_where_the_actor_goes_through(self):
+        wall = {"id": "wall", "name": "Wall", "primitive_type": "box", "position": {"x": 0, "y": 0, "z": 20},
+                "size": {"x": 8, "y": 14, "z": 0.2}, "orientation_deg": 0}
+        scene = {**TAKE_SCENE, "geometry": {"walls": [], "openings": [], "objects": [*TAKE_SCENE["geometry"]["objects"], wall]}}
+        take = service.read_take(client.build_request("x", json.dumps(scene), 2.0, 256, 144))
+        script = self.script(moves="drive", route=[[0, 0, 23]], smashes=["wall"])
+        plan = planner.build(take, script)
+        self.assertEqual(len(plan["actors"][0]["route"]), 2)   # straight through, not around
+        track = [[0, 11, n * 0.5, 0, 0, 1, 0, 1, 0] for n in range(48)]
+        self.assertTrue(planner.break_slabs(take, plan, {"bodies": [track], "hits": []}))
+        self.assertAlmostEqual(plan["quiet"]["wall"], 34 / 24, places=2)
+        hole = plan["extra"][0]
+        for piece in plan["pieces"]:
+            self.assertGreater(piece["v"][2], 0)
+            self.assertAlmostEqual(abs(math.sin(piece["turn"])) if len(piece["mesh"]["v"]) > 8 else 1.0, 1.0)
+        boxes = [dict(box) for box in hole["solids"]]
+        self.assertTrue(planner.sees(boxes, [0, 11, 15], [0, 11, 25]))
+        self.assertFalse(planner.sees(boxes, [3.8, 11, 15], [3.8, 11, 25]))
+        with self.assertRaisesRegex(planner.PlanError, "too thick"):
+            planner.build(take, self.script(smashes=["tower"]))
+        with self.assertRaisesRegex(planner.PlanError, "does not meet"):
+            planner.build(take, self.script(moves="drive", route=[[0, 0, 8]], smashes=["wall"]))
+
     def test_a_moving_camera_gives_way_to_another_actor(self):
         self.assertTrue(planner._covered([0, 0, -20], [0, 0, 0], [([1, 0, -19], 3)]))
         self.assertFalse(planner._covered([0, 0, -20], [0, 0, 0], [([0, 0, 15], 3)]))
