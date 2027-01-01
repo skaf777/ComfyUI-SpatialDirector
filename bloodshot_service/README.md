@@ -43,6 +43,12 @@ People and the furniture they use stay where the map has them. Where the map and
   Another `DECOR SEED` models it anew.
 - The language model server must accept pictures (Strata: `--vision on`). Without that the plain shapes stay and INFO says so.
 
+## Mannequins
+
+People have no eyes and no mouth: MiniMax H3 copies small features of a guide. Hewn planes and two greys tell the sides apart (`figure.py`): a light face with
+the ledge of the brow, the nose and the chin, one dark block of hair over the crown and the nape, a chest that stands forward and a flat, darker back. The
+same figure stands, sits, walks, runs and falls. Somebody who lies, kneels or leans keeps the exact figure of the Blocking Map.
+
 ## Camera
 
 Where nobody runs, drives, flies or falls and the storyboard gives its camera in numbers, that camera is filmed exactly: the prompt for MiniMax H3

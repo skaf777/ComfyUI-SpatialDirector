@@ -8,6 +8,8 @@ namespace bloodshot.action_previs
 priv const HZ: f32 = 240.0
 priv const TRAIL: u64 = 24
 priv const SKY: f32 = 0.66
+/// Hair and back of a mannequin.
+priv const DARK: f32 = 0.74
 
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 priv fn flat(a: bloodshot.V3) -> bloodshot.V3 { v(a.x, 0.0, a.z) }
@@ -116,6 +118,8 @@ priv struct Actor {
     priv through: Vec<u64>
     priv blows: Vec<Blow>
     priv mesh: bloodshot.Mesh3D
+    /// Hair and back of a person, in a darker grey.
+    priv dark: bloodshot.Mesh3D
 }
 
 @derive(Copy)
@@ -144,6 +148,8 @@ priv struct Take {
     priv h: u64
     priv gravity: f32
     priv floor: bool
+    /// Face, hair, chest and back of a person one metre tall.
+    priv figure: Vec<bloodshot.Mesh3D>
     priv props: Vec<Prop>
     priv pieces: Vec<Piece>
     priv solids: Vec<Solid>
@@ -183,8 +189,9 @@ priv fn read_take(text: str) -> Option<Take> {
     let r = parse(text)
     let t = Take {
         secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1
-        props: [], pieces: [], solids: [], actors: [], shots: [], spots: [], keys: []
+        figure: [], props: [], pieces: [], solids: [], actors: [], shots: [], spots: [], keys: []
     }
+    for _ in 0u64..4u64 { t.figure.push(read_mesh(mut r)) }
     for _ in 0u64..count(mut r) {
         let tone = num(mut r)
         let from_s = num(mut r)
@@ -253,7 +260,8 @@ priv fn read_take(text: str) -> Option<Take> {
             blows.push(Blow { secs, at, side: num(mut r) })
         }
         let mesh = if body == 4 { read_mesh(mut r) } else { shape(body, h) }
-        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, faces: move faces, reach_s, tone, hand, route: move route, through: move through, blows: move blows, mesh: move mesh })
+        let dark = if body == 4 { read_mesh(mut r) } else { bloodshot.Mesh3D {} }
+        t.actors.push(Actor { moves, body, c, h, x0, y0, z0, speed, thrust, ahead_s, start_s, rolling, target, onward, chase, fall_s, gone_s, carrier, faces: move faces, reach_s, tone, hand, route: move route, through: move through, blows: move blows, mesh: move mesh, dark: move dark })
     }
     for _ in 0u64..count(mut r) {
         let from = num(mut r)
@@ -466,12 +474,12 @@ priv fn simulate(t: Take) -> Run {
                 }
                 continue
             }
-            if a.moves == 3 && secs >= a.fall_s && run.down[i] > secs { run.down[i] = secs }
+            if (a.moves == 3 || a.body == 3) && secs >= a.fall_s && run.down[i] > secs { run.down[i] = secs }
             if run.down[i] <= secs {
                 // Wreck or fallen person: ballistic, then sliding to a halt.
                 let vel = b.v.add(v(0.0, -t.gravity*dt, 0.0))
                 let p = b.p.add(vel.mul(dt))
-                let rest = if a.moves == 3 { a.c.y } else { minf(a.h.x, a.h.y) }
+                let rest = if a.moves == 3 || a.body == 3 { a.c.y } else { minf(a.h.x, a.h.y) }
                 if t.floor && p.y < rest {
                     p = v(p.x, rest, p.z)
                     vel = v(vel.x*(1.0 - 2.2*dt), if vel.y < -1.0 { -vel.y*0.28 } else { 0.0 }, vel.z*(1.0 - 2.2*dt))
@@ -910,7 +918,7 @@ priv fn limb(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: bloodshot.V3, b: bl
 priv fn hang_dir(f: bloodshot.V3, u: bloodshot.V3, ang: f32) -> bloodshot.V3 { f.mul(std.f32.sin(ang)).sub(u.mul(std.f32.cos(ang))) }
 
 /// Walking figure. The hip height follows the longer leg, so the standing foot stays on the ground.
-priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, lying: f32, reach: f32, secs: f32) {
+priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, figure: [bloodshot.Mesh3D], a: Actor, s: State, lying: f32, reach: f32, secs: f32) {
     let tall = 2.0*a.h.y
     let fast = s.v.length()*(1.0 - lying)
     let go = minf(1.0, fast/0.6)
@@ -940,9 +948,12 @@ priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, 
     let neck = hip.add(lean.mul(0.335*tall))
     let head = neck.add(lean.mul(0.105*tall))
     let trunk = bloodshot.Transform3D { x: r, y: lean, z: r.cross(lean).unit(), origin: hip.add(neck).mul(0.5) }
-    draw(mut c, e, unit, trunk.scaled(0.235*tall, 0.36*tall, 0.125*tall), 0.92)
-    draw(mut c, e, unit, bloodshot.Transform3D { origin: head, ..trunk }.scaled(0.095*tall, 0.135*tall, 0.115*tall), 1.0)
-    draw(mut c, e, unit, bloodshot.Transform3D { origin: head.add(f.mul(0.062*tall)).sub(lean.mul(0.012*tall)), ..trunk }.scaled(0.022*tall, 0.030*tall, 0.022*tall), 1.0)
+    let top = bloodshot.Transform3D { origin: head, ..trunk }
+    draw(mut c, e, figure[0], top.scaled(tall, tall, tall), 0.98)
+    draw(mut c, e, figure[1], top.scaled(tall, tall, tall), DARK)
+    draw(mut c, e, figure[2], trunk.scaled(tall, tall, tall), 0.92)
+    draw(mut c, e, figure[3], trunk.scaled(tall, tall, tall), DARK)
+    limb(mut c, e, unit, neck.sub(lean.mul(0.01*tall)), head.sub(lean.mul(0.05*tall)), 0.05*tall, 0.05*tall)
     for i in 0u64..2u64 {
         let side = if i == 0 { -1.0 } else { 1.0 }
         let h0 = hip.add(r.mul(side*0.055*tall))
@@ -1040,8 +1051,11 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             if a.body == 3 {
                 let x = std.f32.clamp((secs - run.down[i])/0.65, 0.0, 1.0)
                 let y = std.f32.clamp((secs - a.reach_s)/0.7, 0.0, 1.0)*(1.0 - x)
-                person(mut c, e, unit, a, s, x*x*(3.0 - 2.0*x), y*y*(3.0 - 2.0*y), secs)
-            } else { draw(mut c, e, a.mesh, body_pose(s), a.tone) }
+                person(mut c, e, unit, t.figure.view_of(), a, s, x*x*(3.0 - 2.0*x), y*y*(3.0 - 2.0*y), secs)
+            } else {
+                draw(mut c, e, a.mesh, body_pose(s), a.tone)
+                draw(mut c, e, a.dark, body_pose(s), DARK)
+            }
         }
         for q in t.pieces {
             if secs < q.from_s { continue }

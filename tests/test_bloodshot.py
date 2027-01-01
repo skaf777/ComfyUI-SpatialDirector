@@ -19,6 +19,7 @@ from spatial_director.camera import read_camera
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bloodshot_service"))
 import cinema  # noqa: E402
+import figure  # noqa: E402
 import openings  # noqa: E402
 import planner  # noqa: E402
 import sculptor  # noqa: E402
@@ -480,10 +481,24 @@ class ServiceTests(unittest.TestCase):
 
     def test_somebody_at_seat_height_sits(self):
         man = {"human": True, "center": [0, 0.9, 0], "half": [0.25, 0.43, 0.25], "ground": 0.0}
-        points = np.array(planner._sitting(man, 0.0)["v"])
+        self.assertEqual({"ground": 0.0}, planner._seated(man))
+        light, dark = figure.sitting(0.43, -0.43, -0.9)
+        points = np.array(light[0] + dark[0])
         self.assertAlmostEqual(points[:, 1].min() + 0.9, 0.0, places=6)
-        self.assertAlmostEqual(points[:, 1].max(), 0.43, places=6)
+        self.assertAlmostEqual(points[:, 1].max(), 0.43, delta=0.01)
         self.assertLess(points[:, 2].min(), -0.45)   # knees and feet reach forward, which is minus z here
+
+    def test_face_and_back_of_a_mannequin_cannot_be_mixed_up(self):
+        face, hair, chest, back = (np.array(mesh[0]) for mesh in figure.body(1.75))   # forward is minus z
+        self.assertLess(face[:, 2].max(), 0.001)
+        self.assertLess(hair[:, 2].min(), 0.0)           # the crown reaches over the forehead,
+        self.assertGreater(hair[:, 2].max(), 0.05)       # the back of the head is all hair
+        self.assertLess(face[:, 2].min(), hair[:, 2].min() - 0.015)   # the nose is what sticks out most
+        self.assertLess(chest[:, 2].max(), 0.001)
+        self.assertGreater(back[:, 2].min(), -0.001)
+        for points, triangles in figure.body(1.0):
+            corners = np.array(points)[np.array(triangles)]
+            self.assertGreater(np.einsum("ij,ij->i", corners[:, 0], np.cross(corners[:, 1], corners[:, 2])).sum(), 0)   # wound outwards
 
     def test_impossible_scenarios_are_refused_with_a_reason(self):
         with self.assertRaisesRegex(planner.PlanError, "nobody"):

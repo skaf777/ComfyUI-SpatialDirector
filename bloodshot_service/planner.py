@@ -5,6 +5,7 @@ import math
 
 import breaking
 import cinema
+import figure
 import openings
 
 MOVES = {"still": 0, "fly": 1, "drive": 2, "walk": 3}
@@ -326,36 +327,10 @@ def _seated(actor):
     return base - ground > 0.15 and {"ground": ground}
 
 
-def _sitting(actor, ground):
-    """The figure of somebody whose body box hangs at seat height: thighs forward, feet on the floor, hands on the knees.
-    In the axes of the other local meshes: minus right, up, minus forward."""
-    top, seat, floor = actor["half"][1], -actor["half"][1], ground - actor["center"][1]
-    tall = (top - floor) / 0.77
-    knee = seat + 0.05 * tall
-    points, triangles = [], []
-
-    def part(x, y, z, w, h, d):
-        first = len(points)
-        points.extend([[-x + a * w / 2, y + b * h / 2, -z + c * d / 2] for a, b, c in
-                       ((-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1))])
-        for a, b, c, d in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (3, 7, 6, 2), (0, 4, 7, 3), (1, 2, 6, 5)):
-            triangles.extend([[first + a, first + b, first + c], [first + a, first + c, first + d]])
-
-    head, neck = 0.135 * tall, 0.03 * tall
-    trunk = top - head - neck - seat
-    part(0, top - head / 2, 0.01 * tall, 0.095 * tall, head, 0.115 * tall)
-    part(0, top - 0.55 * head, 0.075 * tall, 0.022 * tall, 0.03 * tall, 0.022 * tall)
-    part(0, top - head - neck / 2, 0, 0.05 * tall, neck, 0.05 * tall)
-    part(0, seat + trunk / 2, 0, 0.235 * tall, trunk, 0.125 * tall)
-    for side in (-1, 1):
-        x = side * 0.065 * tall
-        part(x, knee, 0.15 * tall, 0.085 * tall, 0.085 * tall, 0.27 * tall)
-        part(x, (knee + floor) / 2, 0.26 * tall, 0.065 * tall, max(0.02, knee - floor), 0.07 * tall)
-        part(x, floor + 0.02 * tall, 0.30 * tall, 0.065 * tall, 0.04 * tall, 0.14 * tall)
-        arm = side * 0.145 * tall
-        part(arm, seat + 0.62 * trunk, 0.01 * tall, 0.055 * tall, 0.72 * trunk, 0.06 * tall)
-        part(side * 0.12 * tall, knee + 0.07 * tall, 0.11 * tall, 0.045 * tall, 0.045 * tall, 0.2 * tall)
-    return {"v": points, "t": triangles}
+def _upright(actor):
+    """Somebody who stands straight: the walking figure shows the same pose with a plainer face and back."""
+    return actor.get("posture") in (None, "standing") and not _seated(actor) and max(abs(actor.get("pitch") or 0.0), abs(actor.get("roll") or 0.0)) < 8 \
+        and actor["half"][1] > 2.2 * max(actor["half"][0], actor["half"][2])
 
 
 def _turns(actor, rows, spots):
@@ -628,9 +603,10 @@ def build(take, scenario):
         own = moves != "still" or key in falls
         seat = not own and actor["human"] and _seated(actor)
         if seat:
-            actor = dict(actor, mesh=_sitting(actor, seat["ground"]))
+            light, dark = figure.sitting(actor["half"][1], -actor["half"][1], seat["ground"] - actor["center"][1])
+            actor = dict(actor, mesh={"v": light[0], "t": light[1]}, dark={"v": dark[0], "t": dark[1]})
         plan["actors"].append({
-            "id": key, "moves": MOVES[moves], "body": BODIES[body] if own and not actor.get("sculpted") else 4,
+            "id": key, "moves": MOVES[moves], "body": BODIES[body] if (own or actor["human"] and _upright(actor)) and not actor.get("sculpted") else 4,
             # Furniture and machines that only stand there belong to the set.
             "tone": 0.92 if actor["human"] or moves != "still" or key in carried or actor.get("held_by") else 0.64 + 0.05 * (order.index(key) % 3), "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
             "start": _finite(item.get("start_s"), 0.0, 0.0, secs), "rolling": bool(item.get("already_moving")) and moves != "still",
@@ -761,7 +737,7 @@ def _faces(actor):
 def take_text(take, plan):
     """The complete input of `action_previs`."""
     space = take["space"]
-    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), str(len(take["props"]) + len(plan["extra"]))]
+    out = [_join(take["duration_s"], take["fps"], take["width"], take["height"], 0.0 if space else 9.81, not space), *(_mesh({"v": points, "t": faces}) for points, faces in figure.body(1.0)), str(len(take["props"]) + len(plan["extra"]))]
     for index, prop in enumerate(take["props"]):
         points, triangles = _ledges(prop)
         first = len(prop["mesh"]["v"])
@@ -787,7 +763,7 @@ def take_text(take, plan):
         out += [_join(p) for p in a["route"]]
         out += [_join(len(a["through"]), a["through"]), _join(len(a["blows"])), *(_join(b) for b in a["blows"])]
         if a["body"] == 4:
-            out.append(_mesh(b["mesh"]))
+            out.append(_mesh(b["mesh"]) + "\n" + _mesh(b.get("dark") or {"v": [], "t": []}))
     out.append(str(len(plan["shots"])))
     # A given path (view 3, its own look-at points); the fields of the engine's other cameras stay neutral.
     out += [_join(s["start"], s["end"], 3, s["subject"], s["subject"], True, 0.0, 0.0, 1.0, 0.0, s["fov"], [0.0] * 9, len(s["keys"]),
