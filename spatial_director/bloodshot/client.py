@@ -87,8 +87,8 @@ def scene_geometry(scene):
             start = next((sync[name] for name in ("storyboard_take_start", "storyboard_initial") if isinstance(sync.get(name), dict)), {})
             item.update(eye=source.get("eye_height_m"), ground=start.get("y"))
         holder = held_by(entity, entities)
-        if holder is not None:
-            item["held_by"] = holder.key
+        if entity.is_rigid:
+            item["held_by"] = holder.key if holder is not None else None
         if entity.is_character:
             item.update(pitch=round(float(entity.pitch_deg), 4), roll=round(float(entity.roll_deg), 4),
                         right=_numbers(entity.right, 6), up=_numbers(entity.up, 6), forward=_numbers(entity.forward, 6))

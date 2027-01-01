@@ -195,6 +195,9 @@ class ServiceTests(unittest.TestCase):
         self.assertAlmostEqual(2 * man["actor"]["half"][1], 1.3 / 0.77, places=2)
         self.assertAlmostEqual(man["actor"]["center"][1], man["actor"]["half"][1], places=3)
         self.assertEqual((item["carrier"], item["moves"], man["carrier"], man["reach"][0]), (1, 0, -1, 1.0))
+        for own, carrier in (({"moves": "walk", "chases": "man"}, 1), ({"moves": "fly", "route": [[42, 1, 3]]}, -1)):
+            script["actors"] = [script["actors"][0], {"id": "pencil", **own}]
+            self.assertEqual(planner.build(take, script)["actors"][2]["carrier"], carrier)
         script["actors"][0]["speed_mps"], script["events"] = "2.5", [{"type": "fall", "actor": "man", "target": "", "time_s": "2"}]
         man = planner.build(take, script)["actors"][1]
         self.assertEqual((man["speed"], man["fall"]), (2.5, 2.0))

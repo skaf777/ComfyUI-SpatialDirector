@@ -334,10 +334,17 @@ def _on_feet(actor):
 
 
 def _carried(items, chosen):
-    """What people have in their hands or pockets and what has no motion of its own in the scenario."""
+    """What people have in their hands or pockets, unless the scenario sends it on a way of its own.
+    Going with its holder is what such a thing does anyway, however the scenario puts it."""
     people = {item["id"] for item in items if item["human"]}
-    return {item["id"]: item["held_by"] for item in items if item.get("held_by") in people
-            and (chosen.get(item["id"]) or {}).get("moves", "still") == "still"}
+    result = {}
+    for item in items:
+        script, holder = chosen.get(item["id"]) or {}, item.get("held_by")
+        own_way = script.get("moves", "still") != "still" and (
+            script.get("route") or script.get("crash_into") or script.get("chases") not in (None, "", holder))
+        if holder in people and not own_way:
+            result[item["id"]] = holder
+    return result
 
 
 def _toward(reach, stand, solids):

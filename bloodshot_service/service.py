@@ -80,6 +80,9 @@ def read_take(document):
                 if points:
                     take["props"].append(dict(item, low=[min(p[k] for p in points) for k in range(3)],
                                               high=[max(p[k] for p in points) for k in range(3)]))
+        # Parts of the scene that an older node does not send.
+        outdated = any(not a["human"] and "held_by" not in a for a in take["actors"])
+        take["notes"] = ["узел в ComfyUI старее службы: обновите SpatialDirector и перезапустите ComfyUI"] if outdated else []
         take["shots"] = _camera_shots(storyboard, take["duration_s"])
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as error:
         raise ServiceError(f"запрос не читается: {error}") from error
@@ -166,7 +169,7 @@ def perform(engine, folder, take, script):
     """Simulate until nobody hits what the scenario does not want hit. Returns plan, motion and notes."""
     plan = planner.build(take, script)
     names = [a["actor"]["name"] for a in plan["actors"]]
-    notes, frames = [], round(take["duration_s"] * take["fps"])
+    notes, frames = list(take["notes"]), round(take["duration_s"] * take["fps"])
     for attempt in range(6):
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
         if len(motion["lenses"]) != max(1, frames):
