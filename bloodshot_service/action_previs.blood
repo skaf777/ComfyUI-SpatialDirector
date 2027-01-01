@@ -7,7 +7,7 @@ namespace bloodshot.action_previs
 
 priv const HZ: f32 = 240.0
 priv const TRAIL: u64 = 24
-priv const SKY: f32 = 0.82
+priv const SKY: f32 = 0.66
 
 priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
 priv fn flat(a: bloodshot.V3) -> bloodshot.V3 { v(a.x, 0.0, a.z) }
@@ -792,8 +792,20 @@ priv fn fill(mut c: Clay, a: bloodshot.V3, b: bloodshot.V3, d: bloodshot.V3, ton
     }
 }
 
-/// Every facing direction gets its own grey, with no cast shadows.
-priv fn facet(n: bloodshot.V3, base: f32) -> f32 { base * (0.28 + 0.72*(0.5 + 0.5*n.dot(v(0.55, 0.78, -0.17)))) }
+/// Every facing direction gets its own grey, with no cast shadows. Three masses: who acts stays light even on the
+/// shaded side, the surroundings are dark, the sky lies between them.
+priv fn facet(n: bloodshot.V3, base: f32) -> f32 {
+    let low = if base > 0.85 { 0.52 } else { 0.26 }
+    base * (low + (1.0 - low)*(0.5 + 0.5*n.dot(v(0.55, 0.78, -0.17))))
+}
+
+/// How much a contour darkens a point: inverse depth is straight across a flat face, so it bends only where two
+/// faces meet and breaks where one thing stands in front of another.
+priv fn contour(c: Clay, x: u64, y: u64, i: u64, iz: f32) -> f32 {
+    if x == 0 || y == 0 || x + 1 >= c.w || y + 1 >= c.h { return 0.0 }
+    let bend = maxf(absf(c.iz[i - 1] + c.iz[i + 1] - 2.0*iz), absf(c.iz[i - c.w] + c.iz[i + c.w] - 2.0*iz))/iz
+    0.30*std.f32.clamp((bend - 0.00015)/0.0006, 0.0, 1.0) + 0.38*std.f32.clamp((bend - 0.004)/0.02, 0.0, 1.0)
+}
 
 priv fn draw(mut c: Clay, e: Eye, m: bloodshot.Mesh3D, xf: bloodshot.Transform3D, base: f32) {
     let near = 0.1
@@ -862,8 +874,9 @@ priv fn finish(mut c: Clay, haze_m: f32, mut out: Vec<u8>) {
                 let d = (c.soft[i] - iz)/iz*34.0
                 let relief = if d > 0.0 { 1.0 - 0.36*d/(1.0 + d) } else { 1.0 - 0.13*d/(1.0 - d) }
                 let far = 1.0/iz
-                let haze = 0.80*far/(far + haze_m)
-                total = total + (c.tone[i]*relief)*(1.0 - haze) + SKY*haze
+                let haze = 0.55*far/(far + haze_m)
+                let line = 1.0 - contour(c, x*2 + j%2, y*2 + j/2, i, iz)
+                total = total + (c.tone[i]*relief*line)*(1.0 - haze) + SKY*haze
             }
             let g = (std.f32.clamp(total*0.25, 0.0, 1.0)*255.0 + 0.5).to_u8()
             out.push(g)
@@ -921,8 +934,8 @@ priv fn person(mut c: Clay, e: Eye, unit: bloodshot.Mesh3D, a: Actor, s: State, 
     let head = neck.add(lean.mul(0.105*tall))
     let trunk = bloodshot.Transform3D { x: r, y: lean, z: r.cross(lean).unit(), origin: hip.add(neck).mul(0.5) }
     draw(mut c, e, unit, trunk.scaled(0.235*tall, 0.36*tall, 0.125*tall), 0.92)
-    draw(mut c, e, unit, bloodshot.Transform3D { origin: head, ..trunk }.scaled(0.095*tall, 0.135*tall, 0.115*tall), 0.98)
-    draw(mut c, e, unit, bloodshot.Transform3D { origin: head.add(f.mul(0.062*tall)).sub(lean.mul(0.012*tall)), ..trunk }.scaled(0.022*tall, 0.030*tall, 0.022*tall), 0.98)
+    draw(mut c, e, unit, bloodshot.Transform3D { origin: head, ..trunk }.scaled(0.095*tall, 0.135*tall, 0.115*tall), 1.0)
+    draw(mut c, e, unit, bloodshot.Transform3D { origin: head.add(f.mul(0.062*tall)).sub(lean.mul(0.012*tall)), ..trunk }.scaled(0.022*tall, 0.030*tall, 0.022*tall), 1.0)
     for i in 0u64..2u64 {
         let side = if i == 0 { -1.0 } else { 1.0 }
         let h0 = hip.add(r.mul(side*0.055*tall))
@@ -1010,7 +1023,7 @@ priv fn paint(t: Take, run: Run, lenses: [Lens], from: u64, to: u64) -> Vec<u8> 
             let o = flat(e.at)
             facet3(mut g, o.add(v(-2.0e3, 0.0, -2.0e3)), o.add(v(-2.0e3, 0.0, 2.0e3)), o.add(v(2.0e3, 0.0, 2.0e3)))
             facet3(mut g, o.add(v(-2.0e3, 0.0, -2.0e3)), o.add(v(2.0e3, 0.0, 2.0e3)), o.add(v(2.0e3, 0.0, -2.0e3)))
-            draw(mut c, e, g, still, 0.42)
+            draw(mut c, e, g, still, 0.36)
         }
         for p in t.props { if secs >= p.from_s && secs < p.gone_s { draw(mut c, e, p.mesh, still, p.tone) } }
         for i in 0u64..t.actors.len() {

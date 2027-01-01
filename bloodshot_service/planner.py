@@ -474,7 +474,7 @@ def _room(piece, solids):
 
 
 def _tone(prop, index):
-    return 0.60 if prop["kind"] == "wall" else 0.62 + 0.035 * (index % 4)
+    return 0.44 if prop["kind"] == "wall" else 0.62 + 0.05 * (index % 4)
 
 
 def _toward(reach, stand, solids):
