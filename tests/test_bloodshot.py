@@ -161,6 +161,14 @@ class ServiceTests(unittest.TestCase):
 
     def test_storyboard_shots_keep_their_ids_and_times(self):
         self.assertEqual([(s["shot_id"], s["start_s"], s["end_s"]) for s in self.take["shots"]], [("a", 0.0, 1.0)])
+        self.assertIn("at [0, 2, -5] looking at [0, 1, 0]", self.take["shots"][0]["camera"])
+
+    def test_camera_height_counts_from_the_floor_or_from_a_craft(self):
+        actor = {"moves": 3, "actor": {"human": True, "center": [0, 0.9, 0], "half": [0.3, 0.9, 0.3]}}
+        self.assertAlmostEqual(0.9 * 1.45 + planner._height({"height_m": 1.5}, "follow", actor, 4, False), 1.5)
+        self.assertEqual(planner._height({}, "follow", actor, 4, False), 0.0)
+        craft = {"moves": 1, "actor": {"human": False, "center": [0, 30, 0], "half": [5, 1.5, 6]}}
+        self.assertEqual(planner._height({"height_m": 8}, "follow", craft, 40, False), 8)
 
     def test_route_goes_around_a_tower_and_a_crash_goes_into_it(self):
         plan = planner.build(self.take, self.script())

@@ -622,6 +622,18 @@ def link_events(plan, motion, fps=24):
     return changed
 
 
+def _height(shot, view, actor, dist, space):
+    """Camera height over the point the engine measures from: the chest of a person, the centre of anything else."""
+    if view == "fixed":
+        return 0.0
+    body, half = actor["actor"], actor["actor"]["half"][1]
+    flies = space or actor["moves"] == MOVES["fly"] or not body["human"] and body["center"][1] - half > 2.0
+    if flies:
+        return _finite(shot.get("height_m"), 0.0, -half * 0.8 if not space else -dist, dist * 1.5)
+    origin = half * (1.72 if view == "shoulder" else 1.45 if body["human"] else 1.0)   # above the floor under the body
+    return _finite(shot.get("height_m"), origin, 0.25, origin + dist * 1.5) - origin
+
+
 def _shots(take, scenario, plan, actors, order):
     raw, secs = [s for s in scenario.get("shots") or [] if isinstance(s, dict)], take["duration_s"]
     if not raw:
@@ -657,7 +669,7 @@ def _shots(take, scenario, plan, actors, order):
             "id": name, "start": start, "end": end, "view": {"fixed": 1, "shoulder": 2}.get(view, 0), "name": view,
             "subject": order.index(subject), "look": order.index(look or subject), "angle": ANGLES.get(view, 180.0),
             "orbit": _finite(shot.get("orbit_deg_per_s"), 25.0, -90.0, 90.0) if view == "orbit" else 0.0,
-            "dist": dist, "height": _finite(shot.get("height_m"), 0.0, -half[1] * 0.8, dist * 1.5) if view != "fixed" else 0.0,
+            "dist": dist, "height": _height(shot, view, plan["actors"][order.index(subject)], dist, take["space"]),
             "fov": _finite(shot.get("fov_deg"), 50.0, 18.0, 90.0), "spot": spot})
     return shots
 
@@ -806,7 +818,7 @@ def _place_moving(shot, solids, rows, marks, others, thin):
     if score(0, 0.0, 1.0) >= 0.85:
         return
     price = {180: 0.05} if shot["name"] == "side" else {}   # one side is as good as the other
-    options = [(score(turn, lift, zoom) - price.get(turn, abs(turn) / 400) - lift / 2 - abs(math.log(zoom)) / 3, turn, lift, zoom)
+    options = [(score(turn, lift, zoom) - price.get(turn, abs(turn) / 400) - lift * 1.5 - abs(math.log(zoom)) / 3, turn, lift, zoom)
                for turn in (0, 25, -25, 50, -50, 180, 80, -80) for lift in (0.0, 0.2, 0.35) for zoom in (1.0, 0.65, 1.5, 2.0)]
     _, turn, lift, zoom = max(options)
     shot["angle"] += turn

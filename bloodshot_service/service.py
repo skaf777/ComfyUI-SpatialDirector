@@ -41,6 +41,27 @@ class ServiceError(Exception):
 
 
 # --- request ----------------------------------------------------------------------------------------------------------
+def _camera_words(shot):
+    """What the storyboard wants from the camera of one shot, in the terms of its own mode."""
+    keys = [key for key in shot.get("keyframes") or [] if isinstance(key, dict)]
+    ends = keys[:1] + keys[-1:] if len(keys) > 1 else keys
+    subject = shot.get("subject") if isinstance(shot.get("subject"), dict) else {}
+    words = [f"{name} {value}" for name, value in (
+        ("subject", subject.get("char_id")), ("seen", subject.get("view")), ("from its side", subject.get("side")),
+        ("over the shoulder of", shot.get("foreground_id")), ("toward", shot.get("target_id")), ("side", shot.get("side")),
+        ("framing", shot.get("framing")), ("movement", shot.get("movement"))) if isinstance(value, str) and value]
+    places = [key.get("position_m") for key in keys]
+    if places and places[0] is not None and all(place == places[0] for place in places):
+        words.append("stands in one place for the whole shot")
+        ends = keys[:1]
+    for word, key in zip(("starts", "ends"), ends):
+        values = [f"{label} {json.dumps(key[name])}" for name, label in (
+            ("position_m", "at"), ("look_at_m", "looking at"), ("distance_m", "distance"), ("vertical_angle_deg", "vertical angle"),
+            ("fov_y_deg", "fov")) if key.get(name) is not None]
+        words.append(f"{word} " + " ".join(values))
+    return ", ".join(words)[:600]
+
+
 def _camera_shots(storyboard, duration):
     """Shot ids and times of the storyboard's camera block, or [] when it has none that fits the take."""
     start, end = storyboard.rfind("[CAMERA JSON]"), storyboard.rfind("[/CAMERA JSON]")
@@ -49,8 +70,9 @@ def _camera_shots(storyboard, duration):
     try:
         block = storyboard[start + 13:end]
         shots = json.loads(block[block.index("{"):block.rindex("}") + 1])["shots"]
-        out = [{"shot_id": str(s["shot_id"]), "start_s": float(s["start_s"]), "end_s": float(s["end_s"])} for s in shots]
-    except (ValueError, KeyError, TypeError):
+        out = [{"shot_id": str(s["shot_id"]), "start_s": float(s["start_s"]), "end_s": float(s["end_s"]),
+                "camera": _camera_words(s)} for s in shots]
+    except (ValueError, KeyError, TypeError, AttributeError):
         return []
     edges = [0.0, *[s["end_s"] for s in out]]
     joined = all(abs(s["start_s"] - edges[n]) < 0.02 and s["end_s"] > s["start_s"] for n, s in enumerate(out))

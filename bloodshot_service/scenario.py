@@ -92,7 +92,12 @@ SHOTS
   orbit circles it at orbit_deg_per_s, shoulder looks over the subject's shoulder at look_at, fixed stands at position
   and turns after the subject.
 - distance_m is measured from the subject: 2 to 5 for a person, about 3 times its length for a craft.
-- height_m is the camera height above the subject; for fixed the height is in position and height_m is 0.
+- height_m: for a person or anything on the ground it is the height of the camera above the floor, as on a tripod: 0.5
+  is low, 1.5 is eye level, 2.5 looks down. For something that flies it is the height above the craft, negative is below.
+  For fixed the height is in position and height_m is 0.
+- When the storyboard's camera is given for a shot, it is the director's intention. Keep the side it looks from, its
+  height, its closeness and the order of the views as far as the action allows. A camera that stands in one place is
+  fixed at that position; one that travels behind, beside or ahead of somebody is follow, side or front.
 - fov_deg: 35 for a close view, 50 for a normal one, 65 for a wide one.
 - Choose cameras like a film editor: each cut shows the action from a clearly different place, and the important
   moment (the hit, the turn, the meeting) is in frame. Use fixed when something rushes past or crashes.
@@ -127,7 +132,8 @@ def user_text(take):
         lines += [f"- {item['name']}: {_spot(item['center'])}, {_spot([2 * half for half in item['half']])}" for item in take["openings"]]
     if take["shots"]:
         lines += ["", f"SHOTS: exactly {len(take['shots'])}, with these times; leave cuts empty"]
-        lines += [f"- shot {index + 1}: {shot['start_s']:g} to {shot['end_s']:g} s" for index, shot in enumerate(take["shots"])]
+        for index, shot in enumerate(take["shots"]):
+            lines.append(f"- shot {index + 1}: {shot['start_s']:g} to {shot['end_s']:g} s" + (f"; storyboard's camera: {shot['camera']}" if shot["camera"] else ""))
     else:
         lines += ["", "SHOTS: choose 1 to 4 shots; cuts holds the times between them, one fewer than the shots"]
     lines += ["", "TAKE DESCRIPTION", take["storyboard"].strip() or "(none)"]
