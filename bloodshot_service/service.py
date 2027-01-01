@@ -71,7 +71,7 @@ def _camera_shots(storyboard, duration):
         block = storyboard[start + 13:end]
         shots = json.loads(block[block.index("{"):block.rindex("}") + 1])["shots"]
         out = [{"shot_id": str(s["shot_id"]), "start_s": float(s["start_s"]), "end_s": float(s["end_s"]),
-                "camera": _camera_words(s)} for s in shots]
+                "camera": _camera_words(s), "raw": s} for s in shots]
     except (ValueError, KeyError, TypeError, AttributeError):
         return []
     edges = [0.0, *[s["end_s"] for s in out]]
@@ -205,7 +205,8 @@ def perform(engine, folder, take, script):
         notes.append(f"{names[index]}: задевает препятствие")
     linked = planner.link_events(plan, motion, take["fps"])
     linked = planner.break_slabs(take, plan, motion) or linked
-    if planner.place_cameras(take, plan, motion) or linked:
+    notes += planner.follow_storyboard(take, plan, motion)
+    if planner.place_cameras(take, plan, motion) or linked or any(shot["view"] == 3 for shot in plan["shots"]):
         motion = engine.simulate(folder, planner.take_text(take, plan), len(names))
     targets = [p["name"] for p in take["props"] + plan["extra"]] + names
     wrecks = [hit for hit in motion["hits"] if hit["wrecked"]]

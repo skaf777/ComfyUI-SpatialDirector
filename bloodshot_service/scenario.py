@@ -38,6 +38,7 @@ def schema(actor_ids, target_ids, shot_count):
         "look_at": {"type": "string", "enum": ["", *actor_ids]},
         "distance_m": number, "height_m": number, "fov_deg": number, "orbit_deg_per_s": number,
         "position": point,
+        "storyboard_camera": {"type": "boolean"},
     })
     return _object({
         "idea": text,
@@ -95,6 +96,8 @@ SHOTS
 - height_m: for a person or anything on the ground it is the height of the camera above the floor, as on a tripod: 0.5
   is low, 1.5 is eye level, 2.5 looks down. For something that flies it is the height above the craft, negative is below.
   For fixed the height is in position and height_m is 0.
+- storyboard_camera: true lets the program run the storyboard's own camera for this shot, exactly; your camera is then the
+  reserve. It is false only when the wish of the person asks for a different camera.
 - When the storyboard's camera is given for a shot, it is the director's intention. Keep the side it looks from, its
   height, its closeness and the order of the views as far as the action allows. A camera that stands in one place is
   fixed at that position; one that travels behind, beside or ahead of somebody is follow, side or front.

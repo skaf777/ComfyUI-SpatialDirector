@@ -116,10 +116,13 @@ priv struct Actor {
 }
 
 @derive(Copy)
+priv struct Key { priv shot: u64, priv secs: f32, priv at: bloodshot.V3, priv to: bloodshot.V3, priv fov: f32 }
+
+@derive(Copy)
 priv struct Shot {
     priv from: f32
     priv to: f32
-    /// 0 attached to the subject, 1 fixed place, 2 over the shoulder.
+    /// 0 attached to the subject, 1 fixed place, 2 over the shoulder, 3 along given keys.
     priv view: u64
     priv subject: u64
     priv look: u64
@@ -144,6 +147,8 @@ priv struct Take {
     priv actors: Vec<Actor>
     priv shots: Vec<Shot>
     priv spots: Vec<bloodshot.V3>
+    /// Camera keys of all shots: place, look-at, [time, field of view, shot].
+    priv keys: Vec<Key>
 }
 
 priv fn facet3(mut m: bloodshot.Mesh3D, a: bloodshot.V3, b: bloodshot.V3, c: bloodshot.V3) {
@@ -175,7 +180,7 @@ priv fn read_take(text: str) -> Option<Take> {
     let r = parse(text)
     let t = Take {
         secs: num(mut r), fps: num(mut r), w: count(mut r), h: count(mut r), gravity: num(mut r), floor: count(mut r) == 1
-        props: [], pieces: [], solids: [], actors: [], shots: [], spots: []
+        props: [], pieces: [], solids: [], actors: [], shots: [], spots: [], keys: []
     }
     for _ in 0u64..count(mut r) {
         let tone = num(mut r)
@@ -259,6 +264,13 @@ priv fn read_take(text: str) -> Option<Take> {
         t.spots.push(vec(mut r))
         t.spots.push(vec(mut r))
         t.spots.push(vec(mut r))
+        let shot = t.shots.len() - 1
+        for _ in 0u64..count(mut r) {
+            let secs = num(mut r)
+            let at = vec(mut r)
+            let to = vec(mut r)
+            t.keys.push(Key { shot, secs, at, to, fov: num(mut r) })
+        }
     }
     if num(mut r) != END || r.bad || t.actors.len() == 0 || t.shots.len() == 0 { return .None }
     .Some(move t)
@@ -487,10 +499,13 @@ priv fn simulate(t: Take) -> Run {
                     let tip = a.route[a.route.len() - 1]
                     let d = unit_or(tip.sub(a.route[a.route.len() - 2]), b.f)
                     if a.onward || a.target is .Some(_) { goal = tip.add(d.mul(reach*3.0)) } else {
-                        goal = tip
-                        let left = tip.sub(b.p).length()
-                        pace = minf(pace, std.f32.sqrt(2.0*a.thrust*0.6*left))
-                        if left < 0.04 { pace = 0.0 }
+                        // Arrived is arrived: whoever runs a little past the point brakes there and does not turn back.
+                        let left = tip.sub(b.p).dot(d)
+                        if left < 0.04 { gone[i] = 1.0e9 }
+                        if gone[i] > 1.0e8 { pace = 0.0; goal = b.p.add(b.f) } else {
+                            goal = tip
+                            pace = minf(pace, std.f32.sqrt(2.0*a.thrust*0.6*left))
+                        }
                     }
                 }
             }
@@ -606,6 +621,23 @@ priv fn clear(t: Take, a: bloodshot.V3, b: bloodshot.V3, secs: f32, grow: f32, t
     best
 }
 
+/// The given camera at a moment: straight between its keys, held before the first and after the last.
+priv fn on_path(keys: [Key], shot: u64, secs: f32) -> Option<Key> {
+    let before: Option<Key> = .None
+    for k in keys {
+        if k.shot != shot { continue }
+        if k.secs >= secs {
+            if before is .Some(b) {
+                let x = (secs - b.secs)/maxf(k.secs - b.secs, 0.0001)
+                return .Some(Key { at: b.at.lerp(k.at, x), to: b.to.lerp(k.to, x), fov: b.fov + (k.fov - b.fov)*x, secs, ..k })
+            }
+            return .Some(k)
+        }
+        before = .Some(k)
+    }
+    before
+}
+
 /// Where the eye rests on a body: the chest of a person, the centre of anything else.
 priv fn focus(a: Actor, s: State) -> bloodshot.V3 { if a.moves == 3 || a.body == 3 { s.p.add(v(0.0, a.h.y*0.45, 0.0)) } else { s.p } }
 
@@ -616,7 +648,7 @@ priv fn seat_at(c: Shot, a: Actor, s: State, w: State, secs: f32) -> bloodshot.V
     let f = unit_or(flat(s.f), v(0.0, 0.0, 1.0))
     if c.view == 2 {
         let d = unit_or(flat(w.p.sub(s.p)), f)
-        return s.p.sub(d.mul(c.dist)).add(d.cross(up).mul(maxf(a.h.x*1.3, 0.3))).add(up.mul(a.h.y*0.72 + c.height))
+        return s.p.sub(d.mul(c.dist)).add(d.cross(up).mul(maxf(a.h.x*1.3, 0.3)*(if c.angle < 0.0 { -1.0 } else { 1.0 }))).add(up.mul(a.h.y*0.72 + c.height))
     }
     focus(a, s).add(f.mul(std.f32.cos(angle)*c.dist)).add(f.cross(up).mul(std.f32.sin(angle)*c.dist)).add(up.mul(c.height))
 }
@@ -655,7 +687,14 @@ priv fn film_shot(t: Take, run: Run, k: u64, mut out: Vec<Lens>, from: u64, to: 
         let at = eye
         let target = aim
         let roll = 0.0
-        if c.view == 1 {
+        let fov = c.fov
+        if c.view == 3 {
+            if on_path(t.keys.view_of(), k, secs) is .Some(q) {
+                at = q.at
+                target = if c.aim { q.to } else { aim }
+                fov = q.fov
+            }
+        } else if c.view == 1 {
             let x = std.f32.clamp((secs - c.from)/maxf(c.to - c.from, 0.001), 0.0, 1.0)
             at = t.spots[k*3].lerp(t.spots[k*3 + 1], x)
             target = if c.aim { t.spots[k*3 + 2] } else { aim }
@@ -668,7 +707,7 @@ priv fn film_shot(t: Take, run: Run, k: u64, mut out: Vec<Lens>, from: u64, to: 
             if quick { roll = std.f32.clamp(s.u.dot(unit_or(target.sub(at), s.f).cross(up)), -1.0, 1.0)*9.0 }
         }
         if t.floor { at = v(at.x, maxf(at.y, 0.25), at.z) }
-        out.push(Lens { at, to: target, fov: c.fov, roll })
+        out.push(Lens { at, to: target, fov, roll })
     }
 }
 

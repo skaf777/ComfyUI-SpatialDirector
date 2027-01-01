@@ -163,6 +163,45 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual([(s["shot_id"], s["start_s"], s["end_s"]) for s in self.take["shots"]], [("a", 0.0, 1.0)])
         self.assertIn("at [0, 2, -5] looking at [0, 1, 0]", self.take["shots"][0]["camera"])
 
+    def directed(self, camera, rows):
+        """A take of one second whose only shot has this storyboard camera; the actor moves along `rows`."""
+        document = camera_doc([{"shot_id": "a", "start_s": 0, "end_s": 1, **camera}], 1)
+        scene = {**TAKE_SCENE, "characters": [*TAKE_SCENE["characters"],
+                 {**TAKE_SCENE["characters"][0], "char_id": "other", "position": {"x": 20, "y": 10, "z": 0}}]}
+        take = service.read_take(client.build_request(storyboard(document, "x"), json.dumps(scene), 1.0, 256, 144))
+        plan = planner.build(take, self.script())
+        notes = planner.follow_storyboard(take, plan, {"bodies": [rows, rows], "hits": []})
+        return plan["shots"][0], notes
+
+    def test_the_storyboard_camera_is_run_as_it_is(self):
+        rows = [[0, 11, n * 0.2, 0, 0, 1, 0, 1, 0] for n in range(24)]
+        keys = [{"time_s": 0, "position_m": [0, 13, -20], "look_at_m": [0, 11, 0], "fov_y_deg": 50},
+                {"time_s": 1, "position_m": [4, 12, -15], "look_at_m": [0, 11, 5], "fov_y_deg": 40}]
+        shot, notes = self.directed({"mode": "metric", "keyframes": keys}, rows)
+        self.assertEqual((shot["view"], shot["aim"], notes), (3, True, []))
+        self.assertEqual(shot["keys"][1], [1, 4, 12, -15, 0, 11, 5, 40])
+
+    def test_a_storyboard_camera_that_loses_the_actor_gives_way(self):
+        away = [{"time_s": 0, "position_m": [900, 13, -20], "look_at_m": [950, 11, 0], "fov_y_deg": 50}]
+        shot, notes = self.directed({"mode": "metric", "keyframes": away}, [[0, 11, n, 0, 0, 1, 0, 1, 0] for n in range(24)])
+        self.assertEqual((shot["name"], len(notes)), ("follow", 1))
+
+    def test_a_subject_camera_stands_where_spatialdirector_puts_it(self):
+        from spatial_director.projection import scene_entities, subject_camera_keyframe
+        ship = scene_entities(TAKE_SCENE, [])[-1]
+        rows = [[*ship.center, 0, 0, 1, 0, 1, 0]] * 24
+        for view, side in (("frontal", None), ("three_quarter", "left"), ("profile", "right"), ("back", None)):
+            subject = {"char_id": "ship", "view": view, "side": side}
+            keys = [{"time_s": 0, "distance_m": 15, "vertical_angle_deg": 10, "fov_y_deg": 50}]
+            shot, _ = self.directed({"mode": "subject_relative", "subject": subject, "keyframes": keys}, rows)
+            key = type("Key", (), {"distance_m": 15, "vertical_angle_deg": 10})
+            for a, b in zip(shot["keys"][0][1:4], subject_camera_keyframe(ship, subject, key)[0]):
+                self.assertAlmostEqual(a, b, places=2)
+
+    def test_over_the_shoulder_keeps_its_people_and_side(self):
+        shot, _ = self.directed({"mode": "ots", "foreground_id": "other", "target_id": "ship", "side": "left"}, [[0, 11, 0, 0, 0, 1, 0, 1, 0]] * 24)
+        self.assertEqual((shot["view"], shot["subject"], shot["look"], shot["angle"]), (2, 1, 0, -1.0))
+
     def test_camera_height_counts_from_the_floor_or_from_a_craft(self):
         actor = {"moves": 3, "actor": {"human": True, "center": [0, 0.9, 0], "half": [0.3, 0.9, 0.3]}}
         self.assertAlmostEqual(0.9 * 1.45 + planner._height({"height_m": 1.5}, "follow", actor, 4, False), 1.5)
