@@ -139,6 +139,12 @@ def user_text(take):
             lines.append(f"- shot {index + 1}: {shot['start_s']:g} to {shot['end_s']:g} s" + (f"; storyboard's camera: {shot['camera']}" if shot["camera"] else ""))
     else:
         lines += ["", "SHOTS: choose 1 to 4 shots; cuts holds the times between them, one fewer than the shots"]
+    if take["authored"]:
+        lines += ["", "WHAT THE STORYBOARD HAS PEOPLE DO (keep their goals and times; turns are performed without you)"]
+        for key, rows in take["authored"].items():
+            lines += [f"- {key}: {kind} {start:g} to {end:g} s" + "".join(
+                f", {name} {json.dumps(details[name])}" for name in ("position_m", "target_id", "distance_m", "angle_deg") if name in details)
+                for start, end, kind, details in rows]
     lines += ["", "TAKE DESCRIPTION", take["storyboard"].strip() or "(none)"]
     if take["action"]:
         lines += ["", "WISH OF THE PERSON FOR THIS TAKE (it outranks the description)", take["action"]]

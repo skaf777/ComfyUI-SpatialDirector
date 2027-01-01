@@ -198,6 +198,29 @@ class ServiceTests(unittest.TestCase):
             for a, b in zip(shot["keys"][0][1:4], subject_camera_keyframe(ship, subject, key)[0]):
                 self.assertAlmostEqual(a, b, places=2)
 
+    def test_a_close_view_of_a_face_is_not_a_lost_person(self):
+        man = {"human": True, "center": [0, 0.9, 0], "half": [0.3, 0.9, 0.25]}
+        plan = {"actors": [{"actor": man}]}
+        motion = {"bodies": [[[0, 0.9, 0, 0, 0, 1, 0, 1, 0]] * 24]}
+        keys = [[0, 0, 1.65, 1.7, 0, 1.65, 0, 24]]
+        shot = {"start": 0, "end": 1, "subject": 0}
+        self.assertEqual(planner._judge(keys, shot, {"fps": 24, "width": 16, "height": 9}, plan, motion, [])[:2], (1, 1))
+
+    def test_people_turn_when_the_storyboard_says(self):
+        man = {"char_id": "man", "object_id": "m", "name": "Man", "subject_type": "HUMAN", "posture": "standing", "eye_height_m": 1.15,
+               "position": {"x": 40, "y": 0.45, "z": 0}, "size": {"x": 0.5, "y": 0.85, "z": 0.5}, "orientation_deg": 0, "present_in_take": True}
+        document = camera_doc([shot("a", 0, 1, static_camera((40, 1, -5), (40, 1, 0)))], 1)
+        document["character_actions"] = [{"char_id": "man", "action": "turn", "angle_deg": 90, "start_s": 0.1, "end_s": 0.9}]
+        scene = {**TAKE_SCENE, "characters": [*TAKE_SCENE["characters"], man]}
+        take = service.read_take(client.build_request(storyboard(document, "x"), json.dumps(scene), 1.0, 256, 144))
+        script = self.script()
+        script["events"] = [{"type": "face", "actor": "man", "target": "ship", "time_s": 0.5}]
+        actor = planner.build(take, script)["actors"][1]
+        self.assertGreater(actor["actor"]["half"][1], 0.8)   # standing in the take, though the map holds a sitting box
+        faces = planner._faces(actor)
+        self.assertEqual((faces[0], faces[1]), (1, 0.1))
+        self.assertAlmostEqual(faces[2], 1040)
+
     def test_over_the_shoulder_keeps_its_people_and_side(self):
         shot, _ = self.directed({"mode": "ots", "foreground_id": "other", "target_id": "ship", "side": "left"}, [[0, 11, 0, 0, 0, 1, 0, 1, 0]] * 24)
         self.assertEqual((shot["view"], shot["subject"], shot["look"], shot["angle"]), (2, 1, 0, -1.0))

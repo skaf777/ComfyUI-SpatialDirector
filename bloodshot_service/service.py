@@ -62,6 +62,24 @@ def _camera_words(shot):
     return ", ".join(words)[:600]
 
 
+def _authored_actions(storyboard, people):
+    """What the storyboard's own block tells each person to do: [(start, end, kind, details)] by time."""
+    start, end = storyboard.rfind("[CAMERA JSON]"), storyboard.rfind("[/CAMERA JSON]")
+    try:
+        block = storyboard[start + 13:end] if 0 <= start < end else "{}"
+        actions = json.loads(block[block.index("{"):block.rindex("}") + 1]).get("character_actions") or []
+    except (ValueError, AttributeError):
+        return {}
+    result = {}
+    for action in actions if isinstance(actions, list) else []:
+        try:
+            if action["char_id"] in people:
+                result.setdefault(action["char_id"], []).append((float(action["start_s"]), float(action["end_s"]), str(action["action"]), action))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return {key: sorted(rows, key=lambda row: row[:2]) for key, rows in result.items()}
+
+
 def _camera_shots(storyboard, duration):
     """Shot ids and times of the storyboard's camera block, or [] when it has none that fits the take."""
     start, end = storyboard.rfind("[CAMERA JSON]"), storyboard.rfind("[/CAMERA JSON]")
@@ -102,6 +120,10 @@ def read_take(document):
                 if points:
                     take["props"].append(dict(item, low=[min(p[k] for p in points) for k in range(3)],
                                               high=[max(p[k] for p in points) for k in range(3)]))
+        postures = {c.get("char_id"): c.get("posture") for c in document["scene"].get("characters") or [] if isinstance(c, dict)}
+        for actor in take["actors"]:
+            actor["posture"] = postures.get(actor["id"])
+        take["authored"] = _authored_actions(storyboard, {a["id"] for a in take["actors"] if a["human"]})
         # Parts of the scene that an older node does not send.
         outdated = any(not a["human"] and "held_by" not in a for a in take["actors"])
         take["notes"] = ["узел в ComfyUI старее службы: обновите SpatialDirector и перезапустите ComfyUI"] if outdated else []

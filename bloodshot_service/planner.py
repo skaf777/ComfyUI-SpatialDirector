@@ -325,6 +325,22 @@ def _seated(actor):
     return base - ground > 0.15 and {"ground": ground}
 
 
+def _turns(actor, rows, spots):
+    """The turns the storyboard itself gives a person: [(time, point to face)]."""
+    result = []
+    for start, _, kind, details in rows:
+        place = None
+        if kind == "turn":
+            angle = _number(details.get("angle_deg"))
+            if isinstance(angle, (int, float)) and math.isfinite(angle):
+                place = [actor["center"][0] + 1000 * math.sin(math.radians(angle)), 0.0, actor["center"][2] + 1000 * math.cos(math.radians(angle))]
+        elif kind == "face_target":
+            place = spots.get(details.get("target_id"))
+        if place is not None:
+            result.append((max(0.0, start), place))
+    return result
+
+
 def _on_feet(actor):
     """Somebody who sits in the Blocking Map and walks in the take stands up at full height."""
     seat = _seated(actor)
@@ -527,8 +543,10 @@ def build(take, scenario):
             moves = "drive"
         if key in carried:
             moves = "still"
-        if moves == "walk" or key in falls:
-            actor = _on_feet(actor)
+        if moves == "walk" or key in falls or actor.get("posture") == "standing":
+            risen, actor = bool(_seated(actor)) if actor["human"] else False, _on_feet(actor) if actor["human"] else actor
+        else:
+            risen = False
         item["moves"] = moves
         crash = item.get("crash_into") or None
         if crash == key or (crash and crash not in actors and crash not in props):
@@ -553,8 +571,11 @@ def build(take, scenario):
             moves = "still"
         # What is smashed needs no gesture of its own: the blow is one.
         gestures = {kind: (when, place) for who, kind, when, place, what in acts if who == key and what not in (item.get("smashes") or [])}
-        if actor["human"] and moves == "still" and gestures and not _seated(actor):
-            moves, item["speed_mps"] = "walk", 0.0   # on their feet, in place
+        turns = _turns(actor, take["authored"].get(key, []), spots) if actor["human"] else []
+        if turns:
+            gestures.pop("face", None)   # the storyboard says when this person turns and where to
+        if actor["human"] and moves == "still" and (gestures or turns or risen) and not _seated(actor):
+            moves, item["speed_mps"], item["start_s"] = "walk", 0.0, 0.0   # on their feet, in place
         limits = {"walk": (0.0, 8.0, 1.4), "drive": (0.5, 70.0, 12.0), "fly": (1.0, 400.0, 45.0), "still": (0, 0, 0)}[moves]
         speed = _finite(item.get("speed_mps"), limits[2], limits[0], limits[1])
         length = 2 * max(actor["half"][0], actor["half"][2])
@@ -573,7 +594,7 @@ def build(take, scenario):
             "through": sorted(through), "chase": order.index(chase) if chase else -1,
             "fall": falls.get(key, NEVER), "gone": gone.get(key, NEVER), "route": route, "actor": actor,
             "carrier": order.index(carried[key]) if key in carried else -1,
-            "face": gestures.get("face") or _toward(gestures.get("reach"), route[-1] if route else actor["center"], solids)
+            "turns": turns, "face": gestures.get("face") or _toward(gestures.get("reach"), route[-1] if route else actor["center"], solids)
                     or (NEVER, [0.0, 0.0, 0.0]),
             "reach": gestures.get("reach") or (NEVER, [0.0, 0.0, 0.0])})
     plan["shots"] = _shots(take, scenario, plan, actors, order)
@@ -715,6 +736,11 @@ def _ledges(prop):
     return points, triangles
 
 
+def _faces(actor):
+    rows = sorted([row for row in (*actor["turns"], actor["face"]) if row[0] < NEVER], key=lambda row: row[0])
+    return [len(rows), *(x for when, place in rows for x in (when, *place))]
+
+
 def take_text(take, plan):
     """The complete input of `action_previs`."""
     space = take["space"]
@@ -738,7 +764,7 @@ def take_text(take, plan):
     for a in plan["actors"]:
         b = a["actor"]
         out.append(_join(a["moves"], a["body"], b["center"], b["half"], b["right"], b["up"], b["forward"], a["speed"], a["thrust"], a["ahead"],
-                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], a["face"], a["reach"], len(a["route"])))
+                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], _faces(a), a["reach"], len(a["route"])))
         out += [_join(p) for p in a["route"]]
         out += [_join(len(a["through"]), a["through"]), _join(len(a["blows"])), *(_join(b) for b in a["blows"])]
         if a["body"] == 4:
@@ -879,9 +905,11 @@ def _judge(keys, shot, take, plan, motion, solids):
     moments = [shot["start"] + (shot["end"] - shot["start"]) * (n + 0.5) / 12 for n in range(12)]
     for t in moments:
         mark = track[min(len(track) - 1, round(t * fps))][:3]
+        # A close view of a face shows the person as well as a full figure does.
+        parts = [[mark[0], mark[1] + rise * body["half"][1], mark[2]] for rise in ((0.84, 0.45, 0.0) if body["human"] else (0.0,))]
         x, y, z, *look, fov = _on_keys(keys, t)
         eye, far = [x, y, z], math.dist([x, y, z], mark) or 0.01
-        clear += not any(inside(s, eye, 0.05) for s in solids) and sees(solids, eye, mark, thin=thin)
+        clear += not any(inside(s, eye, 0.05) for s in solids) and any(sees(solids, eye, part, thin=thin) for part in parts)
         tall = math.tan(math.radians(fov) / 2)
         size += max(body["half"]) / (far * tall)
         ahead = [b - a for a, b in zip(eye, look)]
@@ -890,9 +918,12 @@ def _judge(keys, shot, take, plan, motion, solids):
         flat = math.hypot(ahead[0], ahead[2]) or 1e-6
         right = (-ahead[2] / flat, 0.0, ahead[0] / flat)
         up = (right[1] * ahead[2] - right[2] * ahead[1], right[2] * ahead[0] - right[0] * ahead[2], right[0] * ahead[1] - right[1] * ahead[0])
-        to = [b - a for a, b in zip(eye, mark)]
-        depth, across, above = (sum(p * q for p, q in zip(to, axis)) for axis in (ahead, right, up))
-        framed += depth > 0 and abs(above) < 0.8 * depth * tall and abs(across) < 0.75 * depth * tall * aspect
+        shown = False
+        for part in parts:
+            to = [b - a for a, b in zip(eye, part)]
+            depth, across, above = (sum(p * q for p, q in zip(to, axis)) for axis in (ahead, right, up))
+            shown = shown or depth > 0 and abs(above) < 0.8 * depth * tall and abs(across) < 0.75 * depth * tall * aspect
+        framed += shown
     return clear / 12, framed / 12, size / 12
 
 
@@ -923,6 +954,12 @@ def follow_storyboard(take, plan, motion):
             notes.append(f"план {number + 1}: камера раскадровщика не читается, взята запасная")
             continue
         clear, framed, size = _judge(keys, shot, take, plan, motion, solids)
+        if framed < 0.7 and not plan["actors"][shot["subject"]]["route"]:
+            # Nobody has to be followed here, so the storyboard may well look at somebody else.
+            others = [(_judge(keys, {**shot, "subject": n}, take, plan, motion, solids), n) for n, a in enumerate(plan["actors"]) if a["carrier"] < 0]
+            best, n = max(others, key=lambda pair: (pair[0][1], pair[0][0]))
+            if best[1] >= 0.7:
+                (clear, framed, size), shot["subject"] = best, n
         if clear < 0.5 or (framed < 0.7 and size < 0.05) or size < 0.02:
             notes.append(f"план {number + 1}: камера раскадровщика теряет героя, взята запасная")
             continue
