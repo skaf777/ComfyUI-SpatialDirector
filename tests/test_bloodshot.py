@@ -19,9 +19,11 @@ from spatial_director.camera import read_camera
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "bloodshot_service"))
 import cinema  # noqa: E402
+import openings  # noqa: E402
 import planner  # noqa: E402
 import sculptor  # noqa: E402
 import service  # noqa: E402
+import survey  # noqa: E402
 
 try:
     from spatial_director.bloodshot import nodes
@@ -334,26 +336,29 @@ class ServiceTests(unittest.TestCase):
         self.assertIsNone(sculptor.checked({"seen": True, "parts": [dict(corner, points=[[0, 0], [1, 1], [1, 0], [0, 1]])]}))
 
     def test_a_set_is_modelled_once_and_plain_shapes_stay_without_it(self):
-        self.take.update(photos=[["jpeg", "AA=="]], decor_seed=0)
+        dot = __import__("base64").b64encode(sculptor.png(bytes(64 * 36), 64, 36)).decode()
+        self.take.update(photos=[["png", dot]], decor_seed=0)
         plain, asked = json.dumps(self.take["props"]), []
 
         def ask(messages, form):
             asked.append(messages)
+            if "known" in form["properties"]:
+                return json.dumps({"known": [], "extra": []})
             part = {"shape": "cylinder", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}
-            return json.dumps({"things": [{"id": key, "seen": True, "look": "", "same_as": "", "front": "+z", "parts": [part]}
-                                          for key in form["properties"]["things"]["items"]["properties"]["id"]["enum"]], "missing": ["колонна"]})
+            return json.dumps({"things": [{"id": key, "seen": True, "look": "", "same_as": "", "front": "+z", "glass": False, "parts": [part]}
+                                          for key in form["properties"]["things"]["items"]["properties"]["id"]["enum"]]})
 
         with tempfile.TemporaryDirectory() as name:
             run = lambda take: sculptor.dress(take, take["photos"], take["decor_seed"], Path(name), ask, lambda meshes: "AA==", lambda text: None)
-            self.assertIn("колонна", run(self.take)[1])
-            self.assertEqual(len(asked), 2)   # a model and one look at it
+            self.assertIn("не нашёл, откуда снято", run(self.take)[1])
+            self.assertEqual(len(asked), 3)   # the photograph, a model and one look at it
             self.assertEqual(asked[0][1]["content"][0]["type"], "image_url")
             made, self.take["props"] = self.take["props"], json.loads(plain)
             self.assertIn("из прошлого раза", run(self.take)[0])
-            self.assertEqual((len(asked), self.take["props"][0]["mesh"]), (2, made[0]["mesh"]))
+            self.assertEqual((len(asked), self.take["props"][0]["mesh"]), (3, made[0]["mesh"]))
             self.take["decor_seed"] = 1
             run(self.take)
-            self.assertEqual(len(asked), 4)
+            self.assertEqual(len(asked), 6)
 
             class Blind:
                 def write(self, *args):
@@ -363,6 +368,49 @@ class ServiceTests(unittest.TestCase):
             service.dress(None, Blind(), self.take, Path(name), lambda text: None)
         self.assertEqual(json.dumps(self.take["props"]), plain)
         self.assertIn("картинки выключены", self.take["notes"][0])
+
+    def test_doors_and_windows_are_holes_in_a_wall(self):
+        for yaw, size in ((0.0, [5, 2, 0.1]), (90.0, [5, 2, 0.1]), (0.0, [0.1, 2, 5])):
+            wall = {"id": "w", "kind": "wall", "solids": [{"shape": "box", "center": [1, 2, 3], "half": size, "yaw": yaw}], "mesh": {"v": [], "t": []}}
+            door = {"center": [1, 1, 3], "half": [1, 1, 0.1] if (yaw == 0) == (size[0] == 5) else [0.1, 1, 1], "yaw": 0.0}
+            far = {"center": [1, 1, 9], "half": [1, 1, 0.1], "yaw": 0.0} if door["half"][0] == 1 else {"center": [9, 1, 3], "half": [0.1, 1, 1], "yaw": 0.0}
+            openings.carve({"props": [wall], "openings": [door, far]})
+            across = (lambda a, y: [[1 + a, y, 2], [1 + a, y, 4]]) if door["half"][0] == 1 else (lambda a, y: [[0, y, 3 + a], [2, y, 3 + a]])
+            open_to = lambda a, y: planner.sees(wall["solids"], *across(a, y))
+            self.assertEqual([open_to(0, 1), open_to(0, 3), open_to(3, 1), open_to(-3, 1)], [True, False, False, False])
+            self.assertEqual(len(wall["mesh"]["t"]), 12 * len(wall["solids"]))
+
+    def test_a_photograph_tells_where_it_was_taken_and_where_things_stand(self):
+        box = lambda x, z, w, h, d, kind="prop": {"kind": kind, "center": [x, h / 2, z], "half": [w / 2, h / 2, d / 2], "yaw": 0.0}
+        things = {"a": box(-3, 1, 1, 1.3, 1, "human"), "b": box(0, 0, 0.6, 1.3, 0.6, "human"), "c": box(3, 1, 1, 0.8, 1), "d": box(1.5, 2, 1, 0.5, 1)}
+        true = [3.0, 2.2, 7.0, math.radians(205), -0.2, 0.0]
+        basis = survey.axes(true)
+
+        def frame(item):
+            places = [survey.seen_at(true, basis, p) for p in survey.corners(item)]
+            return [min(p[0] for p in places), min(p[1] for p in places), max(p[0] for p in places), max(p[1] for p in places)]
+
+        view, error = survey.photographer({key: frame(item) for key, item in things.items()}, things, 2.2)
+        self.assertLess(error, 0.01)
+        self.assertLess(math.dist(view[:3], true[:3]), 0.3)
+        sofa = box(0.5, -4, 2, 1, 1)
+        item = {"name": "sofa", "look": "", "frame": frame(sofa), "stands": "floor", "base_visible": True, "width_m": 2.2, "height_m": 1, "depth_m": 1,
+                "faces": "camera", "seat_of": "", "at": "", "behind": ""}
+        found = survey.locate(item, view, 2.2, 0.0, {}, 0.0, 1)
+        self.assertLess(math.dist(found["center"], sofa["center"]), 0.9)
+        # A wall between the camera and that place keeps the thing in the room.
+        wall = {"center": [0, 2, -2], "half": [20, 2, 0.1], "yaw": 0.0}
+        survey.push(found, view, 0.0, [wall], 0.0)
+        self.assertGreater(found["center"][2], -2)
+
+    def test_glass_becomes_a_frame(self):
+        model = sculptor.checked({"seen": True, "glass": True, "parts": [{"shape": "box", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}]})
+        rail = {"id": "rail", "kind": "prop", "center": [0, 0.55, 9], "half": [6, 0.55, 0.04], "yaw": 0.0}
+        sculptor._put(rail, model, [])
+        self.assertTrue(rail["clear"])
+        points = np.array(rail["mesh"]["v"])
+        self.assertTrue(np.allclose(points.max(axis=0), [6, 1.1, 9.04], atol=1e-3))
+        self.assertTrue(planner.sees(sculptor.solids_of(model, rail), [0.0, 0.6, 12], [0.0, 0.6, 5], grow=0.0))
 
     def test_somebody_at_seat_height_sits(self):
         man = {"human": True, "center": [0, 0.9, 0], "half": [0.25, 0.43, 0.25], "ground": 0.0}

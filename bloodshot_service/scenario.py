@@ -134,7 +134,7 @@ def user_text(take):
                      f"{_spot(item['center'])}, size {size[0]:.1f} x {size[1]:.1f} x {size[2]:.1f}, facing {item['yaw']:.0f} deg"
                      + (f", {item['about']}" if item["about"] else ""))
     lines += ["", "SOLIDS (footprint x from..to, z from..to, height from..to)"]
-    solids = sorted(take["props"], key=lambda item: -item["half"][0] * item["half"][1] * item["half"][2])
+    solids = sorted((item for item in take["props"] if not item.get("far")), key=lambda item: -item["half"][0] * item["half"][1] * item["half"][2])
     for item in solids[:120]:
         low, high = item["low"], item["high"]
         lines.append(f"- id {item['id']}: {item['name']}, x {low[0]:.1f}..{high[0]:.1f}, z {low[2]:.1f}..{high[2]:.1f}, "

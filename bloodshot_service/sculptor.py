@@ -5,6 +5,7 @@ everything, so a badly seen picture can spoil the look of a chair but never the 
 One thing is modelled once: what was made is kept in a folder and used again in every take with the same photographs.
 """
 
+import base64
 import hashlib
 import json
 import math
@@ -12,10 +13,12 @@ import random
 import struct
 import zlib
 
-VERSION = 1
+import survey
+
+VERSION = 2
 SHAPES = ("box", "cylinder", "ellipsoid", "arc", "frame", "lathe", "outline", "plant")
 FRONTS = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}
-MAX_THINGS, BATCH, MAX_PARTS, SMALLEST = 30, 5, 14, 0.25
+MAX_THINGS, BATCH, MAX_PARTS, SMALLEST = 20, 5, 14, 0.25
 SEGMENTS = 32
 
 
@@ -29,12 +32,11 @@ def schema(ids):
               "points": {"type": "array", "items": pair, "maxItems": 24}}
     part = {"type": "object", "properties": fields, "required": ["shape", "x", "y", "z", "w", "h", "d"], "additionalProperties": False}
     thing = {"type": "object", "properties": {
-        "id": {"type": "string", "enum": ids}, "seen": {"type": "boolean"}, "look": text, "same_as": {"type": "string", "enum": ["", *ids]},
+        "id": {"type": "string", "enum": ids}, "seen": {"type": "boolean"}, "look": text, "glass": {"type": "boolean"}, "same_as": {"type": "string", "enum": ["", *ids]},
         "front": {"type": "string", "enum": list(FRONTS)}, "parts": {"type": "array", "items": part, "maxItems": MAX_PARTS}},
-        "required": ["id", "seen", "look", "same_as", "front", "parts"], "additionalProperties": False}
-    return {"type": "object", "properties": {"things": {"type": "array", "items": thing, "minItems": 1, "maxItems": len(ids)},
-                                              "missing": {"type": "array", "items": text, "maxItems": 8}},
-            "required": ["things", "missing"], "additionalProperties": False}
+        "required": ["id", "seen", "look", "glass", "same_as", "front", "parts"], "additionalProperties": False}
+    return {"type": "object", "properties": {"things": {"type": "array", "items": thing, "maxItems": len(ids)}},
+            "required": ["things"], "additionalProperties": False}
 
 
 SYSTEM = """You are a set modeller. You see photographs of one place and a list of the things that stand in it, each with the size of \
@@ -66,9 +68,10 @@ RULES
 - look: the form in a few words, first, before the parts.
 - same_as: the id of a listed thing of the same form; then parts is []. Otherwise "".
 - front: which side of the box is the front of the thing in the room. Keep +z unless photographs and plan clearly show another side.
-- 2 to 8 parts for most things. Walls and floors with nothing special about them: one box.
-- Glass is not modelled: only its frame.
-- missing: large things that the photographs show and the list does not have, in Russian, a few words each. Otherwise [].
+- 3 to 10 parts for most things. One single box is an answer only for plain walls, floors and slabs, never for furniture, plants or machines.
+- glass: true for what one looks through: glass railings, glass walls, sliding doors, windows, also when no photograph shows them. Model only
+  their frame: posts, rails, borders. Never a closed board.
+- A thing that lies under "seen in the photographs" was found there; its size is an estimate, its look is described. Model it after the photograph.
 
 Answer with JSON only."""
 
@@ -133,7 +136,7 @@ def _rounded(hx, hz, r):
 
 def _box(hx, hy, hz, part):
     soft, taper = _num(part, "round", 0, 0, 1), _num(part, "taper", 1, 0.05, 2)
-    edge = soft * 0.9 * min(hx, hy, hz)
+    edge = soft * 0.55 * min(hx, hy, hz)
     # The corners stay rounder than the bevel is wide, so the rings never fold.
     plan = min(0.98 * min(hx, hz), max(1.3 * edge, soft * 0.9 * min(hx, hz)))
     levels = [(-hy, 0.0), (hy, 0.0)] if edge < 1e-4 else (
@@ -290,7 +293,7 @@ def build(parts, size):
     """Triangles of a thing in metres about the centre of its box, wound outwards and stretched to fill the box exactly."""
     points, triangles = [], []
     for part in parts[:MAX_PARTS]:
-        half = [max(0.004, _num(part, name, 1, 0.01, 1.2) * whole / 2) for name, whole in zip("whd", size)]
+        half = [max(0.004, _num(part, name, 1, 0.002, 1.2) * whole / 2) for name, whole in zip("whd", size)]
         mesh, faces = MAKERS[part["shape"]](*half, part)
         if part["shape"] != "plant" and _volume(mesh, faces) < 0:
             faces = [[a, c, b] for a, b, c in faces]
@@ -311,23 +314,62 @@ def build(parts, size):
     return [[((p[k] - low[k]) / (high[k] - low[k]) - 0.5) * size[k] for k in range(3)] for p in points], triangles
 
 
+def glazing(size):
+    """A glass wall or railing without its glass: rails, and posts about every metre and a half."""
+    flat = size[0] >= size[2]
+    length = max(size[0], size[2])
+    count = 2 * round(length / 3.2) + 1   # an odd number of panes keeps a post out of the middle
+    thin, low = min(1.0, 0.05 / length), min(0.3, 0.06 / size[1])
+    bar = lambda at, y, share, high: {"shape": "box", "x": at if flat else 0.5, "y": y, "z": 0.5 if flat else at, "w": share if flat else 1, "h": high, "d": 1 if flat else share}
+    posts = [bar(thin / 2 + (1 - thin) * k / count, 0.5, thin, 1) for k in range(count + 1)]
+    return [bar(0.5, 1 - low / 2, 1, low), bar(0.5, low / 2, 1, low), *posts]
+
+
 def checked(thing):
-    """The usable part of an answer about one thing: {"look", "front", "parts"} or None."""
+    """The usable part of an answer about one thing, or None."""
     parts = [part for part in thing.get("parts") or [] if isinstance(part, dict) and part.get("shape") in MAKERS]
+    glass = thing.get("glass") is True
+    if glass and (len(parts) < 2 or thing.get("seen") is False):
+        return {"look": "", "front": "+z", "glass": True, "parts": []}   # `glazing` fits it to its size
     if thing.get("seen") is False or not parts:
         return None
     try:
         build(parts, [1.0, 1.0, 1.0])
     except (ValueError, TypeError, IndexError, ZeroDivisionError):
-        return None
-    return {"look": str(thing.get("look") or "")[:200], "front": thing.get("front") if thing.get("front") in FRONTS else "+z", "parts": parts[:MAX_PARTS]}
+        return {"look": "", "front": "+z", "glass": True, "parts": []} if glass else None
+    return {"look": str(thing.get("look") or "")[:200], "front": thing.get("front") if thing.get("front") in FRONTS else "+z", "glass": glass, "parts": parts[:MAX_PARTS]}
+
+
+def _fitted(model, prop):
+    """(parts, size they are built in, turn of that box) of a model for one thing."""
+    size, side = _size(prop), FRONTS[model["front"]]
+    return model["parts"] or glazing(size), [size[2], size[1], size[0]] if side % 180 else size, prop["yaw"] + side
+
+
+def solids_of(model, prop):
+    """Upright boxes around the parts, for cameras and feet: the thing is not one closed block."""
+    parts, size, yaw = _fitted(model, prop)
+    c, s, result = math.cos(math.radians(yaw)), math.sin(math.radians(yaw)), []
+    for part in parts:
+        x, y, z = ((_num(part, name, 0.5, 0, 1) - 0.5) * whole for name, whole in zip("xyz", size))
+        w, h, d = (_num(part, name, 1, 0.01, 1.2) * whole for name, whole in zip("whd", size))
+        rows = [(x, y, z, w, h, d)]
+        if part["shape"] == "plant":
+            rows = [(x, y, z, w * 0.5, h * 0.7, d * 0.5)]
+        elif part["shape"] == "frame":
+            border = _num(part, "thickness", 0.15, 0.02, 0.9) * min(w, h) / 2
+            rows = [(x - w / 2 + border / 2, y, z, border, h, d), (x + w / 2 - border / 2, y, z, border, h, d), (x, y + h / 2 - border / 2, z, w, border, d)]
+        for a, b, e, w, h, d in rows:
+            result.append({"shape": "box", "yaw": yaw, "half": [w / 2, h / 2, d / 2],
+                           "center": [prop["center"][0] + a * c + e * s, prop["center"][1] + b, prop["center"][2] - a * s + e * c]})
+    return result
 
 
 def mesh_of(model, prop):
     """The model as a mesh of the scene, in place of the plain primitive of the map."""
-    size, side = _size(prop), FRONTS[model["front"]]
-    points, triangles = build(model["parts"], [size[2], size[1], size[0]] if side % 180 else size)
-    turn, c = math.radians(prop["yaw"] + side), prop["center"]
+    parts, size, yaw = _fitted(model, prop)
+    points, triangles = build(parts, size)
+    turn, c = math.radians(yaw), prop["center"]
     return {"v": [[round(c[0] + x * math.cos(turn) + z * math.sin(turn), 4), round(c[1] + y, 4), round(c[2] - x * math.sin(turn) + z * math.cos(turn), 4)]
                   for x, y, z in points], "t": triangles}
 
@@ -341,72 +383,147 @@ def png(pixels, width, height):
 
 
 REVIEW = """The last picture shows your clay models from the front at an angle, in this order from left to right: {order}.
-Compare each with the photographs as a sculptor does: overall silhouette first, then curves and openings, then proportions. Correct what
-a viewer would notice and send the complete JSON again for all of them, including those that are already right."""
+Compare each with the photographs as a sculptor does: overall silhouette first, then curves and openings, then proportions. Send the JSON
+again with only those things that you correct, each complete with all its parts. When all are right, things is []."""
 
 
 # --- the whole job ----------------------------------------------------------------------------------------------------
 def chosen(props):
-    """The things worth modelling, the largest first."""
-    big = [prop for prop in props if sorted(prop["half"])[2] * 2 >= SMALLEST and sorted(prop["half"])[1] * 2 >= 0.1]
+    """The things worth modelling, the largest first. A wall with doors and windows is already more than a plain shape."""
+    big = [prop for prop in props if not prop.get("carved") and sorted(prop["half"])[2] * 2 >= SMALLEST and sorted(prop["half"])[1] * 2 >= 0.1]
     return sorted(big, key=lambda prop: -prop["half"][0] * prop["half"][1] * prop["half"][2] - sorted(prop["half"])[2])[:MAX_THINGS]
 
 
+def picture_size(kind, data):
+    """Width and height of a JPEG or PNG in base64."""
+    raw = base64.b64decode(data)
+    if raw[:4] == b"\x89PNG":
+        return struct.unpack(">II", raw[16:24])
+    at = 2
+    while at + 9 < len(raw) and raw[at] == 0xFF:
+        mark, length = raw[at + 1], struct.unpack(">H", raw[at + 2:at + 4])[0]
+        if 0xC0 <= mark <= 0xCF and mark not in (0xC4, 0xC8, 0xCC):
+            high, wide = struct.unpack(">HH", raw[at + 5:at + 9])
+            return wide, high
+        at += 2 + length
+    raise ValueError("not a picture")
+
+
 def _ask(ask, messages, batch, log):
-    """One answer as {id: model}, and what the map lacks."""
+    """One answer as {id: model}, and its text."""
     try:
         answer = ask(messages, schema([prop["id"] for prop in batch]))
         log(f"set: {answer}")
         data = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
     except ValueError:
-        return {}, [], ""
+        return {}, ""
     things = {t["id"]: t for t in data.get("things") or [] if isinstance(t, dict) and isinstance(t.get("id"), str)}
     models = {key: checked(thing) for key, thing in things.items()}
     for key, thing in things.items():
         if models[key] is None and models.get(thing.get("same_as")):
             models[key] = dict(models[thing["same_as"]], front=thing.get("front") if thing.get("front") in FRONTS else "+z")
-    missing = data.get("missing")
-    return models, [str(item)[:80] for item in missing if item][:8] if isinstance(missing, list) else [], answer
+    return models, answer
+
+
+def _plan_key(take):
+    """The standing set of the map; the people change from take to take, the place does not."""
+    rows = sorted([prop["name"], *(round(v, 1) for v in (*prop["center"], *prop["half"]))] for prop in take["props"])
+    return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
+
+
+def _extras(take, images, kept, ask, log, notes):
+    """What the photographs add to the map, as props; kept with the photographs for the next takes."""
+    plan = _plan_key(take)
+    if kept.get("plan") != plan:
+        groups, kept["tall"] = [], {}
+        for number, photo in enumerate(images):
+            try:
+                found = survey.survey(take, photo, picture_size(*photo), ask, log)
+            except ValueError:
+                found = None
+            groups.append(found[0] if found else [])
+            if found:
+                kept["tall"].update({name: max(height, kept["tall"].get(name, 0)) for name, height in found[1].items()})
+            else:
+                notes.append(f"фото {number + 1}: не нашёл, откуда снято, новых предметов с него нет")
+        kept["extras"], kept["plan"] = survey.merge(groups), plan
+        for number, prop in enumerate(kept["extras"]):
+            prop["id"] = f"photo_{number + 1}"
+    for prop in take["props"]:   # as high as the photographs show it, on the same spot
+        if prop["id"] in kept["tall"]:
+            low = prop["center"][1] - prop["half"][1]
+            prop["half"] = [prop["half"][0], kept["tall"][prop["id"]] / 2, prop["half"][2]]
+            prop["center"] = [prop["center"][0], low + prop["half"][1], prop["center"][2]]
+    people = {actor["id"]: actor for actor in take["actors"]}
+    result = []
+    for prop in json.loads(json.dumps(kept["extras"])):
+        seat = people.get(prop.get("seat"))
+        if seat:   # a chair goes where its person sits in this take
+            prop["center"][0], prop["center"][2], prop["yaw"] = seat["center"][0], seat["center"][2], seat["yaw"]
+        result.append(prop)
+    return result
+
+
+def _put(prop, model, actors):
+    """Give a thing its modelled form, and to what the photographs added also a body."""
+    prop["mesh"], prop["sculpted"] = mesh_of(model, prop), True
+    prop["clear"] = bool(prop.get("clear") or model.get("glass"))
+    if prop.get("photo"):
+        points = prop["mesh"]["v"]
+        prop["low"], prop["high"] = ([f(p[k] for p in points) for k in range(3)] for f in (min, max))
+        prop["solids"] = [] if prop["far"] or prop.get("seat") else solids_of(model, prop)
+        if any(survey.overlap(dict(actor, yaw=actor["yaw"]), solid) > 0 for actor in actors for solid in prop["solids"]):
+            prop["solids"] = []
 
 
 def dress(take, images, seed, folder, ask, show, log):
-    """Replace the plain primitives of the take by models after the photographs. Returns notes for the person.
+    """Replace the plain primitives of the take by models after the photographs and add what the map lacks.
 
     `ask(messages, schema)` returns the text of the language model, `show(meshes)` a PNG of meshes side by side as base64."""
     key = hashlib.sha256(json.dumps([VERSION, seed, images]).encode()).hexdigest()[:24]
-    store = folder / f"{key}.json"
+    store, notes = folder / f"{key}.json", []
     try:
         kept = json.loads(store.read_text())
     except (OSError, ValueError):
-        kept = {"models": {}, "missing": []}
-    models, wanted, fresh = kept["models"], chosen(take["props"]), 0
+        kept = {"models": {}, "extras": [], "plan": "", "tall": {}}
+
+    def save():
+        folder.mkdir(parents=True, exist_ok=True)
+        store.write_text(json.dumps(kept, ensure_ascii=False))
+
+    extras = _extras(take, images, kept, ask, log, notes)
+    save()
+    models, mine, fresh = kept["models"], chosen(take["props"]), 0
+    wanted = mine + extras
     new = list({signature(prop): prop for prop in wanted if signature(prop) not in models}.values())
     for start in range(0, len(new), BATCH):
         batch = new[start:start + BATCH]
-        order = "PLAN OF THE PLACE\n" + "\n".join(map(_line, wanted)) + "\n\nMODEL THESE NOW\n" + "\n".join(map(_line, batch))
+        order = "PLAN OF THE PLACE\n" + "\n".join(map(_line, mine))
+        if extras:
+            order += "\n\nSEEN IN THE PHOTOGRAPHS\n" + "\n".join(map(_line, extras))
+        order += "\n\nMODEL THESE NOW\n" + "\n".join(map(_line, batch))
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [*_pictures(images), {"type": "text", "text": order}]}]
-        found, missing, answer = _ask(ask, messages, batch, log)
+        found, answer = _ask(ask, messages, batch, log)
         ready = [prop for prop in batch if found.get(prop["id"])]
         if ready:
-            picture = show([build(found[prop["id"]]["parts"], _size(prop) if FRONTS[found[prop["id"]]["front"]] % 180 == 0 else _size(prop)[::-1]) for prop in ready])
+            picture = show([build(*_fitted(found[prop["id"]], prop)[:2]) for prop in ready])
             review = REVIEW.format(order=", ".join(prop["id"] for prop in ready))
-            better, _, _ = _ask(ask, [*messages, {"role": "assistant", "content": answer},
-                                      {"role": "user", "content": [*_pictures([["png", picture]]), {"type": "text", "text": review}]}], batch, log)
+            better, _ = _ask(ask, [*messages, {"role": "assistant", "content": answer},
+                                   {"role": "user", "content": [*_pictures([["png", picture]]), {"type": "text", "text": review}]}], batch, log)
             found.update({name: model for name, model in better.items() if model})
         if answer:
             for prop in batch:
                 models[signature(prop)] = found.get(prop["id"])
                 fresh += bool(found.get(prop["id"]))
-            kept["missing"] = list(dict.fromkeys([*kept["missing"], *missing]))[:8]
-            folder.mkdir(parents=True, exist_ok=True)
-            store.write_text(json.dumps(kept, ensure_ascii=False))
-    done = 0
+            save()
+    done = added = 0
     for prop in wanted:
         model = models.get(signature(prop))
         if model:
-            prop["mesh"], prop["sculpted"] = mesh_of(model, prop), True
-            done += 1
-    notes = [f"декорация по фото: вылеплено {done} из {len(wanted)} предметов" + ("" if fresh else ", взято из прошлого раза" if done else "")]
-    if kept["missing"]:
-        notes.append("на фото есть, а на карте нет: " + ", ".join(kept["missing"]))
+            _put(prop, model, take["actors"])
+            done, added = done + (not prop.get("photo")), added + bool(prop.get("photo"))
+    take["props"] += [prop for prop in extras if prop.get("sculpted")]
+    notes.insert(0, f"декорация по фото: вылеплено {done} из {len(mine)} предметов карты" + ("" if fresh else ", взято из прошлого раза" if done else ""))
+    if added:
+        notes.insert(1, f"добавлено с фото {added}: " + ", ".join(prop["name"] for prop in extras if prop.get("sculpted")))
     return notes

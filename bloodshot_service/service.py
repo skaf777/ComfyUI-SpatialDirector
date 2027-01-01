@@ -28,6 +28,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cinema  # noqa: E402
+import openings  # noqa: E402
 import planner  # noqa: E402
 import scenario  # noqa: E402
 import sculptor  # noqa: E402
@@ -102,6 +103,7 @@ def read_take(document):
                 if points:
                     take["props"].append(dict(item, low=[min(p[k] for p in points) for k in range(3)],
                                               high=[max(p[k] for p in points) for k in range(3)]))
+        openings.carve(take)
         postures = {c.get("char_id"): c.get("posture") for c in document["scene"].get("characters") or [] if isinstance(c, dict)}
         for actor in take["actors"]:
             actor["posture"] = postures.get(actor["id"])

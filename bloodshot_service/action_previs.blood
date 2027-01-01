@@ -762,6 +762,8 @@ priv fn fill(mut c: Clay, a: bloodshot.V3, b: bloodshot.V3, d: bloodshot.V3, ton
     if area > -0.000001 { return }
     let gx = ((b.z - a.z)*(d.y - a.y) - (d.z - a.z)*(b.y - a.y)) / area
     let gy = ((d.z - a.z)*(b.x - a.x) - (b.z - a.z)*(d.x - a.x)) / area
+    let near = maxf(a.z, maxf(b.z, d.z))
+    let far = minf(a.z, minf(b.z, d.z))
     let top = maxf(minf(a.y, minf(b.y, d.y)), 0.0)
     let low = minf(maxf(a.y, maxf(b.y, d.y)), c.h.to_f32())
     if low <= top { return }
@@ -786,7 +788,9 @@ priv fn fill(mut c: Clay, a: bloodshot.V3, b: bloodshot.V3, d: bloodshot.V3, ton
         let row = y*c.w
         let iz = a.z + gx*(x0.to_f32() + 0.5 - a.x) + gy*(py - a.y)
         for i in (row + x0)..(row + x1) {
-            if iz > c.iz[i] { c.iz[i] = iz; c.tone[i] = tone }
+            // Slopes of a sliver are mostly rounding; no point of it is nearer or farther than its corners.
+            let z = minf(maxf(iz, far), near)
+            if z > c.iz[i] { c.iz[i] = z; c.tone[i] = tone }
             iz = iz + gx
         }
     }
@@ -820,7 +824,7 @@ priv fn draw(mut c: Clay, e: Eye, m: bloodshot.Mesh3D, xf: bloodshot.Transform3D
         let b = pts[m.indices[t*3 + 1].to_u64()]
         let d = pts[m.indices[t*3 + 2].to_u64()]
         if a.z < near && b.z < near && d.z < near { continue }
-        let n = unit_or(b.sub(a).cross(d.sub(a)), v(0.0, 0.0, 0.0))
+        let n = unit_or(b.sub(a).mul(1000.0).cross(d.sub(a).mul(1000.0)), v(0.0, 0.0, 0.0))   // millimetres: a tiny facet has a side too
         if n.dot(a) <= 0.0 { continue }
         // Camera axes (right, up, forward) are left-handed, so the world normal flips.
         let world = e.x.mul(-n.x).add(e.y.mul(-n.y)).add(e.z.mul(-n.z))

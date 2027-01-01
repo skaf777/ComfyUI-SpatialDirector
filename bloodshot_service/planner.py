@@ -5,6 +5,7 @@ import math
 
 import breaking
 import cinema
+import openings
 
 MOVES = {"still": 0, "fly": 1, "drive": 2, "walk": 3}
 BODIES = {"block": 0, "ship": 1, "car": 2, "person": 3}
@@ -468,12 +469,16 @@ def break_slabs(take, plan, motion):
             fast = math.dist(track[n][:3], track[max(0, n - 1)][:3]) * fps
             push = 4.2 + 0.7 * fast if person else 4.0 + 0.6 * fast
             prop = take["props"][index[key]]
+            rest = [s for s in mine if s is not solid]
             pieces, stay, boxes = breaking.shatter(solid, middle, radius, way, push, when, _tone(prop, index[key]), number * 31 + order)
             plan["pieces"] += pieces
+            whole = openings.meshes(rest)   # the other parts of a wall with doors and windows stay as they are
+            stay["t"] += [[n + len(stay["v"]) for n in face] for face in whole["t"]]
+            stay["v"] += whole["v"]
             others = [s for s in plan["solids"] if s["prop"] not in actor["through"] or s["prop"] != index[key] and take["props"][s["prop"]]["kind"] == "wall"]
             plan["quiet"][key] = when
             plan["extra"].append({"name": prop["name"], "mesh": stay, "center": prop["center"], "half": prop["half"], "from": when,
-                                  "tone": _tone(prop, index[key]), "solids": boxes + [s for s in mine if s is not solid]})
+                                  "tone": _tone(prop, index[key]), "solids": boxes + rest})
             for item in breaking.fixed_to(take["props"], solid, key):
                 a, b, _ = breaking.local(slab, item["center"])
                 if math.hypot((a - middle[0]) / radius[0], (b - middle[1]) / radius[1]) < 1.15 and item["id"] not in plan["quiet"]:
@@ -758,7 +763,9 @@ def take_text(take, plan):
         first = len(prop["mesh"]["v"])
         mesh = {"v": prop["mesh"]["v"] + points, "t": prop["mesh"]["t"] + [[n + first for n in t] for t in triangles]}
         loud, quiet = plan["gone"].get(prop["id"], NEVER), plan["quiet"].get(prop["id"], NEVER)
-        out.append(_join(_tone(prop, index), 0.0, min(loud, quiet), loud < quiet, prop["center"], prop["half"]) + "\n" + _mesh(mesh))
+        out.append(_join(_tone(prop, index), 0.0, min(loud, quiet), loud < quiet,
+                         # The distant view does not count for the haze, which follows the size of the place itself.
+                         plan["actors"][0]["actor"]["center"] if prop.get("far") else prop["center"], prop["half"]) + "\n" + _mesh(mesh))
     for prop in plan["extra"]:
         out.append(_join(prop["tone"], prop["from"], NEVER, False, prop["center"], prop["half"]) + "\n" + _mesh(prop["mesh"]))
     out.append(str(len(plan["pieces"])))

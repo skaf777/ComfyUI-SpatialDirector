@@ -96,6 +96,7 @@ class Scene:
         ends = [min(plan["gone"].get(p["id"], never), plan["quiet"].get(p["id"], never)) for p in take["props"]]
         self.solids = [(solid, 0.0, ends[solid["prop"]]) for solid in plan["solids"]]
         self.solids += [(solid, extra["from"], never) for extra in plan["extra"] for solid in extra["solids"]]
+        self.clear = {index for index, prop in enumerate(take["props"]) if prop.get("clear")}   # glass and seats hide nobody
         self.standing = {}
 
     def body(self, index):
@@ -286,6 +287,7 @@ def _quality(scene, shot, words, path, frames):
     before = None
     for n, (eye, aim) in zip(frames, path):
         solids, centre = scene.around(n), scene.row(index, n)[:3]
+        opaque = [solid for solid in solids if solid.get("prop") not in scene.clear]
         if words["size"] == "detail":
             marks = [scene.place(words["with"], n, centre)[0]]
         elif words["angle"] == "over_shoulder":
@@ -295,8 +297,8 @@ def _quality(scene, shot, words, path, frames):
         room = min(0.25, 0.3 * math.dist(eye, marks[0]))
         if any(scene.inside(solid, eye, room) for solid in solids):
             good -= 0.5
-        elif before is None or scene.sees(solids, before, eye, grow=0.0):
-            open_to = sum(scene.sees(solids, eye, mark, grow=0.02, thin=thin) for mark in marks) / len(marks)
+        elif before is None or scene.sees(opaque, before, eye, grow=0.0):
+            open_to = sum(scene.sees(opaque, eye, mark, grow=0.02, thin=thin) for mark in marks) / len(marks)
             others = [(scene.row(m, n)[:3], max(a["actor"]["half"])) for m, a in enumerate(scene.plan["actors"]) if m not in friends]
             good += open_to * (0.25 if covered(eye, marks[0], others) else 1.0)
         before = eye

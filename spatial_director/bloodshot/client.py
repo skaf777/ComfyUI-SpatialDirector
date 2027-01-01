@@ -32,7 +32,7 @@ from ..render import build_mesh, opaque_components, uses_visual_proxy, visual_pr
 REQUEST_SCHEMA = "spatialdirector.bloodshot_request/1"
 RESULT_SCHEMA = "spatialdirector.bloodshot_result/1"
 FPS = 24
-TIMEOUT_S = 900
+TIMEOUT_S = 1800
 MAX_ANSWER_BYTES = 2 << 30
 MAX_PHOTOS = 4
 PHOTO_SIDE = 1024
