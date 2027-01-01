@@ -178,7 +178,7 @@ def assemble(prop, models, build):
             solids.append(([(start + end) / 2, low + base / 2, 0.0], [long / 2, base / 2, deep / 2]))
         if not usable:
             continue
-        step = sum(kind["width_m"] for kind, _ in usable) / len(usable) * (1.0 if row["regular"] else 0.5)
+        step = sum(kind["width_m"] for kind, _ in usable) / len(usable) * (1.0 if row["regular"] else 0.75)
         count = max(1, min(MAX_PIECES, round(long / step)))
         for n in range(count):
             kind, model = usable[n % len(usable)]

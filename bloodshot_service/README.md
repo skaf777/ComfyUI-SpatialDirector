@@ -32,6 +32,9 @@ With photos on the `photo_` inputs of the node a language model that reads pictu
 4. `openings.py` - doors and windows of the map are holes in the walls; glass becomes a frame with posts.
 
 Furniture, vehicles and railings that the scene keeps among its characters are modelled too; while they stand they belong to the set.
+Plants are smooth masses without leaves: a lump for a bush, a stem with a crown for a palm. Past some amount of detail MiniMax H3 copies the guide video
+instead of the reference pictures, so the guide only says where something stands and how large it is.
+
 People and the furniture they use stay where the map has them. Where the map and a photo differ about the surroundings the photo counts.
 
 - 1 to 4 photos, each showing at least three things or people of the map. People in the photo help. One towards the room, one towards the view.

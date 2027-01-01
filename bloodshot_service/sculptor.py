@@ -9,7 +9,6 @@ import base64
 import hashlib
 import json
 import math
-import random
 import struct
 import zlib
 
@@ -61,7 +60,7 @@ PARTS
 - lathe: a turned body, for vases, lamps, table feet; points are [radius, height] from the bottom to the top, both 0 to 1.
 - outline: a flat silhouette cut from a board; points are its corners [across, up] in order around it, 0 to 1. axis z shows it to
   the front, x to the side, y from above. For curved ribs, canopies, stairs, irregular slabs.
-- plant: a bush, palm or tree of arching leaves that fills its part; round 0 is feathery palm leaves, 1 broad ones. trunk is the share of its height that
+- plant: a bush, palm or tree as one smooth mass that fills its part; round 0 is the hanging crown of a palm, 1 a full round one. trunk is the share of its height that
   is bare stem, 0 for what leaves from the ground, 0.3 to 0.6 for palms and trees. Put the pot under it.
 - turn, tilt and lean turn a part in degrees about the vertical, the left-right and the front-back axis. Leave out what you do not need.
 
@@ -259,41 +258,33 @@ def _outline(hx, hy, hz, part):
 
 
 def _plant(hx, hy, hz, part):
-    """Leaves that rise from one root and bow under their weight, on a bare stem if it has one; both sides are drawn, for a leaf has no inside."""
-    broad, stem, chance = _num(part, "round", 0.5, 0, 1), _num(part, "trunk", 0, 0, 0.8), random.Random(7)
-    count, steps, leaves = 20 if broad < 0.5 else 16, 8, []
-    for k in range(count):
-        a, share = 2 * math.pi * (k * 0.382 % 1), k / (count - 1)   # the inner leaves stand, the outer ones hang
-        climb, bow, length = math.radians(84 - 62 * share), math.radians(70 + 55 * chance.random()), 0.8 + 0.3 * chance.random()
-        out, up, rows = 0.03, 0.0, []
-        for s in range(steps + 1):
-            x = s / steps
-            w = (0.07 + 0.15 * broad) * math.sin(math.pi * min(0.97, 0.1 + 0.9 * x)) ** 0.7
-            if broad < 0.35 and s % 2:
-                w *= 0.45   # feathered edge
-            rows.append((out, up, w))
-            out, up = out + length / steps * math.cos(climb - bow * x), up + length / steps * math.sin(climb - bow * x)
-        leaves.append((a, rows))
-    low = min(up - w for _, rows in leaves for _, up, w in rows)
-    high, wide = max(up for _, rows in leaves for _, up, _ in rows), max(out for _, rows in leaves for out, _, _ in rows)
-    foot = -hy + 2 * hy * max(0.0, stem - 0.1)   # the crown hangs over the top of the stem
-    points, triangles = [], []
-    for a, rows in leaves:
-        first = len(points)
-        for out, up, w in rows:
-            for sign in (-1, 1):
-                points.append([(math.sin(a) * out + sign * math.cos(a) * w) * hx / (wide + 0.02), foot + (hy - foot) * (up - low) / (high - low), (math.cos(a) * out - sign * math.sin(a) * w) * hz / (wide + 0.02)])
-        for s in range(steps):
-            p = first + 2 * s
-            for t in ([p, p + 1, p + 3], [p, p + 3, p + 2]):
-                triangles += [t, t[::-1]]
+    """A plant as one smooth mass: a lump for a bush, a stem with a hanging crown for a palm, a stem with a ball for a tree.
+
+    Leaves are left to the photographs: past some amount of detail MiniMax H3 copies the guide video instead of the references."""
+    stem = _num(part, "trunk", 0, 0, 0.8)
+    palm, around, rings = stem > 0.05 and _num(part, "round", 0.5, 0, 1) < 0.5, 32, []
+    foot = -hy + 2 * hy * (max(0.55, stem) if palm else stem if stem > 0.05 else 0.0)
+    middle, half = (foot + hy) / 2, (hy - foot) / 2
+    # Outline of the mass from below to above as (radius, height).
+    profile = [(0.1, 0.1), (0.55, 0.0), (1.0, -1.0), (0.97, -0.7), (0.7, 0.35), (0.35, 0.85), (0.08, 1.0)] if palm else [
+        (0.08, -1.0), *((math.cos(math.radians(a)), math.sin(math.radians(a))) for a in (-65, -40, -15, 10, 35, 60)), (0.08, 1.0)]
+    for radius, level in profile:
+        ring = []
+        for n in range(around):
+            a = 2 * math.pi * n / around
+            notch = 0.5 - 0.5 * math.cos(7 * a) if palm else 0.0   # the crown of a palm hangs in seven wide tongues
+            r = radius * (1 - 0.42 * notch * radius)
+            ring.append([r * hx * math.sin(a), middle + half * (level + 0.6 * notch * max(0.0, -level)), r * hz * math.cos(a)])
+        rings.append(ring)
+    meshes = [_loft(rings)]
     if stem > 0.05:
-        root, top = len(points), foot + (hy - foot) * -low / (high - low)
-        for y, r in ((-hy, 0.09), (top, 0.055)):
-            points += [[r * min(hx, hz) * math.cos(math.pi * n / 3), y, r * min(hx, hz) * math.sin(math.pi * n / 3)] for n in range(6)]
-        for n in range(6):
-            a, b = root + n, root + (n + 1) % 6
-            triangles += [[a, b + 6, b], [a, a + 6, b + 6], [a, b, b + 6], [a, b + 6, a + 6]]
+        thick = 0.1 * min(hx, hz)
+        meshes.append(_loft([[[r * math.sin(math.pi * n / 6), y, r * math.cos(math.pi * n / 6)] for n in range(12)] for r, y in ((1.2 * thick, -hy), (thick, middle))]))
+    points, triangles = [], []
+    for mesh, faces in meshes:
+        flip = _volume(mesh, faces) < 0
+        triangles += [[n + len(points) for n in (face[::-1] if flip else face)] for face in faces]
+        points += mesh
     return points, triangles
 
 
