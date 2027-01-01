@@ -35,6 +35,14 @@ def _host_line(host, inner):
     return middle, along, across, max(host["half"][0], host["half"][2]), min(host["half"][0], host["half"][2])
 
 
+def nearest(item, place):
+    """(distance of a place from the long face of a thing, the level direction from the thing towards it)."""
+    middle, along, across, half, thick = _host_line(item, place)
+    x, z = place[0] - middle[0], place[1] - middle[1]
+    over = max(0.0, abs(x * along[0] + z * along[1]) - half)
+    return math.hypot(over, max(0.0, x * across[0] + z * across[1] - thick)), across
+
+
 def _ground_line(foot, view, basis, floor, inner, grid):
     """The same for a stretch that stands free: its foot in the photograph, on the floor."""
     ends = []
@@ -88,7 +96,14 @@ def stretch(item, view, basis, aspect, floor, things, inner, grid, bodies, doors
         return None
     middle, along, across, half, thick = line
     beyond = item["beyond"] if long else True
-    start, end = _extent(item["foot"], view, basis, aspect, middle, along, across, half) if long else (-half, half)
+    start, end = -half, half
+    if long and item.get("part"):
+        x, z, length = item["part"]
+        at, length = (x - middle[0]) * along[0] + (z - middle[1]) * along[1], min(2 * half, max(1.0, length))
+        at = min(half - length / 2, max(length / 2 - half, at))
+        start, end = at - length / 2, at + length / 2
+    elif long and item["foot"]:
+        start, end = _extent(item["foot"], view, basis, aspect, middle, along, across, half)
     side, deep = (-1 if beyond else 1), min(4.0, max(0.25, item["depth_m"] or 0.8))
     blocks = []
     for body in bodies:
@@ -118,7 +133,7 @@ def stretch(item, view, basis, aspect, floor, things, inner, grid, bodies, doors
     base = min(1.5, max(0.0, item["base_m"]))
     kinds = [dict(kind, width_m=min(6.0, max(0.1, kind["width_m"] or kind["height_m"] * 0.7)), height_m=min(12.0, max(0.1, kind["height_m"]))) for kind in item["kinds"]]
     tall = max([base, *(base * 0.9 + kind["height_m"] for kind in kinds)])
-    if tall < 0.1:
+    if tall < 0.1 or not kinds and base < 0.2:
         return None
     return {"id": "", "name": item["name"][:60] or "ряд", "about": item["look"][:200], "kind": "prop", "photo": True, "far": False, "clear": False, "overhead": False,
             "seat": "", "at": item["along"] if long else "", "yaw": round(math.degrees(math.atan2(across[0], across[1])) % 360, 2), "half": [(end - start) / 2, tall / 2, deep / 2],
@@ -231,16 +246,19 @@ def _profile(outline):
     return edge
 
 
-def distance(items, view, basis, floor, span):
-    """Traced silhouettes as props: seen from the camera of the photograph they lie exactly on it."""
+def distance(items, view, basis, floor, span, wide=0.88):
+    """Traced silhouettes as props: seen from the camera of the photograph they lie exactly on it. `wide` is half the width of the photograph."""
     result = []
     for number, item in enumerate(sorted(items, key=lambda entry: -min(y for _, y in entry["outline"]))):   # what is lower was seen, so it stands in front
         edge, bottom = _profile(item["outline"]), max(y for _, y in item["outline"])
         if len(edge) < 2 or edge[-1][0] - edge[0][0] < 0.01:
             continue
+        # A landmark comes down on both sides or runs out of the picture; the line of the horizon does neither.
+        tall = bottom - min(y for _, y in edge)
+        if tall < 0.05 and any(bottom - y > 0.4 * tall and abs(x) < wide - 0.02 for x, y in (item["outline"][0], item["outline"][-1])):
+            continue
         far, points, triangles = max(FAR_M, 2.5 * span) * (1 + 0.13 * number), [], []
         focal = math.exp(view[5])
-        tall = bottom - min(y for _, y in edge)
         grow = min(2.0, max(1.0, READABLE / max(tall, 1e-3)))   # small landmarks stay readable without their colour
         edge = [(x, bottom - (bottom - y) * grow) for x, y in edge]
         for back in (1.0, 1.05):

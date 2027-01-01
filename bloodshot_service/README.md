@@ -24,11 +24,14 @@ With photos on the `photo_` inputs of the node a language model that reads pictu
 
 1. `survey.py` - it frames the things and people of the Blocking Map in each photo; from these frames the service finds where the photo was
    taken. So everything else it points at gets a place and a size in metres.
+   People it takes for each other, and west taken for east, are told apart by the geometry. Then it is asked about every long wall and
+   railing of the map, one by one, with all photos at once: what stands along it.
 2. `scenery.py` - stretches along walls and railings (planters, hedges, colonnades, shelves) run along their whole edge; their pieces are
    modelled once and repeated. They replace the short pieces the map has of them. The horizon is traced as silhouettes.
 3. `sculptor.py` - it models the single things out of simple parts, sees its own clay next to the photos once and corrects it.
 4. `openings.py` - doors and windows of the map are holes in the walls; glass becomes a frame with posts.
 
+Furniture, vehicles and railings that the scene keeps among its characters are modelled too; while they stand they belong to the set.
 People and the furniture they use stay where the map has them. Where the map and a photo differ about the surroundings the photo counts.
 
 - 1 to 4 photos, each showing at least three things or people of the map. People in the photo help. One towards the room, one towards the view.

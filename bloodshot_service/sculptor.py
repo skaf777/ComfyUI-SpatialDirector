@@ -16,7 +16,7 @@ import zlib
 import scenery
 import survey
 
-VERSION = 3
+VERSION = 4
 SHAPES = ("box", "cylinder", "ellipsoid", "arc", "frame", "lathe", "outline", "plant")
 FRONTS = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}
 MAX_THINGS, BATCH, MAX_PARTS, SMALLEST = 20, 5, 14, 0.25
@@ -348,15 +348,15 @@ def checked(thing):
     """The usable part of an answer about one thing, or None."""
     parts = [part for part in thing.get("parts") or [] if isinstance(part, dict) and part.get("shape") in MAKERS]
     glass = thing.get("glass") is True
-    if glass and (len(parts) < 2 or thing.get("seen") is False):
-        return {"look": "", "front": "+z", "glass": True, "parts": []}   # `glazing` fits it to its size
+    if glass:
+        return {"look": "", "front": "+z", "glass": True, "parts": []}   # a model paints the pane as a board; `glazing` is a frame that fits
     if thing.get("seen") is False or not parts:
         return None
     try:
         build(parts, [1.0, 1.0, 1.0])
     except (ValueError, TypeError, IndexError, ZeroDivisionError):
-        return {"look": "", "front": "+z", "glass": True, "parts": []} if glass else None
-    return {"look": str(thing.get("look") or "")[:200], "front": thing.get("front") if thing.get("front") in FRONTS else "+z", "glass": glass, "parts": parts[:MAX_PARTS]}
+        return None
+    return {"look": str(thing.get("look") or "")[:200], "front": thing.get("front") if thing.get("front") in FRONTS else "+z", "glass": False, "parts": parts[:MAX_PARTS]}
 
 
 def _fitted(model, prop):
@@ -444,9 +444,14 @@ def _ask(ask, messages, batch, log):
     return models, answer
 
 
+def objects(take):
+    """Chairs, vehicles, machines: things that the scene keeps among its characters."""
+    return [actor for actor in take["actors"] if not actor["human"] and not actor.get("held_by")]
+
+
 def _plan_key(take):
     """The standing set of the map; the people change from take to take, the place does not."""
-    rows = sorted([prop["name"], *(round(v, 1) for v in (*prop["center"], *prop["half"]))] for prop in take["props"])
+    rows = sorted([prop["name"], *(round(v, 1) for v in (*prop["center"], *prop["half"]))] for prop in take["props"] + objects(take))
     return hashlib.sha256(json.dumps(rows).encode()).hexdigest()[:16]
 
 
@@ -454,31 +459,20 @@ def _extras(take, images, kept, ask, log, notes):
     """What the photographs add to the map, as props; kept with the photographs for the next takes."""
     plan = _plan_key(take)
     if kept.get("plan") != plan:
-        groups, rows, kept["tall"], kept["gone"] = [], [], {}, []
-        for number, photo in enumerate(images):
-            try:
-                found = survey.survey(take, photo, picture_size(*photo), ask, log)
-            except ValueError:
-                found = None
-            groups.append(found["extras"] if found else [])
-            if found:
-                rows += found["rows"]
-                kept["gone"] += found["gone"]
-                kept["tall"].update({name: max(height, kept["tall"].get(name, 0)) for name, height in found["tall"].items()})
-            else:
-                notes.append(f"фото {number + 1}: не нашёл, откуда снято, новых предметов с него нет")
-        rows = scenery.join(rows)
-        single = [prop for prop in survey.merge(groups) if prop["far"] or prop["overhead"] or prop.get("at") not in kept["gone"]
-                  and not any(survey.overlap(prop, row) > 0.5 and prop["half"][1] < 1.3 * row["half"][1] for row in rows)]
-        kept["extras"], kept["plan"] = rows + single, plan
+        found = survey.survey(take, images, [picture_size(*photo) for photo in images], ask, log)
+        for number in found["lost"]:
+            notes.append(f"фото {number}: не нашёл, откуда снято, новых предметов с него нет")
+        kept["tall"], kept["gone"] = found["tall"], found["gone"]
+        single = [prop for prop in found["extras"] if prop["far"] or prop["overhead"] or prop.get("at") not in kept["gone"]
+                  and not any(survey.overlap(prop, row) > 0.5 and prop["half"][1] < 1.3 * row["half"][1] for row in found["rows"])]
+        kept["extras"], kept["plan"] = found["rows"] + single, plan
         for number, prop in enumerate(kept["extras"]):
             prop["id"] = f"photo_{number + 1}"
     take["props"] = [prop for prop in take["props"] if prop["id"] not in kept["gone"]]
-    for prop in take["props"]:   # as high as the photographs show it, on the same spot
+    for prop in take["props"] + objects(take):   # as high as the photographs show it, on the same spot
         if prop["id"] in kept["tall"]:
-            low = prop["center"][1] - prop["half"][1]
-            prop["half"] = [prop["half"][0], kept["tall"][prop["id"]] / 2, prop["half"][2]]
-            prop["center"] = [prop["center"][0], low + prop["half"][1], prop["center"][2]]
+            low, high = kept["tall"][prop["id"]]
+            prop["half"], prop["center"] = [prop["half"][0], (high - low) / 2, prop["half"][2]], [prop["center"][0], (low + high) / 2, prop["center"][2]]
     people = {actor["id"]: actor for actor in take["actors"]}
     result = []
     for prop in json.loads(json.dumps(kept["extras"])):
@@ -491,8 +485,15 @@ def _extras(take, images, kept, ask, log, notes):
 
 def _put(prop, model, actors):
     """Give a thing its modelled form, and to what the photographs added also a body."""
+    if "human" in prop:   # one of the characters: its mesh moves with it, in the axes minus right, up, minus forward
+        mesh = mesh_of(model, prop)
+        away = [[p[k] - prop["center"][k] for k in range(3)] for p in mesh["v"]]
+        axes = [-v for v in prop["right"]], prop["up"], [-v for v in prop["forward"]]
+        prop["solids"], prop["glass"] = solids_of(model, prop), model.get("glass", False)
+        prop["mesh"], prop["sculpted"] = {"v": [[round(sum(a * b for a, b in zip(p, axis)), 4) for axis in axes] for p in away], "t": mesh["t"]}, True
+        return
     prop["mesh"], prop["sculpted"] = mesh_of(model, prop), True
-    prop["clear"] = bool(prop.get("clear") or model.get("glass"))
+    prop["clear"], prop["glass"] = bool(prop.get("clear") or model.get("glass")), model.get("glass", False)
     if prop.get("photo"):
         points = prop["mesh"]["v"]
         prop["low"], prop["high"] = ([f(p[k] for p in points) for k in range(3)] for f in (min, max))
@@ -523,7 +524,7 @@ def dress(take, images, seed, folder, ask, show, log):
 
     extras = _extras(take, images, kept, ask, log, notes)
     save()
-    models, mine, fresh = kept["models"], chosen(take["props"]), 0
+    models, mine, fresh = kept["models"], chosen(take["props"] + objects(take)), 0
     rows = [prop for prop in extras if prop.get("row")]
     pieces = {row["id"]: scenery.kinds(row) for row in rows}
     wanted = mine + [prop for prop in extras if not prop.get("row") and not prop.get("sculpted")]

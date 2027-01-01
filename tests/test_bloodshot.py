@@ -390,7 +390,7 @@ class ServiceTests(unittest.TestCase):
             places = [survey.seen_at(true, basis, p) for p in survey.corners(item)]
             return [min(p[0] for p in places), min(p[1] for p in places), max(p[0] for p in places), max(p[1] for p in places)]
 
-        view, error = survey.photographer({key: frame(item) for key, item in things.items()}, things, 2.2)
+        view, error, _ = survey.photographer({key: frame(item) for key, item in things.items()}, things, 2.2)
         self.assertLess(error, 0.01)
         self.assertLess(math.dist(view[:3], true[:3]), 0.3)
         sofa = box(0.5, -4, 2, 1, 1)
@@ -426,6 +426,31 @@ class ServiceTests(unittest.TestCase):
         top = max((survey.seen_at(view, basis, p) for p in far["mesh"]["v"]), key=lambda p: -p[1])
         self.assertAlmostEqual(-0.3, top[1], delta=0.02)
         self.assertTrue(0.09 < top[0] < 0.21)
+
+    def test_people_taken_for_each_other_are_told_apart_by_the_geometry(self):
+        import survey
+        def person(key, x, yaw):
+            return {"id": key, "kind": "human", "human": True, "center": [x, 0.9, 6.0], "half": [0.25, 0.9, 0.25], "yaw": yaw, "ground": 0.0}
+        table = {"id": "table", "kind": "prop", "center": [1.5, 0.3, 7.5], "half": [0.4, 0.3, 0.4], "yaw": 0.0}
+        things = {"table": table, **{p["id"]: p for p in (person("west", -2.5, 90.0), person("middle", 0.0, 0.0), person("east", 2.5, -90.0))}}
+        true = [-0.3, 1.8, 1.0, 0.05, -0.1, 0.1]   # from behind, to the south: east is on the left
+        basis, frames = survey.axes(true), {}
+        for key, item in things.items():
+            places = [survey.seen_at(true, basis, p) for p in survey.corners(item)]
+            frames[key] = [min(p[0] for p in places), min(p[1] for p in places), max(p[0] for p in places), max(p[1] for p in places)]
+        frames["west"], frames["east"] = frames["east"], frames["west"]
+        view, error, names = survey.photographer(frames, things, 1.78, 0.0, {"middle": "away"})
+        self.assertEqual(("east", "west"), (names["west"], names["east"]))
+        self.assertLess(math.dist(view[:3], true[:3]), 1.0)
+        self.assertLess(error, 0.03)
+
+    def test_furniture_among_the_characters_is_part_of_the_set(self):
+        import sculptor
+        rail = {"id": "rail", "name": "Railing", "kind": "object", "human": False, "center": [0, 0.5, 9], "half": [5, 0.5, 0.04], "yaw": 0.0,
+                "right": [-1, 0, 0], "up": [0, 1, 0], "forward": [0, 0, 1], "mesh": {"v": [], "t": []}}
+        sculptor._put(rail, sculptor.checked({"glass": True, "parts": []}), [])
+        self.assertTrue(rail["glass"] and rail["sculpted"] and len(rail["solids"]) > 3)
+        self.assertAlmostEqual(5.0, max(p[0] for p in rail["mesh"]["v"]), delta=0.01)
 
     def test_glass_becomes_a_frame(self):
         model = sculptor.checked({"seen": True, "glass": True, "parts": [{"shape": "box", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}]})

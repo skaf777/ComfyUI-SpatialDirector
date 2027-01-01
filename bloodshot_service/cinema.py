@@ -97,6 +97,20 @@ class Scene:
         self.solids = [(solid, 0.0, ends[solid["prop"]]) for solid in plan["solids"]]
         self.solids += [(solid, extra["from"], never) for extra in plan["extra"] for solid in extra["solids"]]
         self.clear = {index for index, prop in enumerate(take["props"]) if prop.get("clear")}   # glass and seats hide nobody
+        # Furniture and machines among the characters stand like the rest of the set; what somebody sits in hides nobody either.
+        self.things, self.glass = set(), {index for index, prop in enumerate(take["props"]) if prop.get("glass")}
+        people = [actor["actor"] for actor in plan["actors"] if actor["actor"]["human"]]
+        for index, actor in enumerate(plan["actors"]):
+            body = actor["actor"]
+            if body["human"] or actor["moves"] != 0 or actor["carrier"] >= 0:
+                continue
+            self.things.add(index)
+            reach = max(body["half"][0], body["half"][2])
+            if body.get("glass") or reach < 1.5 and any(math.dist((p["center"][0], p["center"][2]), (body["center"][0], body["center"][2])) < reach for p in people):
+                self.clear.add(~index)
+            if body.get("glass"):
+                self.glass.add(~index)
+            self.solids += [(dict(solid, prop=~index), 0.0, actor["gone"]) for solid in body.get("solids") or [{"shape": "box", "center": body["center"], "half": body["half"], "yaw": body["yaw"]}]]
         self.standing = {}
 
     def body(self, index):
@@ -295,11 +309,13 @@ def _quality(scene, shot, words, path, frames):
         else:
             marks = [[centre[0], centre[1] + rise * half[1], centre[2]] for rise in ((0.84, 0.35) if body["human"] else (0.0,))]
         room = min(0.25, 0.3 * math.dist(eye, marks[0]))
-        if any(scene.inside(solid, eye, room) for solid in solids):
+        mine = ~index   # a thing that is filmed is not in its own way
+        solids, opaque = ([solid for solid in group if solid.get("prop") != mine] for group in (solids, opaque))
+        if any(scene.inside(solid, eye, 0.6 if solid.get("prop") in scene.glass else room) for solid in solids):
             good -= 0.5
         elif before is None or scene.sees(opaque, before, eye, grow=0.0):
             open_to = sum(scene.sees(opaque, eye, mark, grow=0.02, thin=thin) for mark in marks) / len(marks)
-            others = [(scene.row(m, n)[:3], max(a["actor"]["half"])) for m, a in enumerate(scene.plan["actors"]) if m not in friends]
+            others = [(scene.row(m, n)[:3], max(a["actor"]["half"])) for m, a in enumerate(scene.plan["actors"]) if m not in friends and m not in scene.things]
             good += open_to * (0.25 if covered(eye, marks[0], others) else 1.0)
         before = eye
     return good / len(frames)

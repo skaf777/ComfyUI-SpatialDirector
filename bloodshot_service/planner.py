@@ -630,7 +630,9 @@ def build(take, scenario):
         if seat:
             actor = dict(actor, mesh=_sitting(actor, seat["ground"]))
         plan["actors"].append({
-            "id": key, "moves": MOVES[moves], "body": BODIES[body] if own else 4, "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
+            "id": key, "moves": MOVES[moves], "body": BODIES[body] if own and not actor.get("sculpted") else 4,
+            # Furniture and machines that only stand there belong to the set.
+            "tone": 0.92 if actor["human"] or moves != "still" or key in carried or actor.get("held_by") else 0.64 + 0.05 * (order.index(key) % 3), "speed": speed, "thrust": thrust, "ahead": 0.42, "room": 1.0, "item": item,
             "start": _finite(item.get("start_s"), 0.0, 0.0, secs), "rolling": bool(item.get("already_moving")) and moves != "still",
             "smashes": smashes, "open": clear, "blows": [], "crash": crash, "hit": hit, "onward": item.get("ending") == "continue",
             "through": sorted(through), "chase": order.index(chase) if chase else -1,
@@ -781,7 +783,7 @@ def take_text(take, plan):
     for a in plan["actors"]:
         b = a["actor"]
         out.append(_join(a["moves"], a["body"], b["center"], b["half"], b["right"], b["up"], b["forward"], a["speed"], a["thrust"], a["ahead"],
-                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], _faces(a), a["reach"], len(a["route"])))
+                         a["start"], a["rolling"], -1 if a["crash"] is None else places.index(a["crash"]), a["onward"], a["chase"], a["fall"], a["gone"], a["carrier"], _faces(a), a["reach"], a.get("tone", 0.92), len(a["route"])))
         out += [_join(p) for p in a["route"]]
         out += [_join(len(a["through"]), a["through"]), _join(len(a["blows"])), *(_join(b) for b in a["blows"])]
         if a["body"] == 4:
