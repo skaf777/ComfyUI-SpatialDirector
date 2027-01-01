@@ -13,9 +13,10 @@ import random
 import struct
 import zlib
 
+import scenery
 import survey
 
-VERSION = 2
+VERSION = 3
 SHAPES = ("box", "cylinder", "ellipsoid", "arc", "frame", "lathe", "outline", "plant")
 FRONTS = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}
 MAX_THINGS, BATCH, MAX_PARTS, SMALLEST = 20, 5, 14, 0.25
@@ -28,7 +29,7 @@ def schema(ids):
     pair = {"type": "array", "items": number, "minItems": 2, "maxItems": 2}
     fields = {"shape": {"type": "string", "enum": list(SHAPES)}, "x": number, "y": number, "z": number, "w": number, "h": number, "d": number,
               "turn": number, "tilt": number, "lean": number, "round": number, "taper": number, "from_deg": number, "to_deg": number,
-              "thickness": number, "open_bottom": {"type": "boolean"}, "axis": {"type": "string", "enum": ["x", "y", "z"]},
+              "thickness": number, "trunk": number, "open_bottom": {"type": "boolean"}, "axis": {"type": "string", "enum": ["x", "y", "z"]},
               "points": {"type": "array", "items": pair, "maxItems": 24}}
     part = {"type": "object", "properties": fields, "required": ["shape", "x", "y", "z", "w", "h", "d"], "additionalProperties": False}
     thing = {"type": "object", "properties": {
@@ -60,7 +61,8 @@ PARTS
 - lathe: a turned body, for vases, lamps, table feet; points are [radius, height] from the bottom to the top, both 0 to 1.
 - outline: a flat silhouette cut from a board; points are its corners [across, up] in order around it, 0 to 1. axis z shows it to
   the front, x to the side, y from above. For curved ribs, canopies, stairs, irregular slabs.
-- plant: a bush or palm of arching leaves that fills its part; round 0 is narrow palm leaves, 1 broad ones. Put the pot under it.
+- plant: a bush, palm or tree of arching leaves that fills its part; round 0 is feathery palm leaves, 1 broad ones. trunk is the share of its height that
+  is bare stem, 0 for what leaves from the ground, 0.3 to 0.6 for palms and trees. Put the pot under it.
 - turn, tilt and lean turn a part in degrees about the vertical, the left-right and the front-back axis. Leave out what you do not need.
 
 RULES
@@ -94,7 +96,7 @@ def _pictures(images):
 
 def signature(prop):
     """Things of one name and one size are one model, whatever the take calls them."""
-    return f"{prop['name']}|" + "x".join(f"{value:.2f}" for value in _size(prop))
+    return prop.get("form") or f"{prop['name']}|" + "x".join(f"{value:.2f}" for value in _size(prop))
 
 
 # --- parts to triangles -----------------------------------------------------------------------------------------------
@@ -257,24 +259,41 @@ def _outline(hx, hy, hz, part):
 
 
 def _plant(hx, hy, hz, part):
-    """Arching leaves from one root; both sides are drawn, for a leaf has no inside."""
-    broad, chance, points, triangles = _num(part, "round", 0.5, 0, 1), random.Random(7), [], []
-    count = 16 if broad < 0.5 else 12
+    """Leaves that rise from one root and bow under their weight, on a bare stem if it has one; both sides are drawn, for a leaf has no inside."""
+    broad, stem, chance = _num(part, "round", 0.5, 0, 1), _num(part, "trunk", 0, 0, 0.8), random.Random(7)
+    count, steps, leaves = 20 if broad < 0.5 else 16, 8, []
     for k in range(count):
-        a, reach = 2 * math.pi * (k * 0.382 % 1), 0.55 + 0.45 * chance.random()
-        rise, drop = 1.9 * (0.75 + 0.35 * chance.random()), 0.5 + 0.5 * chance.random() * (k % 3)
-        width, first = (0.10 + 0.22 * broad) * min(hx, hz, hy), len(points)
-        side = math.cos(a), -math.sin(a)
-        for s in range(6):
-            x = s / 5
-            w = width * math.sin(math.pi * min(0.97, 0.12 + 0.88 * x)) ** 0.8
-            out, up = reach * (x + 0.25 * x * (1 - x)), -1 + rise * (x - 0.62 * drop * x ** 3)
+        a, share = 2 * math.pi * (k * 0.382 % 1), k / (count - 1)   # the inner leaves stand, the outer ones hang
+        climb, bow, length = math.radians(84 - 62 * share), math.radians(70 + 55 * chance.random()), 0.8 + 0.3 * chance.random()
+        out, up, rows = 0.03, 0.0, []
+        for s in range(steps + 1):
+            x = s / steps
+            w = (0.07 + 0.15 * broad) * math.sin(math.pi * min(0.97, 0.1 + 0.9 * x)) ** 0.7
+            if broad < 0.35 and s % 2:
+                w *= 0.45   # feathered edge
+            rows.append((out, up, w))
+            out, up = out + length / steps * math.cos(climb - bow * x), up + length / steps * math.sin(climb - bow * x)
+        leaves.append((a, rows))
+    low = min(up - w for _, rows in leaves for _, up, w in rows)
+    high, wide = max(up for _, rows in leaves for _, up, _ in rows), max(out for _, rows in leaves for out, _, _ in rows)
+    foot = -hy + 2 * hy * max(0.0, stem - 0.1)   # the crown hangs over the top of the stem
+    points, triangles = [], []
+    for a, rows in leaves:
+        first = len(points)
+        for out, up, w in rows:
             for sign in (-1, 1):
-                points.append([math.sin(a) * out * hx + sign * side[0] * w, min(1, up) * hy, math.cos(a) * out * hz + sign * side[1] * w])
-        for s in range(5):
+                points.append([(math.sin(a) * out + sign * math.cos(a) * w) * hx / (wide + 0.02), foot + (hy - foot) * (up - low) / (high - low), (math.cos(a) * out - sign * math.sin(a) * w) * hz / (wide + 0.02)])
+        for s in range(steps):
             p = first + 2 * s
             for t in ([p, p + 1, p + 3], [p, p + 3, p + 2]):
                 triangles += [t, t[::-1]]
+    if stem > 0.05:
+        root, top = len(points), foot + (hy - foot) * -low / (high - low)
+        for y, r in ((-hy, 0.09), (top, 0.055)):
+            points += [[r * min(hx, hz) * math.cos(math.pi * n / 3), y, r * min(hx, hz) * math.sin(math.pi * n / 3)] for n in range(6)]
+        for n in range(6):
+            a, b = root + n, root + (n + 1) % 6
+            triangles += [[a, b + 6, b], [a, a + 6, b + 6], [a, b, b + 6], [a, b + 6, a + 6]]
     return points, triangles
 
 
@@ -435,20 +454,26 @@ def _extras(take, images, kept, ask, log, notes):
     """What the photographs add to the map, as props; kept with the photographs for the next takes."""
     plan = _plan_key(take)
     if kept.get("plan") != plan:
-        groups, kept["tall"] = [], {}
+        groups, rows, kept["tall"], kept["gone"] = [], [], {}, []
         for number, photo in enumerate(images):
             try:
                 found = survey.survey(take, photo, picture_size(*photo), ask, log)
             except ValueError:
                 found = None
-            groups.append(found[0] if found else [])
+            groups.append(found["extras"] if found else [])
             if found:
-                kept["tall"].update({name: max(height, kept["tall"].get(name, 0)) for name, height in found[1].items()})
+                rows += found["rows"]
+                kept["gone"] += found["gone"]
+                kept["tall"].update({name: max(height, kept["tall"].get(name, 0)) for name, height in found["tall"].items()})
             else:
                 notes.append(f"фото {number + 1}: не нашёл, откуда снято, новых предметов с него нет")
-        kept["extras"], kept["plan"] = survey.merge(groups), plan
+        rows = scenery.join(rows)
+        single = [prop for prop in survey.merge(groups) if prop["far"] or prop["overhead"] or prop.get("at") not in kept["gone"]
+                  and not any(survey.overlap(prop, row) > 0.5 and prop["half"][1] < 1.3 * row["half"][1] for row in rows)]
+        kept["extras"], kept["plan"] = rows + single, plan
         for number, prop in enumerate(kept["extras"]):
             prop["id"] = f"photo_{number + 1}"
+    take["props"] = [prop for prop in take["props"] if prop["id"] not in kept["gone"]]
     for prop in take["props"]:   # as high as the photographs show it, on the same spot
         if prop["id"] in kept["tall"]:
             low = prop["center"][1] - prop["half"][1]
@@ -472,8 +497,13 @@ def _put(prop, model, actors):
         points = prop["mesh"]["v"]
         prop["low"], prop["high"] = ([f(p[k] for p in points) for k in range(3)] for f in (min, max))
         prop["solids"] = [] if prop["far"] or prop.get("seat") else solids_of(model, prop)
-        if any(survey.overlap(dict(actor, yaw=actor["yaw"]), solid) > 0 for actor in actors for solid in prop["solids"]):
-            prop["solids"] = []
+        _free(prop, actors)
+
+
+def _free(prop, actors):
+    """What somebody of this take stands in does not hold him."""
+    if any(survey.overlap(dict(actor, yaw=actor["yaw"]), solid) > 0 for actor in actors for solid in prop["solids"]):
+        prop["solids"] = []
 
 
 def dress(take, images, seed, folder, ask, show, log):
@@ -485,7 +515,7 @@ def dress(take, images, seed, folder, ask, show, log):
     try:
         kept = json.loads(store.read_text())
     except (OSError, ValueError):
-        kept = {"models": {}, "extras": [], "plan": "", "tall": {}}
+        kept = {"models": {}, "extras": [], "plan": "", "tall": {}, "gone": []}
 
     def save():
         folder.mkdir(parents=True, exist_ok=True)
@@ -494,13 +524,15 @@ def dress(take, images, seed, folder, ask, show, log):
     extras = _extras(take, images, kept, ask, log, notes)
     save()
     models, mine, fresh = kept["models"], chosen(take["props"]), 0
-    wanted = mine + extras
-    new = list({signature(prop): prop for prop in wanted if signature(prop) not in models}.values())
+    rows = [prop for prop in extras if prop.get("row")]
+    pieces = {row["id"]: scenery.kinds(row) for row in rows}
+    wanted = mine + [prop for prop in extras if not prop.get("row") and not prop.get("sculpted")]
+    new = list({signature(prop): prop for prop in wanted + sum(pieces.values(), []) if signature(prop) not in models}.values())
     for start in range(0, len(new), BATCH):
         batch = new[start:start + BATCH]
         order = "PLAN OF THE PLACE\n" + "\n".join(map(_line, mine))
         if extras:
-            order += "\n\nSEEN IN THE PHOTOGRAPHS\n" + "\n".join(map(_line, extras))
+            order += "\n\nSEEN IN THE PHOTOGRAPHS\n" + "\n".join(_line(prop) for prop in extras if not prop["far"])
         order += "\n\nMODEL THESE NOW\n" + "\n".join(map(_line, batch))
         messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": [*_pictures(images), {"type": "text", "text": order}]}]
         found, answer = _ask(ask, messages, batch, log)
@@ -522,6 +554,11 @@ def dress(take, images, seed, folder, ask, show, log):
         if model:
             _put(prop, model, take["actors"])
             done, added = done + (not prop.get("photo")), added + bool(prop.get("photo"))
+    for row in rows:
+        scenery.spare(row, take["actors"])
+        if scenery.assemble(row, [models.get(signature(piece)) for piece in pieces[row["id"]]], build):
+            _free(row, take["actors"])
+    added += sum(1 for prop in extras if prop.get("sculpted") and (prop.get("row") or prop["far"]))
     take["props"] += [prop for prop in extras if prop.get("sculpted")]
     notes.insert(0, f"декорация по фото: вылеплено {done} из {len(mine)} предметов карты" + ("" if fresh else ", взято из прошлого раза" if done else ""))
     if added:

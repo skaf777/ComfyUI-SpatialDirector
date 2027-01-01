@@ -403,6 +403,30 @@ class ServiceTests(unittest.TestCase):
         survey.push(found, view, 0.0, [wall], 0.0)
         self.assertGreater(found["center"][2], -2)
 
+    def test_a_long_bed_runs_along_its_wall_and_the_horizon_is_traced(self):
+        import scenery, sculptor, survey
+        view = [0.0, 1.6, 6.0, 3.14159, 0.0, 0.0]   # looks to the north
+        basis, wall = survey.axes(view), {"id": "w", "kind": "wall", "center": [0, 1, 0], "half": [5, 1, 0.1], "yaw": 0.0}
+        door = {"id": "d", "center": [2, 1, 0], "half": [0.6, 1, 0.1], "yaw": 0.0}
+        chair = {"id": "c", "kind": "prop", "center": [-2, 0.5, 0.5], "half": [0.5, 0.5, 0.3], "yaw": 0.0}
+        item = {"name": "клумба", "look": "bed", "along": "w", "beyond": False, "foot": [-1.1, 0.2, 1.1, 0.2], "base_m": 0.4, "depth_m": 1.0, "regular": False,
+                "kinds": [{"look": "bush", "width_m": 1.0, "height_m": 1.0}], "replaces": []}
+        row = scenery.stretch(item, view, basis, 2.2, 0.0, {"w": wall}, (0, 4), 0.0, [chair], [door])
+        self.assertEqual(3, len(row["row"]["spans"]))   # free of the door and of the chair
+        self.assertTrue(row["center"][2] > 0.1)          # on the side of the people
+        self.assertAlmostEqual(5.0, row["half"][0], delta=0.1)
+        self.assertTrue(scenery.assemble(row, [{"parts": [{"shape": "plant", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}]}], sculptor.build))
+        for x, _, z in row["mesh"]["v"]:
+            self.assertFalse(1.5 < x < 2.5 and z > 0 and abs(x - 2) < 0.1)
+        other = dict(json.loads(json.dumps(row)), id="x")
+        self.assertEqual(1, len(scenery.join([row, other])))
+        tower, hill = ({"name": name, "outline": line} for name, line in (("tower", [(0.1, 0.0), (0.1, -0.3), (0.2, -0.3), (0.2, 0.0)]), ("hill", [(-0.5, 0.0), (0.1, -0.1), (0.6, 0.0)])))
+        near, far = scenery.distance([tower, hill], view, basis, 0.0, 20)
+        self.assertEqual(["hill", "tower"], [near["name"], far["name"]])   # the lower one was seen, so it stands in front
+        top = max((survey.seen_at(view, basis, p) for p in far["mesh"]["v"]), key=lambda p: -p[1])
+        self.assertAlmostEqual(-0.3, top[1], delta=0.02)
+        self.assertTrue(0.09 < top[0] < 0.21)
+
     def test_glass_becomes_a_frame(self):
         model = sculptor.checked({"seen": True, "glass": True, "parts": [{"shape": "box", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}]})
         rail = {"id": "rail", "kind": "prop", "center": [0, 0.55, 9], "half": [6, 0.55, 0.04], "yaw": 0.0}

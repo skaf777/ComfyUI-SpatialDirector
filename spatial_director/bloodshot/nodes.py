@@ -54,8 +54,8 @@ class SpatialDirectorBloodshotDirector(io.ComfyNode):
                 io.Int.Input("decor_seed", display_name="DECOR SEED", default=0, min=0, max=999999, control_after_generate=False, optional=True,
                              tooltip="The set after the photos is modelled once and then reused. Another number models it anew."),
                 io.Autogrow.Input("photos", optional=True, template=io.Autogrow.TemplatePrefix(
-                    input=io.Image.Input("photo", tooltip="Photo of the place without people: first a general view, then the view from the "
-                                                          "opposite side, then close views of the furniture."),
+                    input=io.Image.Input("photo", tooltip="Photo of the place, with or without people: a general view, then the view to the other side. "
+                                                          "The set, the plants and the horizon are built after it."),
                     prefix="photo_", min=0, max=client.MAX_PHOTOS)),
             ],
             outputs=[

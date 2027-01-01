@@ -8,9 +8,11 @@ there every other frame becomes a place and a size in metres. Standard library o
 import json
 import math
 
-MAX_EXTRAS, MAX_FAR, FAR_M = 16, 6, 140.0
+import scenery
+
+MAX_EXTRAS, MAX_ROWS, MAX_FAR = 16, 6, 8
 FIT = 0.115         # mean error of the known frames, in picture heights, up to which a photo counts as understood
-STANDS = ("floor", "ceiling", "far")
+STANDS = ("floor", "ceiling")
 FACES = {"camera": 180.0, "away": 0.0, "left": 90.0, "right": -90.0}
 
 
@@ -23,8 +25,16 @@ def schema(known, people, fixed):
         "width_m": number, "height_m": number, "depth_m": number, "faces": {"type": "string", "enum": list(FACES)},
         "seat_of": {"type": "string", "enum": ["", *people]}, "at": {"type": "string", "enum": ["", *fixed]}, "behind": {"type": "string", "enum": ["", *fixed]}},
         "required": ["name", "look", "frame", "stands", "base_visible", "width_m", "height_m", "depth_m", "faces", "seat_of", "at", "behind"], "additionalProperties": False}
-    return {"type": "object", "properties": {"known": {"type": "array", "items": seen, "maxItems": 24}, "extra": {"type": "array", "items": extra, "maxItems": 14}},
-            "required": ["known", "extra"], "additionalProperties": False}
+    kind = {"type": "object", "properties": {"look": text, "width_m": number, "height_m": number}, "required": ["look", "width_m", "height_m"], "additionalProperties": False}
+    row = {"type": "object", "properties": {
+        "name": text, "look": text, "along": {"type": "string", "enum": ["", *fixed]}, "beyond": {"type": "boolean"}, "foot": frame, "base_m": number, "depth_m": number,
+        "regular": {"type": "boolean"}, "kinds": {"type": "array", "items": kind, "maxItems": 3}, "replaces": {"type": "array", "items": {"type": "string", "enum": fixed}, "maxItems": 4}},
+        "required": ["name", "look", "along", "beyond", "foot", "base_m", "depth_m", "regular", "kinds", "replaces"], "additionalProperties": False}
+    point = {"type": "array", "items": number, "minItems": 2, "maxItems": 2}
+    far = {"type": "object", "properties": {"name": text, "outline": {"type": "array", "items": point, "minItems": 2, "maxItems": 24}}, "required": ["name", "outline"], "additionalProperties": False}
+    return {"type": "object", "properties": {"known": {"type": "array", "items": seen, "maxItems": 24}, "rows": {"type": "array", "items": row, "maxItems": MAX_ROWS},
+                                             "extra": {"type": "array", "items": extra, "maxItems": 12}, "far": {"type": "array", "items": far, "maxItems": MAX_FAR}},
+            "required": ["known", "rows", "extra", "far"], "additionalProperties": False}
 
 
 SYSTEM = """You survey a film location from one photograph. You get the photograph and the list of what the plan of the place already has.
@@ -33,20 +43,37 @@ A frame is [left, top, right, bottom] in thousandths of the width and the height
 known: every listed thing and person you can clearly find in the photograph, with its frame. Skip what you are not sure of. When two listed
 things look alike, use their places in the plan to tell them apart.
 
-extra: what the photograph shows and the list does not have, the largest and most telling first, at most 14. This is what makes the place
-recognisable: columns, arches, portals and door frames, canopies and overhanging roofs, stairs, galleries, sofas, tables, consoles, lamps, large plants
-and palms, planters, curved walls and ribs, everything in the room behind a doorway, and on the horizon hills, islands, towers, large ships.
+rows: what stretches along an edge of the place, as one long thing or as many like things side by side: long planters and beds full of plants, hedges,
+lines of trees, colonnades, fences, shelves, counters, benches, rows of seats, lamps, parked cars. Look along every wall, railing and side of the
+picture. One entry for each stretch; on the left and on the right are two entries. The list often has only a short piece of such a stretch.
+- name: two or three words in Russian. look: the whole stretch in English in one sentence.
+- along: the id of the listed wall, railing or fence it runs along. Otherwise "". beyond: true when it stands on the far side of it, outside.
+- foot: [x, y, x, y], the two ends of the line where it meets the floor, in thousandths. Judge this line where things stand in front of it.
+- base_m: height in metres of the continuous part below: the trough, the kerb, the counter; 0 when the pieces stand on the floor. depth_m: how deep it is.
+- kinds: one to three kinds of pieces that stand side by side in it, the tallest first, each with its look in English as for a sculptor, and the size of
+  one piece in metres, without the base. Plants differ: tall palms, broad leaves, low bushes. [] for a plain counter or kerb.
+- regular: true for built things in even steps, false for what grows.
+- replaces: the ids of listed things that are only a short piece of this stretch. Otherwise [].
+
+extra: what else the photograph shows and the list does not have, the largest and most telling first, at most 12. This is what makes the place
+recognisable: columns, arches, portals and door frames, canopies and overhanging roofs, stairs, galleries, sofas, tables, consoles, lamps, single large
+plants, curved walls and ribs, everything in the room behind a doorway. Not what is already in rows or far.
 Not here: people, things on tables, reflections, shadows, carpets, patterns, clouds, sky, water.
 - name: two or three words in Russian. look: its form in English in one sentence, as for a sculptor.
-- stands: floor when it rests on the ground or floor; ceiling when it hangs or lies overhead, like a canopy or a beam; far when it belongs to the
-  distant view.
+- stands: floor when it rests on the ground or floor; ceiling when it hangs or lies overhead, like a canopy or a beam.
 - base_visible: true when the place where it touches the floor is visible and not cut off or hidden.
-- width_m, height_m, depth_m: its true size in metres, judged against the people and the furniture. For far things 0.
+- width_m, height_m, depth_m: its true size in metres, judged against the people and the furniture.
 - faces: where its front looks in the photograph: camera, away, left or right.
 - at: the id of the listed wall, door or thing it is part of or stands directly at, like an arch around a doorway or plants in a planter. Otherwise "".
 - behind: the id of the listed wall, door or window through which or behind which it is seen, like everything in a room behind a doorway.
   Otherwise "".
 - seat_of: the id of the listed person who sits in it, when it is a chair, wheelchair or sofa missing from the list. Otherwise "".
+
+far: the distant view outside, each large form for itself: towers, groups of buildings, a skyline, bridges, hills, mountains, islands, the far shore, a
+distant wood, large ships. Nothing of it is too small to tell where one is: a city on the horizon is its strongest landmark. [] when no distance is seen.
+- name: two or three words in Russian.
+- outline: points [x, y] in thousandths along the upper edge of its silhouette, from its lower left corner over the top to its lower right corner, 4 for
+  a plain tower, up to 24 for a skyline or a ridge. Follow every step of the roofs.
 
 Answer with JSON only."""
 
@@ -218,13 +245,7 @@ def locate(item, view, aspect, floor, people, grid, number, fixed=None, top=3.2)
     sizes = [min(60.0, max(0.05, float(item[name]))) if item[name] > 0 else 0.0 for name in ("width_m", "height_m", "depth_m")]
     focal, yaw = math.exp(view[5]), math.degrees(view[3])
     prop = {"id": f"photo_{number}", "name": str(item["name"])[:60] or "предмет", "about": str(item["look"])[:200], "kind": "prop", "photo": True,
-            "far": item["stands"] == "far", "clear": False, "yaw": round(_snap(yaw + FACES[item["faces"]], grid) % 360, 2)}
-    if prop["far"]:
-        a, b = _ray(view, basis, (left + right) / 2, bottom), _ray(view, basis, (left + right) / 2, top)
-        low, high = (view[1] + ray[1] * FAR_M for ray in (a, b))
-        half = [width / focal * FAR_M / 2, max(1.0, (high - low) / 2), min(20.0, width / focal * FAR_M / 4)]
-        prop.update(center=[view[0] + a[0] * FAR_M, (low + high) / 2, view[2] + a[2] * FAR_M], half=half, yaw=round((yaw + 180) % 360, 2))
-        return prop
+            "far": False, "clear": False, "yaw": round(_snap(yaw + FACES[item["faces"]], grid) % 360, 2)}
     seat = people.get(item["seat_of"])
     cut = left < -aspect / 2 + 0.012 or right > aspect / 2 - 0.012, top < -0.488, bottom > 0.488
     ray = _ray(view, basis, (left + right) / 2, bottom)
@@ -359,10 +380,6 @@ def settle(found, take, view):
     people = [dict(a, half=[a["half"][0] + 0.15, a["half"][1], a["half"][2] + 0.15]) for a in take["actors"]]
     kept = []
     for prop in found:
-        if prop["far"]:
-            if sum(p["far"] for p in kept) < MAX_FAR:
-                kept.append(prop)
-            continue
         # A thing of the map seen once more is not new; palms that rise from its low planter are.
         if not prop["overhead"] and any(overlap(prop, other) > 0.35 and prop["half"][1] < 2 * other["half"][1] for other in furniture):
             continue
@@ -385,40 +402,54 @@ def merge(groups):
     for group in groups:
         before = list(result)   # two things of one photograph are two things
         for prop in group:
-            twin = any(other["far"] == prop["far"] and (math.dist(other["center"], prop["center"]) < 12 if prop["far"] else overlap(other, prop) > 0.3
-                                                              and 0.5 < other["half"][1] / prop["half"][1] < 2) for other in before)
-            if not twin and len(result) < MAX_EXTRAS:
+            if prop["far"]:
+                twin = any(other["far"] and math.dist(other["center"], prop["center"]) < 0.5 * max(*other["half"], *prop["half"]) for other in before)
+            else:
+                twin = any(not other["far"] and overlap(other, prop) > 0.3 and 0.5 < other["half"][1] / prop["half"][1] < 2 for other in before)
+            if not twin and sum(other["far"] == prop["far"] for other in result) < (MAX_FAR if prop["far"] else MAX_EXTRAS):
                 result.append(prop)
     return result
 
 
-def read_frames(answer, width, height):
-    """(known, extra) of a model's answer, frames in picture heights from the middle of the picture."""
+def read_answer(answer, width, height):
+    """(known, extra, rows, far) of a model's answer, places in picture heights from the middle of the picture."""
     data = json.loads(answer[answer.index("{"):answer.rindex("}") + 1])
 
-    def frame(values):
-        a, b, c, d = (min(1000.0, max(0.0, float(v))) / 1000 for v in values)
-        if c - a < 0.004 or d - b < 0.004:
-            raise ValueError("empty frame")
-        return [(a - 0.5) * width / height, b - 0.5, (c - 0.5) * width / height, d - 0.5]
+    def point(x, y):
+        return (min(1000.0, max(0.0, float(x))) / 1000 - 0.5) * width / height, min(1000.0, max(0.0, float(y))) / 1000 - 0.5
 
-    known, extra = {}, []
-    for item in data.get("known") or []:
-        try:
-            known.setdefault(str(item["id"]), frame(item["frame"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-    for item in data.get("extra") or []:
-        try:
-            row = {"name": str(item["name"]), "look": str(item.get("look") or ""), "frame": frame(item["frame"]), "seat_of": str(item.get("seat_of") or ""),
-                   "stands": item["stands"] if item.get("stands") in STANDS else "floor", "base_visible": item.get("base_visible") is not False,
-                   "faces": item["faces"] if item.get("faces") in FACES else "camera",
-                   "at": str(item.get("at") or ""), "behind": str(item.get("behind") or ""),
-                   **{name: max(0.0, float(item.get(name) or 0)) for name in ("width_m", "height_m", "depth_m")}}
-        except (KeyError, TypeError, ValueError):
-            continue
-        extra.append(row)
-    return known, extra
+    def frame(values):
+        a, b, c, d = values
+        (left, top), (right, bottom) = point(a, b), point(c, d)
+        if right - left < 0.004 or bottom - top < 0.004:
+            raise ValueError("empty frame")
+        return [left, top, right, bottom]
+
+    def metres(item, *names):
+        return {name: max(0.0, float(item.get(name) or 0)) for name in names}
+
+    def each(name, read):
+        for item in data.get(name) or []:
+            try:
+                yield read(item)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                continue
+
+    known = {}
+    for key, place in each("known", lambda item: (str(item["id"]), frame(item["frame"]))):
+        known.setdefault(key, place)
+    extra = each("extra", lambda item: {
+        "name": str(item["name"]), "look": str(item.get("look") or ""), "frame": frame(item["frame"]), "seat_of": str(item.get("seat_of") or ""),
+        "stands": item["stands"] if item.get("stands") in STANDS else "floor", "base_visible": item.get("base_visible") is not False,
+        "faces": item["faces"] if item.get("faces") in FACES else "camera", "at": str(item.get("at") or ""), "behind": str(item.get("behind") or ""),
+        **metres(item, "width_m", "height_m", "depth_m")})
+    rows = each("rows", lambda item: {
+        "name": str(item["name"]), "look": str(item.get("look") or ""), "along": str(item.get("along") or ""), "beyond": item.get("beyond") is True,
+        "foot": [*point(*item["foot"][:2]), *point(*item["foot"][2:4])], "regular": item.get("regular") is True, "replaces": [str(v) for v in item.get("replaces") or []],
+        "kinds": [{"look": str(kind.get("look") or ""), **metres(kind, "width_m", "height_m")} for kind in (item.get("kinds") or [])[:3] if float(kind.get("height_m") or 0) > 0],
+        **metres(item, "base_m", "depth_m")})
+    far = each("far", lambda item: {"name": str(item["name"]), "outline": [point(*pair) for pair in item["outline"]]})
+    return known, list(extra), list(rows)[:MAX_ROWS], [item for item in far if len(item["outline"]) > 1][:MAX_FAR]
 
 
 def grown(frames, things, view):
@@ -445,7 +476,8 @@ def grown(frames, things, view):
 
 
 def survey(take, photo, size, ask, log):
-    """(extras of one photograph, heights of map things that are taller in it); None when it could not be matched with the map."""
+    """What one photograph adds, as {extras, rows, tall: heights of map things that are taller in it, gone: map things that a row replaces};
+    None when it could not be matched with the map."""
     people = [a for a in take["actors"] if a["human"]]
     known = [p for p in take["props"] + take["openings"] if not p.get("photo") and (max(p["half"]) * 2 > 0.4)][:60]
     things = {item["id"]: item for item in known + people}
@@ -455,7 +487,7 @@ def survey(take, photo, size, ask, log):
     answer = ask(messages, schema([p["id"] for p in known + people], [p["id"] for p in people], [p["id"] for p in known]))
     log(f"survey: {answer}")
     try:
-        frames, extra = read_frames(answer, *size)
+        frames, extra, rows, far = read_answer(answer, *size)
     except ValueError:
         return None
     frames = {key: frame for key, frame in frames.items() if key in things}
@@ -469,15 +501,29 @@ def survey(take, photo, size, ask, log):
     grid = next((p["yaw"] for p in take["props"] if p["kind"] == "wall"), 0.0) % 90
     walls = [dict(solid, owner=p) for p in take["props"] if p["kind"] == "wall" for solid in p["solids"]]
     top = max([p["high"][1] for p in take["props"] if p["kind"] == "wall" and p["high"][1] - floor < 8] or [floor + 3.2]) - floor
+    aspect, basis = size[0] / size[1], axes(view)
+    inner = [sum(a["center"][k] for a in people) / len(people) for k in (0, 2)] if people else [view[0], view[2]]
+    stretches, gone = [], []
+    for item in rows:
+        taken = [p["id"] for p in take["props"] if p["id"] in item["replaces"] and p["kind"] != "wall" and p["id"] != item["along"]
+                 and not any(overlap(p, person) > 0 for person in people)]
+        bodies = [dict(a, half=[a["half"][0] + 0.15, a["half"][1], a["half"][2] + 0.15]) for a in people] + \
+                 [p for p in take["props"] if p["kind"] != "wall" and p["id"] not in taken]
+        prop = scenery.stretch(item, view, basis, aspect, floor, things, inner, grid, bodies, take["openings"])
+        if prop:
+            stretches.append(prop)
+            gone += taken
     found, places = [], dict(things)
     for number, item in enumerate(extra):
-        prop = locate(item, view, size[0] / size[1], floor, {p["id"]: p for p in people}, grid, 0, things, top)
+        prop = locate(item, view, aspect, floor, {p["id"]: p for p in people}, grid, 0, things, top)
         found.append(prop)
-        if prop and not prop["far"]:
+        if prop:
             places[number] = prop
     shown = {**frames, **{number: item["frame"] for number, item in enumerate(extra)}}
     for number, (prop, item) in enumerate(zip(found, extra)):
-        if prop and not (prop["far"] or prop["overhead"] or prop["seat"] or prop.get("at")):
+        if prop and not (prop["overhead"] or prop["seat"] or prop.get("at")):
             hidden = {} if item["base_visible"] else {key: frame for key, frame in shown.items() if key != number}
             push(prop, view, behind(prop, item, hidden, places, view), walls, floor)
-    return settle([prop for prop in found if prop], take, view), grown(frames, things, view)
+    span = max([math.dist(p["center"], (inner[0], floor, inner[1])) + max(p["half"]) for p in take["props"] if max(p["half"]) < 60] or [10.0])
+    return {"extras": settle([prop for prop in found if prop], take, view) + scenery.distance(far, view, basis, floor, span),
+            "rows": stretches, "tall": grown(frames, things, view), "gone": gone}

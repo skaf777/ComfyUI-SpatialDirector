@@ -511,6 +511,8 @@ def _room(piece, solids):
 
 
 def _tone(prop, index):
+    if prop.get("far"):
+        return min(0.5, 0.16 + 0.09 * prop.get("layer", 1))   # half of it is lost in the haze; what is nearer stands out darker
     return 0.44 if prop["kind"] == "wall" else 0.62 + 0.05 * (index % 4)
 
 

@@ -20,11 +20,19 @@ the reason, up to three times. If `ACTION` in ComfyUI already holds a scenario i
 
 ## Set after photographs
 
-With photos on the `photo_` inputs of the node a language model that reads pictures models the things of the Blocking Map out of simple
-parts (`sculptor.py`): it looks at the photos, writes the parts, sees its own clay next to the photos once and corrects it. The photos
-give the form; size, place and turn always come from the map, and so do collisions. What no photo shows keeps its plain shape.
+With photos on the `photo_` inputs of the node a language model that reads pictures builds the place in clay:
 
-- 2 to 4 photos of the place without people: a general view, the view from the opposite side, close views of the furniture.
+1. `survey.py` - it frames the things and people of the Blocking Map in each photo; from these frames the service finds where the photo was
+   taken. So everything else it points at gets a place and a size in metres.
+2. `scenery.py` - stretches along walls and railings (planters, hedges, colonnades, shelves) run along their whole edge; their pieces are
+   modelled once and repeated. They replace the short pieces the map has of them. The horizon is traced as silhouettes.
+3. `sculptor.py` - it models the single things out of simple parts, sees its own clay next to the photos once and corrects it.
+4. `openings.py` - doors and windows of the map are holes in the walls; glass becomes a frame with posts.
+
+People and the furniture they use stay where the map has them. Where the map and a photo differ about the surroundings the photo counts.
+
+- 1 to 4 photos, each showing at least three things or people of the map. People in the photo help. One towards the room, one towards the view.
+- INFO lists what was added, and says so when the place of a photo was not found; that photo then only gives the forms of the things.
 - One set is modelled once (a few minutes) and kept in `~/.local/share/previs-bloodshot/sets`; later takes with the same photos reuse it.
   Another `DECOR SEED` models it anew.
 - The language model server must accept pictures (Strata: `--vision on`). Without that the plain shapes stay and INFO says so.
