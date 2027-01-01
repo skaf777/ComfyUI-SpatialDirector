@@ -575,6 +575,20 @@ def behind(prop, item, frames, places, view):
     return need
 
 
+def beyond(prop, item, frames, things, view):
+    """How far a thing must at least be because its foot is higher in the picture than the feet of what the map has on the floor."""
+    way, need = [prop["center"][0] - view[0], prop["center"][2] - view[2]], 0.0
+    length = math.hypot(*way) or 1.0
+    way = way[0] / length, way[1] / length
+    for key, (_, _, _, low) in frames.items():
+        other = things[key]
+        small = other.get("human") or other["kind"] not in ("wall", "opening") and max(other["half"]) < 1.5
+        if low < 0.485 and item["frame"][3] < low - 0.02 and (small or other["kind"] == "opening" and other["center"][1] - other["half"][1] < 0.3):
+            reach = (other["center"][0] - view[0]) * way[0] + (other["center"][2] - view[2]) * way[1] if small else _reach(other, view, way)
+            need = max(need, reach + (0.3 if small else 0.5))
+    return need
+
+
 def push(prop, view, least, walls, floor):
     """Move a thing along the line of sight: behind what hides it, and never through the wall of a room. Its size follows."""
     way = [prop["center"][0] - view[0], prop["center"][2] - view[2]]
@@ -741,8 +755,16 @@ def survey(take, photos, sizes, ask, log):
         frames, aspect = {names[key]: frame for key, frame in frames.items()}, aspects[number]
         extra = [_renamed(item, names) for item in extra if item["height_m"] == 0 or item["height_m"] > 0.06]
         listed = [frame for key, frame in frames.items() if not things[key].get("human") and things[key]["kind"] not in ("wall", "opening")]
-        seated = {p["id"] for p in people if any(max(o["half"]) < 1.5 and 2 * o["half"][1] > 0.25 and overlap(dict(p, center=[p["center"][0], o["center"][1], p["center"][2]]), o) > 0.3
-                                                 for o in take["props"] + objects if o["kind"] != "wall")}
+        seated = {}
+        for person in people:
+            for thing in take["props"] + objects:
+                if thing["kind"] != "wall" and max(thing["half"]) < 1.5 and 2 * thing["half"][1] > 0.12 and overlap(dict(person, center=[person["center"][0], thing["center"][1], person["center"][2]]), thing) > 0.3:
+                    seated[person["id"]] = thing
+        for item in extra:   # a seat is often only a flat block on the map
+            seat = seated.get(item["seat_of"])
+            if seat and 1.4 * 2 * seat["half"][1] < item["height_m"] < 2.2:
+                low = seat["center"][1] - seat["half"][1]
+                result["tall"].setdefault(seat["id"], [round(low, 2), round(low + item["height_m"], 2)])
         # What the plan has is not new: the same frame, or one more chair for somebody who has one.
         extra = [item for item in extra if item["seat_of"] not in seated and not any(_same_frame(item["frame"], frame) > 0.5 for frame in listed)]
         for key, frame in frames.items():   # a small box on the map, something long in the photograph
@@ -770,7 +792,7 @@ def survey(take, photos, sizes, ask, log):
         for index, (prop, item) in enumerate(zip(found, extra)):
             if prop and not (prop["overhead"] or prop["seat"] or prop.get("at")):
                 hidden = {} if item["base_visible"] else {key: frame for key, frame in shown.items() if key != index}
-                push(prop, view, behind(prop, item, hidden, places, view), walls, floor)
+                push(prop, view, max(behind(prop, item, hidden, places, view), beyond(prop, item, frames, things, view)), walls, floor)
         groups.append(settle([prop for prop in found if prop], take, view) + scenery.distance(far, view, axes(view), floor, span, aspect / 2))
         for key, height in grown(frames, things, view).items():
             low = things[key]["center"][1] - things[key]["half"][1]

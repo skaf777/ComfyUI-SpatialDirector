@@ -16,7 +16,7 @@ import zlib
 import scenery
 import survey
 
-VERSION = 4
+VERSION = 5
 SHAPES = ("box", "cylinder", "ellipsoid", "arc", "frame", "lathe", "outline", "plant")
 FRONTS = {"+z": 0, "+x": 90, "-z": 180, "-x": 270}
 MAX_THINGS, BATCH, MAX_PARTS, SMALLEST = 20, 5, 14, 0.25

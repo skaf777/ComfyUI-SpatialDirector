@@ -342,10 +342,72 @@ def _line(scene, shot, words, heading, far, frame):
     return ((shot["subject"],), me, heading[len(heading) // 2]) if far >= 1.2 * max(half) else None
 
 
+CALM = 1.7   # metres a second; up to here people only do what the storyboard already counts on
+
+
+def _authored(shot, fps):
+    """The storyboard's own camera at every frame of a shot as [eye, aim, lens], or None when it is not given in numbers."""
+    raw = (shot or {}).get("raw") or {}
+    if (raw.get("mode") or "metric") != "metric":
+        return None
+    try:
+        keys = sorted([float(key["time_s"]), *(float(v) for v in key["position_m"]), *(float(v) for v in key["look_at_m"]), float(key["fov_y_deg"])] for key in raw["keyframes"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not keys or any(len(key) != 8 or not all(map(math.isfinite, key)) or not 5 <= key[7] <= 120 or math.dist(key[1:4], key[4:7]) < 0.05 for key in keys):
+        return None
+    rows = []
+    for n in range(round(shot["start_s"] * fps), max(round(shot["end_s"] * fps), round(shot["start_s"] * fps) + 1) + 1):
+        secs = min(keys[-1][0], max(keys[0][0], n / fps))
+        after = next((k for k, key in enumerate(keys) if key[0] >= secs), len(keys) - 1)
+        a, b = keys[max(0, after - 1)], keys[after]
+        share = (secs - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 1.0
+        rows.append([p + (q - p) * share for p, q in zip(a[1:], b[1:])])
+    return _smooth(rows, 0.1 * fps) if len(rows) > 3 else rows
+
+
+def keep_storyboard(take, plan, sees, inside):
+    """Where nobody does more than the storyboard counted on, its camera is the camera: the prompt describes this very picture.
+
+    What the photographs added gives way to it. Returns {number of the shot: path} for `place`."""
+    if not take.get("shots") or len(take["shots"]) != len(plan["shots"]):
+        return {}
+    calm = all(actor["moves"] == 0 or actor["actor"]["human"] and actor["speed"] <= CALM and not actor["smashes"] and actor["crash"] is None and actor["chase"] < 0
+               for actor in plan["actors"]) and all(actor["fall"] > take["duration_s"] and actor["gone"] > take["duration_s"] for actor in plan["actors"])
+    if not calm:
+        return {}
+    paths, in_the_way = {}, set()
+    for number, shot in enumerate(take["shots"]):
+        rows = _authored(shot, take["fps"])
+        if rows is None:
+            continue
+        few = rows[::max(1, len(rows) // 16)]
+        stuck = sum(any(inside(dict(solid, prop=-1), row[:3], 0.02) for prop in take["props"] if not prop.get("photo") for solid in prop["solids"]) for row in few)
+        if stuck > 0.2 * len(few):
+            continue   # it stands in a wall
+        paths[number] = rows
+        for index, prop in enumerate(take["props"]):
+            if prop.get("photo") and not prop.get("far") and any(
+                    inside(solid, row[:3], 0.35) or not sees([solid], row[:3], row[3:6], grow=0.05) for solid in prop["solids"] for row in few):
+                in_the_way.add(index)
+    for index in in_the_way:
+        plan["quiet"][take["props"][index]["id"]] = 0.0
+    return paths
+
+
 def place(take, plan, motion, sees, inside):
     """Give every shot its camera path; returns notes about shots that stay partly hidden."""
+    given = keep_storyboard(take, plan, sees, inside)
     scene, notes, sides, before = Scene(take, plan, motion, sees, inside), [], {}, None
+    if given:
+        notes.append("камера взята из раскадровки" if len(given) == len(plan["shots"]) else "камера из раскадровки: планы " + ", ".join(str(n + 1) for n in given))
     for number, shot in enumerate(plan["shots"]):
+        if number in given:
+            rows, first = given[number], round(shot["start"] * scene.fps)
+            shot["fov"] = round(rows[0][6], 3)
+            shot["keys"] = [[(first + n) / scene.fps, *(round(v, 4) for v in row)] for n, row in enumerate(rows) if n % 2 == 0 or n == len(rows) - 1]
+            before = None
+            continue
         words = shot["words"]
         first, last = round(shot["start"] * scene.fps), max(round(shot["end"] * scene.fps), round(shot["start"] * scene.fps) + 1)
         frames = list(range(first, last + 1))

@@ -42,6 +42,10 @@ People and the furniture they use stay where the map has them. Where the map and
 
 ## Camera
 
+Where nobody runs, drives, flies or falls and the storyboard gives its camera in numbers, that camera is filmed exactly: the prompt for MiniMax H3
+is written for it, and a guide that shows another person or another side makes the model mix places up. INFO then says so; `ACTION` cannot change it.
+In action takes the storyboard did not know where everybody ends up, so the camera is found anew:
+
 A shot is directed in words: `subject`, `with`, `size` (and `end_size` when the camera moves in or back), `angle`, `side`, `height`, `move`. The
 camera of the storyboard is translated into the same words; its coordinates are not replayed. `cinema.py` then follows
 Bloodshot's own guide (`skills/bloodshot/references/camera.md`) and what works for MiniMax H3 reference videos:

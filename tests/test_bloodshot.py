@@ -452,6 +452,23 @@ class ServiceTests(unittest.TestCase):
         self.assertTrue(rail["glass"] and rail["sculpted"] and len(rail["solids"]) > 3)
         self.assertAlmostEqual(5.0, max(p[0] for p in rail["mesh"]["v"]), delta=0.01)
 
+    def test_where_nobody_runs_the_camera_of_the_storyboard_is_kept(self):
+        keys = [{"time_s": 0, "position_m": [0, 1.7, -4], "look_at_m": [0, 1, 0], "fov_y_deg": 50}, {"time_s": 2, "position_m": [2, 1.2, 1], "look_at_m": [0, 1.2, 0], "fov_y_deg": 26}]
+        raw = {"mode": "metric", "keyframes": keys}
+        take = {"fps": 24, "duration_s": 2.0, "shots": [{"start_s": 0.0, "end_s": 2.0, "raw": raw}],
+                "props": [{"id": "column", "photo": True, "far": False, "solids": [{"center": [0, 1, -2], "half": [0.3, 1, 0.3], "yaw": 0.0}]},
+                          {"id": "sofa", "photo": True, "far": False, "solids": [{"center": [8, 1, -2], "half": [0.3, 1, 0.3], "yaw": 0.0}]}]}
+        actor = {"moves": 0, "speed": 0.0, "smashes": [], "crash": None, "chase": -1, "fall": planner.NEVER, "gone": planner.NEVER, "actor": {"human": True}}
+        plan = {"actors": [actor], "shots": [{}], "quiet": {}}
+        path = cinema.keep_storyboard(take, plan, planner.sees, planner.inside)[0]
+        self.assertEqual(49, len(path))
+        for row, key in ((path[0], keys[0]), (path[-1], keys[-1])):
+            for got, wanted in zip(row, [*key["position_m"], *key["look_at_m"], key["fov_y_deg"]]):
+                self.assertAlmostEqual(wanted, got, delta=0.02)
+        self.assertEqual({"column"}, set(plan["quiet"]))   # what a photograph added does not stand in front of the lens
+        actor.update(moves=3, speed=6.0)
+        self.assertEqual({}, cinema.keep_storyboard(take, plan, planner.sees, planner.inside))
+
     def test_glass_becomes_a_frame(self):
         model = sculptor.checked({"seen": True, "glass": True, "parts": [{"shape": "box", "x": 0.5, "y": 0.5, "z": 0.5, "w": 1, "h": 1, "d": 1}]})
         rail = {"id": "rail", "kind": "prop", "center": [0, 0.55, 9], "half": [6, 0.55, 0.04], "yaw": 0.0}
